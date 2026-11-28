@@ -97,4 +97,5 @@ About **56%** of the specification is built. Details are in
 - [`docs/status-and-remaining-work.md`](docs/status-and-remaining-work.md): what is done and what is left
 - [`docs/deploy/`](docs/deploy): Traefik, CrowdSec, ClamAV, mTLS and observability setup
 - [`docs/design-system.md`](docs/design-system.md): UI design system
+- [`docs/sso-phase-b.md`](docs/sso-phase-b.md): staff SSO Phase B settings, back-channel logout, rollout and rollback
 - [`CHANGELOG.md`](CHANGELOG.md)
