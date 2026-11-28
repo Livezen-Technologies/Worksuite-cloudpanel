@@ -12,7 +12,7 @@ Dates are the dates the work landed on `main`.
 ## [1.50.0] — 2026-11-28
 
 ### Added
-- SSO Phase B (staff sign-in with WorkSuite Cloud), off until an env line changes. Deploying it changes nothing. See `docs/sso-phase-b.md`.
+- SSO Phase B (staff sign-in with WorkSuite Cloud), off until an env line changes. Deploying it changes nothing. See `docs/sso-phase-b.md`. (#255)
   - `WSC_OIDC_ISSUER` is the move switch: every endpoint comes from that issuer's discovery document, a sign-in remembers the issuer it started under, and its id_token must carry that issuer. Discovery and keys are cached per issuer.
   - Provisioning events and logout tokens are accepted under both WorkSuite issuers (`WSC_OIDC_ACCEPTED_ISSUERS`), so provisioning keeps working after the move.
   - Back-channel logout at `POST /api/v1/auth/wsc/backchannel-logout`: signing out of Cloud Admin ends the panel sessions made by that WorkSuite Cloud sign-in. Sessions made with a password are never touched. Sessions now record the sign-in's `sid`.
