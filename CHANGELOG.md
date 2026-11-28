@@ -9,6 +9,17 @@ Dates are the dates the work landed on `main`.
 
 ## [Unreleased]
 
+## [1.51.0] — 2026-11-28
+
+### Added
+- API Management STEP 2: the panel can trust calls that come through the WorkSuite API gateway (`api.worksuitecloud.com`, api_maanger `docs/WIRING.md` §1). The gateway replaces the caller's key or token with its own signed `Authorization: WS-API-Gateway <jwt>` (ES256, 30 s, bound to the method and path). This is **off by default** (`APIM_GATEWAY_ENABLED=false`): while it is off, a request with that scheme gets `401 GATEWAY_DISABLED` and nothing else changes. When it is on:
+  - The assertion is checked against the gateway's published keys (`APIM_GATEWAY_JWKS_URL`, cached 5 minutes), issuer, audience `cloudpanel`, a 60 s lifetime with 30 s clock skew, method and path, a one-time request id (shared cache, 2 minutes) and the gateway's own addresses (`APIM_GATEWAY_TRUSTED_CIDRS`; empty trusts nothing). A refused call gets 401 with the reason code and `WWW-Authenticate: WS-API-Gateway`.
+  - A OneAuth user acts as the panel user linked to that WorkSuite Cloud account, never a new one; a key or service account acts as the service user that `php artisan apim:gateway-link` names for its API console organisation.
+  - The gateway scopes (`panel.apps.read|write`, `panel.backups.write`, `panel.domains.write`, `panel.vps.write`, `panel.enterprise.read|deploy`) grant at most their panel abilities, and a user still needs the role permission. Only the customer panel, your account, jobs and the enterprise API accept it; the admin API refuses it.
+  - The partner API (`/partner/v1`) accepts the gateway in place of the `X-Livezen-*` signature for a partner client bound with `php artisan apim:gateway-partner`, with `panel.partner.*` scopes; the Idempotency-Key rule stays.
+  - Every audited action through the gateway records the gateway request id, caller, credential, client, project, environment and node.
+  Direct sign-in and API tokens work exactly as before, flag on or off. Numbered 1.51.0 because open PR #255 takes 1.50.0.
+
 ## [1.49.1] — 2026-11-27
 
 ### Fixed
