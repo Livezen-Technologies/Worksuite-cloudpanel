@@ -61,7 +61,8 @@ Route::get('status', [Admin\StatusPageController::class, 'public'])->middleware(
 Route::post('webhooks/stripe', [\App\Http\Controllers\StripeWebhookController::class, 'handle'])->middleware('throttle:api')->name('webhooks.stripe');
 Route::post('webhooks/paypal', [\App\Http\Controllers\PayPalWebhookController::class, 'handle'])->middleware('throttle:api')->name('webhooks.paypal');
 
-Route::middleware(['auth:sanctum', 'tenant', 'admin.network', 'throttle:api', 'idempotent', 'audit', 'project.role'])->group(function () {
+// `gateway`: API Management callers (WS-API-Gateway assertion, off by default; app./me./auth./jobs./enterprise. only).
+Route::middleware(['auth:sanctum,gateway', 'tenant', 'admin.network', 'throttle:api', 'idempotent', 'audit', 'project.role'])->group(function () {
     Route::post('auth/logout', [AuthController::class, 'logout'])->name('auth.logout');
     // Enterprise provisioning (docs/ENTERPRISE_API.md): Cloud Admin's service API, token ability enterprise.deploy.
     Route::prefix('enterprise')->middleware('perm:enterprise.deploy')->name('enterprise.')->group(function () {

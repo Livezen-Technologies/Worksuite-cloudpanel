@@ -42,6 +42,11 @@ return [
             'driver' => 'session',
             'provider' => 'users',
         ],
+
+        // API Management STEP 2: `Authorization: WS-API-Gateway <jwt>` (config/apim_gateway.php, off by default).
+        'gateway' => [
+            'driver' => 'gateway',
+        ],
     ],
 
     /*
