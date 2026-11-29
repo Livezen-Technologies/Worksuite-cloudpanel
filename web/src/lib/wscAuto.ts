@@ -29,6 +29,23 @@ export function claimSilentAttempt(params: URLSearchParams): boolean {
 
 export function rememberNext(next: string | null) { set(ss, NEXT, safeNext(next)) }
 export function takeNext(): string | null { const n = safeNext(get(ss, NEXT)); set(ss, NEXT, null); return n }
+/**
+ * Launcher sign-in: the page the launcher's target_link_uri named, handed over by GET /api/v1/auth/wsc/start in the
+ * short-lived `wsc_next` cookie (already checked to be on this origin there; checked again here). Read once.
+ */
+export function takeLauncherNext(): string | null {
+  if (typeof document === 'undefined') return null
+  const m = document.cookie.match(/(?:^|;\s*)wsc_next=([^;]*)/)
+  if (!m) return null
+  document.cookie = 'wsc_next=; Max-Age=0; path=/'
+  try { return safeNext(decodeURIComponent(m[1])) } catch { return null }
+}
+/** Sign-in page notices from WorkSuite Cloud sign-in (`?wsc=`); while one shows, no silent attempt runs. */
+export const WSC_NOTICES: Record<string, string> = {
+  denied: "You don't have access to CloudPanel in WorkSuite Cloud. Ask a WorkSuite Cloud administrator.",
+  bad_issuer: 'That sign-in link is not for CloudPanel. Open CloudPanel from the WorkSuite app launcher again.',
+  unavailable: 'WorkSuite Cloud sign-in is not available right now. Try again, or sign in with your password.',
+}
 /** After an explicit sign-out: no silent sign-in until the person signs in again. */
 export function markSignedOut() { set(ls, SIGNED_OUT, '1') }
 export function markSignedIn() { set(ls, SIGNED_OUT, null); set(ss, TRIED, null) }

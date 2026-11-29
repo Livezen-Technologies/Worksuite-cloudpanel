@@ -26,6 +26,8 @@ Route::middleware('throttle:auth')->group(function () {
     Route::post('auth/register', [AuthController::class, 'register'])->name('auth.register');
     Route::post('auth/login', [AuthController::class, 'login'])->name('auth.login');
     Route::get('auth/config', [AuthController::class, 'config'])->name('auth.config');
+    // Launcher sign-in (OIDC third-party-initiated login): the browser route that is staff-panel's initiate_login_uri.
+    Route::get('auth/wsc/start', [AuthController::class, 'wscStart'])->name('auth.wsc.start');
     Route::get('auth/sso/{provider}', [AuthController::class, 'ssoStart'])->where('provider', '[a-z_]+')->name('auth.sso.start');
     Route::post('auth/sso/callback', [AuthController::class, 'ssoFinish'])->name('auth.sso.finish');
     Route::post('auth/passkey/options', [\App\Http\Controllers\PasskeyController::class, 'loginOptions'])->name('auth.passkey-options');

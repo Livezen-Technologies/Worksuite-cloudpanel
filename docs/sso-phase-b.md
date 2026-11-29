@@ -75,6 +75,22 @@ Back-Channel Logout 1.0). No cookies, no CSRF.
 5. Later, with the owner's written OK only: `WSC_SSO_POLICY=oneauth_preferred`, then `oneauth_required` with
    `WSC_SSO_BREAKGLASS` naming at least one super admin.
 
+## Launcher sign-in (OIDC third-party-initiated login)
+
+`GET https://panel.livezentech.com/api/v1/auth/wsc/start` is `staff-panel`'s `initiate_login_uri` (worksuite-cloud
+`docs/sso-launcher-login.md`). The WorkSuite launcher links each tile there once OneAuth's
+`LAUNCHER_LOGIN_INITIATION` is on, as `…/start?iss=<issuer>&target_link_uri=<panel URL>`.
+
+| Parameter | Rule |
+|---|---|
+| `iss` | Must be `WSC_OIDC_ISSUER` or one of `WSC_OIDC_ACCEPTED_ISSUERS` (both WorkSuite issuers when unset). Otherwise → `/login?wsc=bad_issuer`, nothing starts. With `iss` the sign-in is never `prompt=none`. |
+| `target_link_uri` | Same origin as the redirect URI (scheme, host, port), or a path starting with one `/`. It reaches the SPA in the 10-minute `wsc_next` cookie, which the callback page reads once and checks again. Anything else is dropped (the sign-in lands on the home page). |
+| `login_hint` | Trimmed, at most 254 characters, passed to `/authorize`. |
+
+The route 302s into the same flow as the button (state in the server cache, callback at `/auth/wsc/callback`). It
+refuses as the button does under `WSC_SSO_POLICY=local` or without OneAuth settings. Without `iss` it is the
+button's flow (`?prompt=none` silent). No panel setting: rollback is OneAuth's switch.
+
 ## Rollback
 
 Restore the env file from `.env.bak-pre-auth-<yyyymmdd>` (or put the changed line back), run
