@@ -3,7 +3,10 @@
 namespace App\Http\Middleware;
 
 use App\Exceptions\ApiException;
+use App\Exceptions\GatewayAuthException;
 use App\Models\PartnerClient;
+use App\Services\Auth\Gateway\GatewayAuthenticator;
+use App\Services\Auth\Gateway\GatewayScopes;
 use App\Support\PartnerSignature;
 use App\Support\Tenant;
 use Closure;
@@ -24,6 +27,9 @@ class AuthenticatePartner
 {
     public function handle(Request $request, Closure $next, ?string $scope = null)
     {
+        if (GatewayAuthenticator::present($request)) {
+            return $this->viaGateway($request, $next, $scope);
+        }
         $keyId = (string) $request->header('X-Livezen-Key');
         $ts = (string) $request->header('X-Livezen-Timestamp');
         $nonce = (string) $request->header('X-Livezen-Nonce');
@@ -66,6 +72,35 @@ class AuthenticatePartner
         }
 
         return $this->idempotent($request, $client, $next);
+    }
+
+    /**
+     * API Management STEP 2: a partner call through the API gateway (WS-API-Gateway assertion, off by default). The
+     * gateway authenticated the HMAC credential; the assertion names it as `cred:<id>`, which must be bound to an
+     * active partner client (`partner_clients.gateway_credential_id`). The route's scope must be both granted to that
+     * client and carried by the assertion (panel.partner.read|write|operate|lifecycle). `allowed_ips` is not applied:
+     * the peer is the gateway, and the trusted-network check stands in for it. Idempotency-Key is still required.
+     */
+    private function viaGateway(Request $request, Closure $next, ?string $scope)
+    {
+        $claims = app(GatewayAuthenticator::class)->verify($request);
+        $credential = str_starts_with($claims['sub'], 'cred:') ? substr($claims['sub'], 5) : '';
+        $client = $claims['sub_type'] === 'credential' && $credential !== ''
+            ? PartnerClient::where('gateway_credential_id', $credential)->where('active', true)->first()
+            : null;
+        if (! $client) {
+            throw new GatewayAuthException('GATEWAY_UNMAPPED', 'This gateway credential is not bound to a partner client.');
+        }
+        if ($scope && (! $client->can($scope) || ! GatewayScopes::partnerAllows($claims['scopes'], $scope))) {
+            throw ApiException::forbidden("This partner key lacks the {$scope} scope.");
+        }
+        app(Tenant::class)->set(null);
+        $request->attributes->set('partner_client', $client);
+        if (! $client->last_used_at || $client->last_used_at->lt(now()->subMinute())) {
+            $client->forceFill(['last_used_at' => now()])->saveQuietly();
+        }
+
+        return $request->method() === 'POST' ? $this->idempotent($request, $client, $next) : $next($request);
     }
 
     private function idempotent(Request $request, PartnerClient $client, Closure $next)
