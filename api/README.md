@@ -39,6 +39,11 @@ Tests: `php artisan test` (SQLite in memory; also passes on PostgreSQL with `DB_
 | `AGENT_MTLS_VERIFY_HEADER`, `AGENT_MTLS_FINGERPRINT_HEADER`, `AGENT_MTLS_CERT_HEADER` | `X-SSL-Client-Verify`, `X-Client-Cert-Fingerprint`, `X-Client-Cert` | Headers set by the TLS proxy (Traefik: `X-Forwarded-Tls-Client-Cert`); see `docs/deploy/` |
 | `AGENT_CERT_DAYS` | `90` | Agent client certificate lifetime (agents renew at 2/3) |
 | `WEBAUTHN_RP_ID`, `WEBAUTHN_RP_NAME`, `WEBAUTHN_ORIGINS` | APP_URL host, APP_NAME, `CORS_ALLOWED_ORIGINS` | Passkeys relying party and allowed web origins |
+| `WSC_OIDC_ISSUER`, `WSC_OIDC_CLIENT_ID`, `WSC_OIDC_CLIENT_SECRET`, `WSC_OIDC_REDIRECT_URI` | unset (button hidden) | Staff SSO with OneAuth (`staff-panel`). The issuer is the move switch (`https://account.worksuitecloud.com/oauth` today, `https://auth.worksuitecloud.com` after the move); every endpoint comes from its discovery document. See [`docs/sso-phase-b.md`](../docs/sso-phase-b.md) |
+| `WSC_OIDC_ACCEPTED_ISSUERS` | both WorkSuite issuers when the issuer is one of them, else the issuer | Comma list of issuers accepted on provisioning events and back-channel logout tokens |
+| `WSC_SSO_POLICY` | `oneauth_optional` | `local` \| `oneauth_optional` (today) \| `oneauth_preferred` \| `oneauth_required` (the server refuses password sign-in and reset for linked staff) |
+| `WSC_SSO_BREAKGLASS` | empty | Comma list of emails that keep password sign-in under `oneauth_required` |
+| `APP_LOCAL_2FA` | `always` | `always` \| `when_idp_lacks_mfa`: skip the panel's own code after a WorkSuite Cloud sign-in that used MFA. Run `php artisan config:cache` after changing any of these |
 | `CORS_ALLOWED_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Strict CORS for the web app |
 | `AGENT_INSTALL_SCRIPT` | `../agent/packaging/install.sh` | Served at `/agent/v1/install.sh` if not published |
 | `AGENT_LATEST_VERSION` | `1.0.0` | Version sent with `agent.update` (signature from `storage/app/agent/release.json`) |

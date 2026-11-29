@@ -54,6 +54,8 @@ class AuthController extends Controller
             throw new ApiException('unauthenticated', 'The email or password is incorrect.', 401);
         }
         $this->guardRequiredSso($user);
+        // SSO Phase B: under WSC_SSO_POLICY=oneauth_required linked staff sign in with WorkSuite Cloud only.
+        app(\App\Services\Auth\WscStaffSso::class)->guardLocalSignIn($user);
         // Second factor: TOTP code or a passkey assertion for this user (UACC-002).
         if (! empty($data['passkey'])) {
             app(\App\Services\WebAuthnService::class)->authenticate($data['passkey']['challenge_id'], $data['passkey']['credential'], $user);
@@ -94,7 +96,8 @@ class AuthController extends Controller
     /** SVC-6/7: what the sign-in page offers (captcha, sign-in apps). Public. */
     public function config()
     {
-        return $this->data(['captcha' => app(\App\Services\Auth\CaptchaService::class)->publicConfig(), 'sso' => app(\App\Services\Auth\SsoService::class)->enabled(), 'version' => config('platform.version')]);
+        return $this->data(['captcha' => app(\App\Services\Auth\CaptchaService::class)->publicConfig(), 'sso' => app(\App\Services\Auth\SsoService::class)->enabled(),
+            'wsc_policy' => app(\App\Services\Auth\WscStaffSso::class)->policy(), 'version' => config('platform.version')]);
     }
 
     /** SVC-7: the provider's authorisation URL. */
@@ -123,40 +126,65 @@ class AuthController extends Controller
     }
 
     /**
+     * SSO Phase B: OIDC Back-Channel Logout from OneAuth (form field logout_token; no cookies, no CSRF).
+     * 200 for a good token even when no session matched, 400 invalid_request for a bad one.
+     */
+    public function wscBackchannelLogout(Request $request)
+    {
+        $ok = app(\App\Services\Auth\WscStaffSso::class)->backchannelLogout(trim((string) $request->input('logout_token')));
+
+        return response()->json($ok ? (object) [] : ['error' => 'invalid_request'], $ok ? 200 : 400)->header('Cache-Control', 'no-store');
+    }
+
+    /**
      * SVC-7: finishes a provider sign-in. Accounts with two-factor still need their code:
      * the first call returns mfa_required with a one-time ticket, the second sends ticket + otp.
      */
     public function ssoFinish(Request $request)
     {
         $data = $request->validate(['state' => 'required_without:ticket|string|max:100', 'code' => 'required_without:ticket|string|max:2000', 'ticket' => 'nullable|string|max:80', 'otp' => 'nullable|string|max:20']);
+        $wscSso = app(\App\Services\Auth\WscStaffSso::class);
         if (! empty($data['ticket'])) {
-            $user = User::find(\Illuminate\Support\Facades\Cache::get('sso:ticket:'.$data['ticket']));
+            // The ticket holds the user and, for a WorkSuite Cloud sign-in, its session context (older tickets: the user id only).
+            $held = \Illuminate\Support\Facades\Cache::get('sso:ticket:'.$data['ticket']);
+            $user = User::find(is_array($held) ? ($held['user'] ?? null) : $held);
+            $wsc = is_array($held) ? ($held['wsc'] ?? null) : null;
             if (! $user) {
                 throw ApiException::validation(['ticket' => ['This sign-in has expired. Start again.']]);
             }
         } else {
+            $wscSso->takeSignIn();
             $user = app(\App\Services\Auth\SsoService::class)->finish($data['state'], $data['code']);
+            $claims = $wscSso->takeSignIn();
+            $wsc = $claims === null ? null : ['sid' => is_string($claims['sid'] ?? null) ? mb_substr($claims['sid'], 0, 255) : null, 'idp_mfa' => $wscSso->skipsLocalSecondFactor($claims)];
+        }
+        if ($wsc === null) {
+            $wscSso->guardLocalSignIn($user); // another sign-in app is not WorkSuite Cloud
         }
         \App\Support\SignInLock::guard($user->email);
+        // SSO Phase B, APP_LOCAL_2FA=when_idp_lacks_mfa: the WorkSuite Cloud sign-in already had a second factor.
+        $skip = $user->mfa_enabled && ($wsc['idp_mfa'] ?? false) === true;
         $viaRecovery = false;
-        if ($user->mfa_enabled && ! Totp::verify((string) $user->mfa_secret, $data['otp'] ?? null)
+        if ($user->mfa_enabled && ! $skip && ! Totp::verify((string) $user->mfa_secret, $data['otp'] ?? null)
             && ! ($viaRecovery = \App\Support\RecoveryCodes::consume($user, $data['otp'] ?? null))) {
             if (! empty($data['otp'])) {
                 \App\Support\SignInLock::fail($user->email, $user, 'two_factor');
             }
             $ticket = $data['ticket'] ?? \Illuminate\Support\Str::random(40);
-            \Illuminate\Support\Facades\Cache::put('sso:ticket:'.$ticket, $user->id, now()->addMinutes(5));
+            \Illuminate\Support\Facades\Cache::put('sso:ticket:'.$ticket, $wsc === null ? $user->id : ['user' => $user->id, 'wsc' => $wsc], now()->addMinutes(5));
             throw new ApiException('unauthenticated', empty($data['otp']) ? 'Enter the code from your authenticator app.' : 'The two-factor code is incorrect.', 401, ['otp' => ['A valid one-time code is required.']], ['mfa_required' => true, 'ticket' => $ticket]);
         }
         if (! empty($data['ticket'])) {
             \Illuminate\Support\Facades\Cache::forget('sso:ticket:'.$data['ticket']);
         }
+        $meta = $wsc !== null && $user->mfa_enabled && strtolower(trim((string) config('services.wsc_oidc.local_2fa'))) === 'when_idp_lacks_mfa'
+            ? ['local_2fa' => $skip ? 'skipped_idp_mfa' : 'asked'] : [];
 
-        return $this->completeLogin($user, $viaRecovery ? 'sso+recovery_code' : 'sso');
+        return $this->completeLogin($user, $viaRecovery ? 'sso+recovery_code' : 'sso', $wsc, $meta);
     }
 
     /** Issues the session token after a successful sign-in (password(+2FA) or passkey). */
-    public function completeLogin(User $user, string $method)
+    public function completeLogin(User $user, string $method, ?array $wsc = null, array $meta = [])
     {
         \App\Support\SignInLock::clear($user->email);
         if (! $user->current_organization_id || ! $user->membership()) {
@@ -171,9 +199,9 @@ class AuthController extends Controller
                 'ip' => $ip, 'location' => 'Unknown', 'device' => \Illuminate\Support\Str::limit((string) request()->userAgent(), 120) ?: 'Unknown', 'time' => now()->toDayDateTimeString().' UTC',
             ]);
         }
-        $this->audit->log('auth.login', 'users', $user->id, ['method' => $method], $user->current_organization_id, $user->id, $user->email);
+        $this->audit->log('auth.login', 'users', $user->id, ['method' => $method] + $meta, $user->current_organization_id, $user->id, $user->email);
 
-        return $this->data(['token' => $this->issue($user), 'user' => $user]);
+        return $this->data(['token' => $this->issue($user, $wsc), 'user' => $user]);
     }
 
     public function logout(Request $request)
@@ -267,10 +295,12 @@ class AuthController extends Controller
         return $this->data(['mfa_enabled' => false]);
     }
 
-    private function issue(User $user): string
+    /** `$wsc` (a WorkSuite Cloud sign-in) marks the session and keeps its `sid` for back-channel logout. */
+    private function issue(User $user, ?array $wsc = null): string
     {
         $token = $user->createToken('session', ['*'], now()->addDays(30));
-        $token->accessToken->forceFill(['organization_id' => $user->current_organization_id])->save();
+        $token->accessToken->forceFill(['organization_id' => $user->current_organization_id]
+            + ($wsc !== null ? ['wsc_session' => true, 'wsc_sid' => $wsc['sid'] ?? null] : []))->save();
 
         return $token->plainTextToken;
     }
