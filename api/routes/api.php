@@ -118,6 +118,13 @@ Route::middleware(['auth:sanctum', 'tenant', 'admin.network', 'throttle:api', 'i
             Route::get('security', [$pc, 'security'])->where($f)->name('security');
             Route::match(['put', 'patch'], 'security/members/{userId}', [$pc, 'memberSet'])->where($f)->name('security.members.set');
             Route::delete('security/members/{userId}', [$pc, 'memberRemove'])->where($f)->name('security.members.remove');
+            // Security → Blocked IPs: unblock (bulk), unblock and allow-list, block, the allow list (DeploymentSecurityController).
+            $sc = \App\Http\Controllers\Enterprise\DeploymentSecurityController::class;
+            Route::post('security/blocked/unblock', [$sc, 'unblock'])->where($f)->middleware('throttle:30,1')->name('security.blocked.unblock');
+            Route::post('security/blocked/allow', [$sc, 'allow'])->where($f)->middleware('throttle:30,1')->name('security.blocked.allow');
+            Route::post('security/blocked', [$sc, 'block'])->where($f)->middleware('throttle:30,1')->name('security.blocked.store');
+            Route::get('security/allowlist', [$sc, 'allowlist'])->where($f)->name('security.allowlist');
+            Route::delete('security/allowlist/{entryId}', [$sc, 'allowRemove'])->where($f)->name('security.allowlist.destroy');
             Route::get('settings', [$pc, 'settings'])->where($f)->name('settings');
             Route::patch('settings', [$pc, 'updateSettings'])->where($f)->name('settings.update');
             Route::get('backups', [$pc, 'backups'])->where($f)->name('backups');

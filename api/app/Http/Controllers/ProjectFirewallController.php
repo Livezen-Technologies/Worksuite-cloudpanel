@@ -54,7 +54,7 @@ class ProjectFirewallController extends Controller
 
     private function ip(FirewallIpList $e): array
     {
-        return ['id' => $e->id, 'cidr' => $e->cidr, 'note' => $e->note, 'expires_at' => $e->expires_at, 'active' => ! $e->expires_at || $e->expires_at->isFuture()];
+        return ['id' => $e->id, 'cidr' => $e->cidr, 'note' => $e->note, 'expires_at' => $e->expires_at, 'created_at' => $e->created_at, 'active' => ! $e->expires_at || $e->expires_at->isFuture()];
     }
 
     public function storeIp(Request $request, string $id)

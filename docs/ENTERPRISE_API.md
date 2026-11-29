@@ -134,8 +134,9 @@ domain shape) stay; switching primary there also sets APP_URL and redeploys web.
 ### Security (composed)
 
 `GET security` →
-`{tls[{domain,kind,primary,tls_status (ok|pending|failed),https_raw}], access{public,locked,lock_reason,locked_at},
-blocked_ips[BlockedIpService rows: {key,ip,kind (manual|automatic|by hand),reason,scope,country,started_at,expires_at,blocked_requests,last_activity,…}] (CrowdSec/automatic blocks + this project's manual blocks),
+`{tls[{domain,domain_id,kind,primary,tls_status (ok|pending|failed),https_raw,expires_at (latest certificate),can_reissue}], access{public,locked,lock_reason,locked_at},
+blocked_ips[BlockedIpService rows: {key,ip,kind (manual|automatic|by hand),reason,scope,country,started_at,expires_at,blocked_requests,last_activity,…}] (CrowdSec/automatic blocks + this project's active manual blocks, keyed `auto:<ip>` / `manual:<entry id>`),
+allowlist[{id,cidr,note,expires_at,created_at,active}] (this project's allow list), can_manage,
 events[{id,occurred_at,action,ip,country,method,path,rule,domain}] (last 50 firewall events on the deployment's domains),
 members[{user_id,name,email,role}], member_roles[], audit[{id,actor,action,resource_type,resource_id,ip,created_at}] (last 50 on the project, its apps and the deployment)}`.
 
@@ -143,6 +144,20 @@ members[{user_id,name,email,role}], member_roles[], audit[{id,actor,action,resou
 |---|---|---|---|
 | PUT/PATCH | `security/members/{userId}` | `{role: owner\|developer\|viewer}` | members[] (person must be in the staff organisation) |
 | DELETE | `security/members/{userId}` | | members[] |
+| POST | `security/blocked/unblock` | `{keys: ["auto:<ip>" \| "manual:<id>"] (1–100), note?, actor?}` | `{unblocked[], ingress_servers}` — every key is checked first; a bad one changes nothing |
+| POST | `security/blocked/allow` | `{ip, key?, note?, expires_at?, actor?}` | 201 allow entry — unblocks `key` first, then allow-lists the address on this project |
+| POST | `security/blocked` | `{ip, duration: 1h\|24h\|7d\|30d\|permanent, reason?, note?, admin_ip?, override?, actor?}` | 201 `{id,cidr,note,expires_at,key}` |
+| GET | `security/allowlist` | | allow entries[] |
+| DELETE | `security/allowlist/{entryId}` | `{actor?}` | 204 |
+
+**Blocked IPs.** An automatic block is a CrowdSec decision: unblocking sends `crowdsec.decisions {op: delete, ip}` to every
+ingress through the agent command bus (`cscli decisions delete --ip` as an argument list, after the agent's own IP check;
+no shell). A manual block, the allow list and a new block are this project's `firewall_ip_lists` rows: Traefik's deny router
+and CrowdSec's `dmp/block-*` scenario enforce a block on the project's hosts, and the allow list becomes the `dmp/allowlist`
+whitelist parser for those hosts (CrowdSec will not ban the address there again; it also passes an app lock). `security/blocked`
+answers 409 `protected_address` for the panel, any enrolled server or a private range (no override), 409 `already_blocked`,
+and 409 `allow_listed` / `self_block` (the address covers `admin_ip`) unless `override: true`. `actor` is the Cloud Admin person,
+written to the audit entry (`enterprise.security.unblock|allow|allow_remove|block`, resource the deployment) with the address and note.
 
 ### Settings
 

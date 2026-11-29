@@ -9,6 +9,17 @@ Dates are the dates the work landed on `main`.
 
 ## [Unreleased]
 
+## [1.51.0] — 2026-11-29
+
+### Added
+- Enterprise Security tab → Blocked IPs, for Cloud Admin (`docs/ENTERPRISE_API.md` "Blocked IPs"):
+  - `POST security/blocked/unblock` lifts one or many blocks (up to 100). A CrowdSec ban is deleted on every ingress through the agent's `crowdsec.decisions` command; a manual block is removed from the deployment's block list. Every key is checked before anything changes.
+  - `POST security/blocked/allow` unblocks an address and puts it on the deployment's allow list, with an optional note and expiry. CrowdSec's allow-list parser covers the deployment's hosts, so it is not banned there again.
+  - `POST security/blocked` blocks an address or range on the deployment for 1 h, 24 h, 7 d, 30 d or permanently. The panel, enrolled servers and private ranges are always refused. An allow-listed address, or one that covers the admin's own address, needs `override`.
+  - `GET security/allowlist` and `DELETE security/allowlist/{id}`.
+  - Each action writes an audit entry on the deployment with the Cloud Admin person, the address and the note.
+- `GET security` now returns the deployment's allow list, `can_manage`, each TLS domain's id and certificate expiry, and only active manual blocks, keyed `manual:<id>`.
+
 ## [1.50.0] — 2026-11-28
 
 ### Added

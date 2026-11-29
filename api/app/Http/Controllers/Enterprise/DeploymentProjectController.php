@@ -200,9 +200,19 @@ class DeploymentProjectController extends Controller
             $appIds = collect($apps)->pluck('id')->all();
             $domains = Domain::allTenants()->whereIn('application_id', $appIds)->get(['id', 'name']);
             $firewall = self::inner(app(ProjectFirewallController::class)->show($request, $p));
-            $projectIps = collect($firewall['block'] ?? [])->pluck('id')->all();
-            $blocked = collect(rescue(fn () => app(BlockedIpService::class)->list(), [], report: true))
-                ->filter(fn ($r) => $r['kind'] !== 'manual' || in_array($r['list_id'] ?? null, $projectIps, true))->values();
+            // Automatic rows: the CrowdSec bans every ingress reported. Manual rows: this project's own block entries.
+            $auto = collect(rescue(fn () => app(BlockedIpService::class)->list(), [], report: true))->filter(fn ($r) => $r['kind'] !== 'manual');
+            $manual = collect($firewall['block'] ?? [])->filter(fn ($e) => $e['active'] ?? true)->map(fn ($e) => [
+                'key' => 'manual:'.$e['id'], 'ip' => $e['cidr'], 'kind' => 'manual', 'reason' => $e['note'] ?: 'Manual block', 'scenario' => null,
+                'scope' => 'this deployment', 'country' => null, 'started_at' => $e['created_at'] ?? null, 'expires_at' => $e['expires_at'], 'list_id' => $e['id'],
+            ]);
+            $hits = FirewallEvent::allTenants()->whereIn('ip', $manual->pluck('ip')->map(fn ($c) => explode('/', $c)[0]))
+                ->selectRaw('ip, count(*) as n, max(occurred_at) as last')->groupBy('ip')->get()->keyBy('ip');
+            $manual = $manual->map(fn ($r) => $r + ['blocked_requests' => (int) ($hits[explode('/', $r['ip'])[0]]->n ?? 0), 'last_activity' => $hits[explode('/', $r['ip'])[0]]->last ?? null]);
+            $iso = fn ($t) => $t ? \Illuminate\Support\Carbon::parse($t)->toIso8601ZuluString() : null;
+            $blocked = $manual->concat($auto)->map(fn ($r) => ['started_at' => $iso($r['started_at'] ?? null), 'expires_at' => $iso($r['expires_at'] ?? null)] + $r)
+                ->sortByDesc('started_at')->values();
+            $certs = \App\Models\Certificate::allTenants()->whereIn('domain_id', $domains->pluck('id'))->orderByDesc('expires_at')->get(['domain_id', 'expires_at', 'status'])->unique('domain_id')->keyBy('domain_id');
             $events = FirewallEvent::allTenants()->where('organization_id', $dep->organization_id)->whereIn('domain_id', $domains->pluck('id'))
                 ->orderByDesc('occurred_at')->limit(50)->get()
                 ->map(fn ($e) => ['id' => $e->id, 'occurred_at' => $e->occurred_at, 'action' => $e->action, 'ip' => $e->ip, 'country' => $e->country,
@@ -210,10 +220,17 @@ class DeploymentProjectController extends Controller
             $web = $apps['app'] ?? null;
 
             return $this->data([
-                'tls' => collect($this->svc->domainList($dep))->map(fn ($d) => ['domain' => $d['domain'], 'kind' => $d['kind'], 'primary' => $d['primary'], 'tls_status' => $d['tls_status'], 'https_raw' => $d['https_raw']])->values(),
+                'tls' => collect($this->svc->domainList($dep))->map(function ($d) use ($domains, $certs) {
+                    $id = $domains->firstWhere('name', $d['domain'])?->id;
+
+                    return ['domain' => $d['domain'], 'domain_id' => $id, 'kind' => $d['kind'], 'primary' => $d['primary'], 'tls_status' => $d['tls_status'], 'https_raw' => $d['https_raw'],
+                        'expires_at' => $id ? $certs->get($id)?->expires_at?->toIso8601ZuluString() : null, 'can_reissue' => (bool) $id];
+                })->values(),
                 'access' => ['public' => $web ? $web->public_access !== false : null, 'locked' => $web ? $web->public_access === false : null,
                     'lock_reason' => $web?->lock_reason, 'locked_at' => $web?->locked_at],
                 'blocked_ips' => $blocked,
+                'allowlist' => collect($firewall['allow'] ?? [])->values(),
+                'can_manage' => (bool) ($firewall['can_manage'] ?? true),
                 'events' => $events,
                 'members' => app(ProjectWorkspaceController::class)->members(Project::findOrFail($p)),
                 'member_roles' => \App\Models\ProjectMember::ROLES,
