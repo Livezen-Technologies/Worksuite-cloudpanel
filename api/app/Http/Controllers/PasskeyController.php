@@ -26,6 +26,7 @@ class PasskeyController extends Controller
     {
         $data = $request->validate(['challenge_id' => 'required|string', 'credential' => 'required|array']);
         $user = $this->webauthn->authenticate($data['challenge_id'], $data['credential']);
+        app(\App\Services\Auth\WscStaffSso::class)->guardLocalSignIn($user); // SSO Phase B: oneauth_required
 
         return $auth->completeLogin($user, 'passkey');
     }

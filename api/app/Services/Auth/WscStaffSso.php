@@ -9,6 +9,7 @@ use App\Services\ProjectAccess;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 
 /**
@@ -20,6 +21,11 @@ use Illuminate\Support\Str;
  * Authorisation code + PKCE, state and nonce are single-use, and every token is checked against the
  * issuer's JWKS (signature, iss, aud, exp; nonce for sign-in, a single-use jti for provisioning).
  * Configured from env only (services.wsc_oidc); while unset the option is not offered.
+ *
+ * SSO Phase B (docs/sso-phase-b.md): the issuer is the move switch and every endpoint comes from its discovery
+ * document. A flow remembers the issuer it started under and its id_token must carry that `iss`. Provisioning
+ * events and back-channel logout tokens are accepted under either WorkSuite issuer (accepted_issuers).
+ * `policy` (WSC_SSO_POLICY) and `local_2fa` (APP_LOCAL_2FA) default to the behaviour before Phase B.
  */
 class WscStaffSso
 {
@@ -27,11 +33,105 @@ class WscStaffSso
 
     public const LABEL = 'WorkSuite Cloud';
 
-    public function configured(): bool
+    /** The two WorkSuite issuers: the account issuer (today, and the one provisioning events are signed with) and the auth issuer. */
+    public const ISSUER_ACCOUNT = 'https://account.worksuitecloud.com/oauth';
+
+    public const ISSUER_AUTH = 'https://auth.worksuitecloud.com';
+
+    public const POLICIES = ['local', 'oneauth_optional', 'oneauth_preferred', 'oneauth_required'];
+
+    public const LOGOUT_EVENT = 'http://schemas.openid.net/event/backchannel-logout';
+
+    /** amr values that mean the WorkSuite Cloud sign-in had a second factor. */
+    public const MFA_AMR = ['otp', 'mfa', 'hwk', 'swk'];
+
+    public const PASSWORD_OFF = 'Sign in with WorkSuite Cloud. Password sign-in is turned off for this account.';
+
+    /** The verified id_token claims of the sign-in this request finished (read once with takeSignIn()). */
+    private ?array $signedIn = null;
+
+    /** OneAuth is set up (issuer, client id and secret): provisioning and back-channel logout work. */
+    public function ready(): bool
     {
         $c = config('services.wsc_oidc', []);
 
         return ! empty($c['issuer']) && ! empty($c['client_id']) && ! empty($c['client_secret']);
+    }
+
+    /** The "Sign in with WorkSuite Cloud" option is offered: set up and the policy is not `local`. */
+    public function configured(): bool
+    {
+        return $this->ready() && $this->policy() !== 'local';
+    }
+
+    /** WSC_SSO_POLICY; `local` while OneAuth is not set up; an unknown value means `oneauth_optional` (logged). */
+    public function policy(): string
+    {
+        if (! $this->ready()) {
+            return 'local';
+        }
+        $p = strtolower(trim((string) config('services.wsc_oidc.policy')));
+        if ($p === '') {
+            return 'oneauth_optional';
+        }
+        if (! in_array($p, self::POLICIES, true)) {
+            Log::warning('WSC_SSO_POLICY has an unknown value; using oneauth_optional.', ['value' => mb_substr($p, 0, 40)]);
+
+            return 'oneauth_optional';
+        }
+
+        return $p;
+    }
+
+    /** Issuers accepted on provisioning events and logout tokens: WSC_OIDC_ACCEPTED_ISSUERS, else both WorkSuite issuers when ours is one of them. */
+    public function acceptedIssuers(): array
+    {
+        $own = $this->issuer();
+        $raw = trim((string) config('services.wsc_oidc.accepted_issuers'));
+        $list = $raw !== ''
+            ? array_map(fn ($i) => rtrim(trim($i), '/'), explode(',', $raw))
+            : (in_array($own, [self::ISSUER_ACCOUNT, self::ISSUER_AUTH], true) ? [self::ISSUER_ACCOUNT, self::ISSUER_AUTH] : []);
+
+        return array_values(array_unique(array_filter([$own, ...$list])));
+    }
+
+    /** Whether this user may sign in (or reset a password) without WorkSuite Cloud under the current policy. */
+    public function localSignInAllowed(User $user): bool
+    {
+        if ($this->policy() !== 'oneauth_required' || ! $user->wsc_sub) {
+            return true; // never linked to OneAuth: a local account, kept as break-glass
+        }
+        $list = array_filter(array_map(fn ($e) => strtolower(trim($e)), explode(',', (string) config('services.wsc_oidc.breakglass'))));
+
+        return in_array(strtolower(trim((string) $user->email)), $list, true);
+    }
+
+    /** Under oneauth_required: refuses a password (or other non-OneAuth) sign-in for a linked, non-break-glass user. */
+    public function guardLocalSignIn(User $user): void
+    {
+        if (! $this->localSignInAllowed($user)) {
+            throw new ApiException('sso_required', self::PASSWORD_OFF, 403, [], ['sso_required' => true, 'sso' => [['key' => self::KEY, 'label' => self::LABEL]]]);
+        }
+    }
+
+    /** APP_LOCAL_2FA=when_idp_lacks_mfa and the verified id_token of this sign-in shows a second factor. */
+    public function skipsLocalSecondFactor(?array $claims): bool
+    {
+        return $claims !== null && strtolower(trim((string) config('services.wsc_oidc.local_2fa'))) === 'when_idp_lacks_mfa' && self::idpUsedMfa($claims);
+    }
+
+    public static function idpUsedMfa(array $claims): bool
+    {
+        return ($claims['acr'] ?? null) === 'urn:worksuite:acr:mfa'
+            || (is_array($claims['amr'] ?? null) && array_intersect(array_map('strval', $claims['amr']), self::MFA_AMR) !== []);
+    }
+
+    /** The claims of the WorkSuite Cloud sign-in this request finished, once (null for other providers). */
+    public function takeSignIn(): ?array
+    {
+        [$c, $this->signedIn] = [$this->signedIn, null];
+
+        return $c;
     }
 
     public function redirectUri(): string
@@ -45,16 +145,25 @@ class WscStaffSso
         return rtrim((string) config('services.wsc_oidc.issuer'), '/');
     }
 
-    private function discovery(): array
+    private function discovery(?string $iss = null): array
     {
-        $iss = $this->issuer();
+        $iss = rtrim($iss ?? $this->issuer(), '/');
 
         return Cache::remember('wsc_oidc:disco:'.md5($iss), 3600, fn () => Http::timeout(8)->acceptJson()->get($iss.'/.well-known/openid-configuration')->throw()->json());
     }
 
+    /** Sign-in routes: refused while not set up or under WSC_SSO_POLICY=local. */
     private function guard(): void
     {
         if (! $this->configured()) {
+            throw new ApiException('not_found', 'That sign-in option is not set up.', 404);
+        }
+    }
+
+    /** Server-to-server routes (provisioning, back-channel logout): work under every policy once set up. */
+    private function guardReady(): void
+    {
+        if (! $this->ready()) {
             throw new ApiException('not_found', 'That sign-in option is not set up.', 404);
         }
     }
@@ -67,7 +176,7 @@ class WscStaffSso
         $state = Str::random(40);
         $nonce = Str::random(40);
         $verifier = Str::random(64);
-        Cache::put("sso:state:{$state}", ['key' => self::KEY, 'verifier' => $verifier, 'nonce' => $nonce], now()->addMinutes(10));
+        Cache::put("sso:state:{$state}", ['key' => self::KEY, 'verifier' => $verifier, 'nonce' => $nonce, 'iss' => $this->issuer()], now()->addMinutes(10));
 
         return $d['authorization_endpoint'].'?'.http_build_query(array_filter([
             'client_id' => config('services.wsc_oidc.client_id'), 'redirect_uri' => $this->redirectUri(), 'response_type' => 'code',
@@ -81,7 +190,13 @@ class WscStaffSso
     public function finish(array $st, string $code): User
     {
         $this->guard();
-        $d = $this->discovery();
+        $this->signedIn = null;
+        // The flow's own issuer (states from before Phase B have none: the configured one).
+        $iss = rtrim((string) ($st['iss'] ?? $this->issuer()), '/');
+        if ($iss !== $this->issuer() && ! in_array($iss, $this->acceptedIssuers(), true)) {
+            throw new ApiException('unauthenticated', 'This sign-in started under another WorkSuite Cloud address. Start again.', 401);
+        }
+        $d = $this->discovery($iss);
         $tok = Http::asForm()->acceptJson()->timeout(10)->post($d['token_endpoint'], [
             'grant_type' => 'authorization_code', 'code' => $code, 'redirect_uri' => $this->redirectUri(),
             'client_id' => config('services.wsc_oidc.client_id'), 'client_secret' => config('services.wsc_oidc.client_secret'), 'code_verifier' => $st['verifier'],
@@ -90,7 +205,7 @@ class WscStaffSso
         if (! is_string($idToken) || $idToken === '') {
             throw new ApiException('unauthenticated', 'WorkSuite Cloud did not accept the sign-in.', 401);
         }
-        $claims = $this->verify($idToken, (string) $d['jwks_uri'], (string) ($st['nonce'] ?? ''));
+        $claims = $this->verify($idToken, [$iss], (string) ($st['nonce'] ?? ''));
         $email = strtolower(trim((string) ($claims['email'] ?? '')));
         if ($email === '' || ! filter_var($claims['email_verified'] ?? false, FILTER_VALIDATE_BOOLEAN) || ($claims['wsc_staff'] ?? false) !== true) {
             throw new ApiException('unauthenticated', 'WorkSuite Cloud did not vouch for a verified staff email address.', 401);
@@ -105,6 +220,7 @@ class WscStaffSso
         if (! $active) {
             throw new ApiException('forbidden', "The CloudPanel account for {$email} is suspended.", 403);
         }
+        $this->signedIn = $claims;
 
         return $user;
     }
@@ -190,8 +306,9 @@ class WscStaffSso
     /** Verifies a provisioning JWS (iss, aud, exp, single-use jti) and applies it. */
     public function provision(string $jwt): void
     {
-        $this->guard();
-        $claims = $this->verify($jwt, (string) $this->discovery()['jwks_uri'], null);
+        $this->guardReady();
+        // Signed with the account issuer whichever issuer this app signs in with (OneAuth's primary issuer).
+        $claims = $this->verify($jwt, $this->acceptedIssuers(), null);
         $jti = (string) ($claims['jti'] ?? '');
         $event = (string) ($claims['event'] ?? '');
         if ($jti === '' || strlen($jti) > 200 || ! in_array($event, ['upsert', 'disable'], true) || ! is_numeric($claims['iat'] ?? null)) {
@@ -207,34 +324,101 @@ class WscStaffSso
         app(\App\Services\AuditLogger::class)->log('users.wsc_'.$event, 'users', User::where('wsc_sub', $sub)->value('id'), ['sub' => $sub, 'role' => $claims['role'] ?? null], $this->staffOrganizationId());
     }
 
-    /** Verifies an RS256 token against the JWKS and the expected claims (nonce when given); returns the claims. */
-    public function verify(string $jwt, string $jwksUri, ?string $nonce): array
+    /**
+     * Verifies an RS256 token whose `iss` is one of `$issuers` against that issuer's JWKS (from its discovery
+     * document), and its aud and exp (nonce when given); returns the claims.
+     */
+    public function verify(string $jwt, array $issuers, ?string $nonce): array
     {
         $bad = fn () => new ApiException('unauthenticated', 'The WorkSuite Cloud sign-in could not be verified.', 401);
-        $parts = explode('.', $jwt);
-        if (count($parts) !== 3) {
-            throw $bad();
-        }
-        [$h, $p, $s] = $parts;
-        $header = json_decode(self::b64($h), true);
-        $claims = json_decode(self::b64($p), true);
-        if (! is_array($header) || ! is_array($claims) || ($header['alg'] ?? '') !== 'RS256') {
-            throw $bad();
-        }
-        $key = $this->jwk($jwksUri, (string) ($header['kid'] ?? ''));
-        if (! $key || openssl_verify("{$h}.{$p}", self::b64($s), $key, OPENSSL_ALGO_SHA256) !== 1) {
+        $claims = $this->signed($jwt, $issuers);
+        if ($claims === null) {
             throw $bad();
         }
         $aud = (array) ($claims['aud'] ?? []);
         $now = time();
-        if (rtrim((string) ($claims['iss'] ?? ''), '/') !== $this->issuer()
-            || ! in_array(config('services.wsc_oidc.client_id'), $aud, true)
+        if (! in_array(config('services.wsc_oidc.client_id'), $aud, true)
             || ! is_numeric($claims['exp'] ?? null) || $claims['exp'] + 60 < $now
             || ($nonce !== null && ($nonce === '' || ! hash_equals($nonce, (string) ($claims['nonce'] ?? ''))))) {
             throw $bad();
         }
 
         return $claims;
+    }
+
+    /** The claims of an RS256 JWS signed by the JWKS of its `iss`, when that issuer is one of `$issuers`; else null. */
+    private function signed(string $jwt, array $issuers): ?array
+    {
+        $parts = explode('.', $jwt);
+        if (count($parts) !== 3) {
+            return null;
+        }
+        [$h, $p, $s] = $parts;
+        $header = json_decode(self::b64($h), true);
+        $claims = json_decode(self::b64($p), true);
+        if (! is_array($header) || ! is_array($claims) || ($header['alg'] ?? '') !== 'RS256') {
+            return null;
+        }
+        $iss = rtrim((string) ($claims['iss'] ?? ''), '/');
+        if ($iss === '' || ! in_array($iss, array_map(fn ($i) => rtrim((string) $i, '/'), $issuers), true)) {
+            return null;
+        }
+        try {
+            $key = $this->jwk((string) ($this->discovery($iss)['jwks_uri'] ?? ''), (string) ($header['kid'] ?? ''));
+        } catch (\Illuminate\Http\Client\RequestException|\Illuminate\Http\Client\ConnectionException) {
+            return null;
+        }
+        if (! $key || openssl_verify("{$h}.{$p}", self::b64($s), $key, OPENSSL_ALGO_SHA256) !== 1) {
+            return null;
+        }
+
+        return $claims;
+    }
+
+    /**
+     * OIDC Back-Channel Logout 1.0: verifies a logout token (iss accepted, signature, aud, iat within 5 minutes,
+     * exp, the logout event, no nonce, sub or sid, single-use jti) and ends the OneAuth-made sessions it names:
+     * by `sid`, else every OneAuth-made session of the user linked to `sub`. Returns false for a bad token.
+     */
+    public function backchannelLogout(string $jwt): bool
+    {
+        if (! $this->ready() || $jwt === '' || strlen($jwt) > 16384) {
+            return false;
+        }
+        $c = $this->signed($jwt, $this->acceptedIssuers());
+        $now = time();
+        if ($c === null
+            || ! in_array(config('services.wsc_oidc.client_id'), (array) ($c['aud'] ?? []), true)
+            || ! is_numeric($c['iat'] ?? null) || abs($now - (int) $c['iat']) > 300
+            || (array_key_exists('exp', $c) && (! is_numeric($c['exp']) || $c['exp'] < $now))
+            || ! is_array($c['events'] ?? null) || ! array_key_exists(self::LOGOUT_EVENT, $c['events'])
+            || array_key_exists('nonce', $c)) {
+            return false;
+        }
+        $sub = is_string($c['sub'] ?? null) ? $c['sub'] : '';
+        $sid = is_string($c['sid'] ?? null) ? $c['sid'] : '';
+        $jti = is_string($c['jti'] ?? null) ? $c['jti'] : '';
+        if (($sub === '' && $sid === '') || $jti === '' || strlen($jti) > 200 || strlen($sid) > 255) {
+            return false;
+        }
+        $ttl = max(600, is_numeric($c['exp'] ?? null) ? (int) $c['exp'] - $now : 0);
+        if (! Cache::add('wsc_bcl:jti:'.hash('sha256', $c['iss'].'|'.$jti), 1, $ttl)) {
+            return false;
+        }
+        $users = $sub !== '' ? User::where('wsc_sub', $sub)->pluck('id')->all() : null;
+        $q = \App\Models\AccessToken::query()->where('wsc_session', true)->where('tokenable_type', (new User)->getMorphClass());
+        if ($sid !== '') {
+            $q->where('wsc_sid', $sid);
+        }
+        if ($users !== null) {
+            $q->whereIn('tokenable_id', $users);
+        }
+        $ended = ($users === [] ? 0 : $q->delete());
+        $uid = $users[0] ?? null;
+        app(\App\Services\AuditLogger::class)->log('auth.wsc_backchannel_logout', 'users', $uid, ['sub' => $sub ?: null, 'by' => $sid !== '' ? 'sid' : 'sub', 'sessions_ended' => $ended, 'iss' => $c['iss']],
+            $uid ? User::find($uid)?->current_organization_id : null);
+
+        return true;
     }
 
     /** The RSA public key for `kid`; refetches the JWKS once when the kid is unknown (key rotation). */

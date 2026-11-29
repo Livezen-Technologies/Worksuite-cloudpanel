@@ -37,6 +37,7 @@ class AppServiceProvider extends ServiceProvider
         $this->app->scoped(Tenant::class);
         $this->app->scoped(\App\Support\ProjectGrant::class);
         $this->app->scoped(Rbac::class);
+        $this->app->scoped(\App\Services\Auth\WscStaffSso::class);
         $this->app->singleton(ApprovalService::class);
 
         $drivers = config('platform.drivers');

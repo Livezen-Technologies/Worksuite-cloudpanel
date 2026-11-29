@@ -63,11 +63,16 @@ function AuthCard({ title, subtitle, children, footer, side = 'login' }: { title
   )
 }
 
-type AuthConfig = { captcha: CaptchaConfig; sso: { key: string; label: string }[] }
+type AuthConfig = { captcha: CaptchaConfig; sso: { key: string; label: string }[]; wsc_policy?: string }
 function useAuthConfig(): AuthConfig {
   const [c, setC] = useState<AuthConfig>({ captcha: null, sso: [] })
-  useEffect(() => { api.get<{ data: AuthConfig }>('/auth/config').then((r) => r?.data && setC({ captcha: r.data.captcha ?? null, sso: Array.isArray(r.data.sso) ? r.data.sso : [] })).catch(() => {}) }, [])
+  useEffect(() => { api.get<{ data: AuthConfig }>('/auth/config').then((r) => r?.data && setC({ captcha: r.data.captcha ?? null, sso: Array.isArray(r.data.sso) ? r.data.sso : [], wsc_policy: typeof r.data.wsc_policy === 'string' ? r.data.wsc_policy : undefined })).catch(() => {}) }, [])
   return c
+}
+
+/** SSO Phase B: under oneauth_preferred / oneauth_required the page leads with WorkSuite Cloud and the password form waits behind a link. */
+export function leadsWithWsc(cfg: Pick<AuthConfig, 'sso' | 'wsc_policy'>, params: URLSearchParams): boolean {
+  return (cfg.wsc_policy === 'oneauth_preferred' || cfg.wsc_policy === 'oneauth_required') && cfg.sso.some((s) => s.key === 'wsc') && params.get('local') !== '1'
 }
 
 const SSO_LABEL: Record<string, string> = { wsc: 'Sign in with WorkSuite Cloud' }
@@ -168,6 +173,7 @@ export function Login() {
   const cfg = useAuthConfig()
   const captcha = useRef<CaptchaHandle>(null)
   const [query] = useSearchParams()
+  const [usePassword, setUsePassword] = useState(false)
   const next = safeNext(loc.state?.from) ?? safeNext(query.get('next'))
   if (me) return <Navigate to={next ?? homeFor(me)} replace />
   const submit = async (e: FormEvent) => {
@@ -193,8 +199,18 @@ export function Login() {
       setErr(isApiError(ex) ? ex.message : passkeyError(ex))
     } finally { setBusy(false) }
   }
+  const footer = <>New here? <Link to="/register" className="font-semibold no-underline">Create an account</Link></>
+  if (leadsWithWsc(cfg, query) && !usePassword) {
+    return (
+      <AuthCard title="Sign in to WorkSuite Cloud" subtitle="Manage your apps, domains, email and servers." footer={footer}>
+        <SsoButtons sso={cfg.sso} busy={busy} next={next} />
+        <button type="button" className="btn btn-ghost min-h-11" onClick={() => setUsePassword(true)}>Use a password instead</button>
+        <p className="m-0 text-xs text-muted text-center">Protected by rate limiting. Sign-ins are logged.</p>
+      </AuthCard>
+    )
+  }
   return (
-    <AuthCard title="Sign in to WorkSuite Cloud" subtitle="Manage your apps, domains, email and servers." footer={<>New here? <Link to="/register" className="font-semibold no-underline">Create an account</Link></>}>
+    <AuthCard title="Sign in to WorkSuite Cloud" subtitle="Manage your apps, domains, email and servers." footer={footer}>
       {loc.state?.reset && <p role="status" className="m-0 -mt-2 text-sm text-[var(--g-fg)]">Your password is changed. Sign in with the new one.</p>}
       <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
         {err && <div role="alert" className="px-3 py-2.5 rounded-lg bg-r-bg text-r-fg text-[13px]">{err}</div>}

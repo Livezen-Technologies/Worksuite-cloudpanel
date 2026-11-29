@@ -40,7 +40,8 @@ class AccountRecoveryController extends Controller
         $data = $request->validate(['email' => 'required|email|max:190']);
         $email = strtolower($data['email']);
         $user = User::where('email', $email)->first();
-        if ($user) {
+        // SSO Phase B: under oneauth_required a linked staff account gets no reset link (same answer, no hint).
+        if ($user && app(\App\Services\Auth\WscStaffSso::class)->localSignInAllowed($user)) {
             $this->sendReset($user);
             $this->audit->log('auth.password_reset_requested', 'users', $user->id, [], $user->current_organization_id, $user->id, $user->email);
         }
@@ -72,6 +73,7 @@ class AccountRecoveryController extends Controller
         if (! $row || ! $user || ! Hash::check($data['token'], $row->token) || now()->subMinutes(self::RESET_MINUTES)->gt($row->created_at)) {
             throw ApiException::validation(['token' => ['This reset link is not valid or has expired. Ask for a new one.']]);
         }
+        app(\App\Services\Auth\WscStaffSso::class)->guardLocalSignIn($user);
         DB::table('password_reset_tokens')->where('email', $email)->delete();
         // Reaching the inbox proves the address too.
         $user->forceFill(['password' => $data['password'], 'email_verified_at' => $user->email_verified_at ?? now()])->save();
