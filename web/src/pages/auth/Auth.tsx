@@ -4,7 +4,7 @@ import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } 
 import { api, isApiError } from '../../api/client'
 import { homeFor, useAuth } from '../../lib/auth'
 import { passkeyError } from '../../lib/passkeys'
-import { claimSilentAttempt, rememberNext, safeNext, takeNext } from '../../lib/wscAuto'
+import { claimSilentAttempt, rememberNext, safeNext, takeLauncherNext, takeNext, WSC_NOTICES } from '../../lib/wscAuto'
 import { Field } from '../../components/Card'
 import { SecondFactorInput, secondFactorReady } from '../../components/TwoFactorSetup'
 import { Captcha, type CaptchaConfig, type CaptchaHandle } from '../../components/Captcha'
@@ -81,7 +81,8 @@ const SSO_LOGO: Record<string, [string, string]> = { google_login: ['google', '4
 /** SVC-7: "Continue with …" buttons for the sign-in apps staff set up. */
 function SsoButtons({ sso, busy, next }: { sso: AuthConfig['sso']; busy: boolean; next?: string | null }) {
   const [params] = useSearchParams()
-  const [err, setErr] = useState<string | null>(params.get('wsc') === 'denied' ? "You don't have access to CloudPanel in WorkSuite Cloud. Ask a WorkSuite Cloud administrator." : null)
+  const notice = WSC_NOTICES[params.get('wsc') ?? ''] ?? null
+  const [err, setErr] = useState<string | null>(notice)
   const go = async (key: string, silent = false) => {
     setErr(null)
     if (key === 'wsc') rememberNext(next ?? null)
@@ -92,7 +93,7 @@ function SsoButtons({ sso, busy, next }: { sso: AuthConfig['sso']; busy: boolean
   const tried = useRef(false)
   const wsc = sso.some((s) => s.key === 'wsc')
   useEffect(() => {
-    if (tried.current || !wsc || params.get('wsc') === 'denied') return
+    if (tried.current || !wsc || notice) return
     tried.current = true
     if (claimSilentAttempt(params)) go('wsc', true)
   }, [wsc]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -128,7 +129,7 @@ export function SsoCallback() {
   const once = useRef(false)
   const finish = async (body: Record<string, string>) => {
     setErr(null)
-    try { const m = await acceptToken(await api.post('/auth/sso/callback', body, { retries: 0 })); nav(takeNext() ?? homeFor(m), { replace: true }) }
+    try { const m = await acceptToken(await api.post('/auth/sso/callback', body, { retries: 0 })); nav(takeLauncherNext() ?? takeNext() ?? homeFor(m), { replace: true }) }
     catch (e) {
       if (isApiError(e) && e.extra.ticket) { setTicket(String(e.extra.ticket)); if (body.otp) setErr(e.message) }
       else setErr(isApiError(e) ? e.message : 'The sign-in did not complete.')

@@ -4,7 +4,7 @@ import { MemoryRouter, Route, Routes } from 'react-router'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { AuthProvider } from '../lib/auth'
 import { Login } from '../pages/auth/Auth'
-import { claimSilentAttempt, markSignedIn, markSignedOut, rememberNext, safeNext, takeNext } from '../lib/wscAuto'
+import { claimSilentAttempt, markSignedIn, markSignedOut, rememberNext, safeNext, takeLauncherNext, takeNext } from '../lib/wscAuto'
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 
@@ -62,5 +62,19 @@ describe('WorkSuite Cloud auto sign-in', () => {
     expect(safeNext('/admin/x')).toBe('/admin/x')
     for (const bad of ['//evil.test', 'https://evil.test', '/\\evil.test', '/login', 'admin']) expect(safeNext(bad)).toBeNull()
     rememberNext('//evil.test'); expect(takeNext()).toBeNull()
+  })
+
+  it('shows why a launcher link was refused and does not retry', async () => {
+    at('/login?wsc=bad_issuer')
+    expect(await screen.findByRole('alert')).toHaveTextContent(/not for CloudPanel/)
+    expect(assign).not.toHaveBeenCalled()
+  })
+
+  it('takes the launcher target from its cookie once, and only a same-origin path', () => {
+    document.cookie = 'wsc_next=' + encodeURIComponent('/admin/servers?x=1') + '; path=/'
+    expect(takeLauncherNext()).toBe('/admin/servers?x=1')
+    expect(takeLauncherNext()).toBeNull()
+    document.cookie = 'wsc_next=' + encodeURIComponent('//evil.test') + '; path=/'
+    expect(takeLauncherNext()).toBeNull()
   })
 })

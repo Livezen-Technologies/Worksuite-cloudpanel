@@ -26,6 +26,8 @@ Route::middleware('throttle:auth')->group(function () {
     Route::post('auth/register', [AuthController::class, 'register'])->name('auth.register');
     Route::post('auth/login', [AuthController::class, 'login'])->name('auth.login');
     Route::get('auth/config', [AuthController::class, 'config'])->name('auth.config');
+    // Launcher sign-in (OIDC third-party-initiated login): the browser route that is staff-panel's initiate_login_uri.
+    Route::get('auth/wsc/start', [AuthController::class, 'wscStart'])->name('auth.wsc.start');
     Route::get('auth/sso/{provider}', [AuthController::class, 'ssoStart'])->where('provider', '[a-z_]+')->name('auth.sso.start');
     Route::post('auth/sso/callback', [AuthController::class, 'ssoFinish'])->name('auth.sso.finish');
     Route::post('auth/passkey/options', [\App\Http\Controllers\PasskeyController::class, 'loginOptions'])->name('auth.passkey-options');
@@ -59,7 +61,8 @@ Route::get('status', [Admin\StatusPageController::class, 'public'])->middleware(
 Route::post('webhooks/stripe', [\App\Http\Controllers\StripeWebhookController::class, 'handle'])->middleware('throttle:api')->name('webhooks.stripe');
 Route::post('webhooks/paypal', [\App\Http\Controllers\PayPalWebhookController::class, 'handle'])->middleware('throttle:api')->name('webhooks.paypal');
 
-Route::middleware(['auth:sanctum', 'tenant', 'admin.network', 'throttle:api', 'idempotent', 'audit', 'project.role'])->group(function () {
+// `gateway`: API Management callers (WS-API-Gateway assertion, off by default; app./me./auth./jobs./enterprise. only).
+Route::middleware(['auth:sanctum,gateway', 'tenant', 'admin.network', 'throttle:api', 'idempotent', 'audit', 'project.role'])->group(function () {
     Route::post('auth/logout', [AuthController::class, 'logout'])->name('auth.logout');
     // Enterprise provisioning (docs/ENTERPRISE_API.md): Cloud Admin's service API, token ability enterprise.deploy.
     Route::prefix('enterprise')->middleware('perm:enterprise.deploy')->name('enterprise.')->group(function () {

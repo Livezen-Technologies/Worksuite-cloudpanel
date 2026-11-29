@@ -654,3 +654,33 @@ Artisan::command('enterprise:images', function (\App\Services\EnterpriseProvisio
     $this->info('Asked '.$svc->scanDeploymentNodes().' node(s) for their worksuite-server images.');
 })->purpose('Scan the images on every node an enterprise deployment runs on (and the enterprise nodes) so new tags show on the Updates tab');
 Schedule::command('enterprise:images')->everyTwoMinutes()->withoutOverlapping();
+
+// API Management STEP 2 (config/apim_gateway.php): bind gateway credentials to panel principals.
+Artisan::command('apim:gateway-link {console_org : API console organisation id (the assertion\'s org)} {organization : panel organisation id} {service_user : panel user id or email that acts for it}', function () {
+    $user = \App\Models\User::where('id', $this->argument('service_user'))->orWhere('email', $this->argument('service_user'))->first();
+    $orgId = (string) $this->argument('organization');
+    if (! $user || ! $user->membership($orgId)) {
+        $this->error('The service user must be an active member of that organisation (role enterprise_service is the usual one).');
+
+        return 1;
+    }
+    \Illuminate\Support\Facades\DB::table('gateway_organizations')->updateOrInsert(
+        ['console_organization_id' => (string) $this->argument('console_org')],
+        ['organization_id' => $orgId, 'service_user_id' => $user->id, 'updated_at' => now(), 'created_at' => now()],
+    );
+    app(\App\Services\AuditLogger::class)->log('apim.gateway.link', 'gateway_organizations', (string) $this->argument('console_org'), ['service_user_id' => $user->id], $orgId, null, 'cli');
+    $this->info('Linked. Gateway credential callers of that console organisation now act as '.$user->email.'.');
+})->purpose('Map an API console organisation to a panel organisation and service user (gateway credential callers)');
+
+Artisan::command('apim:gateway-partner {partner : partner client name or key id} {credential : API console credential id (cred:<id> without the prefix), or "none"}', function () {
+    $client = \App\Models\PartnerClient::where('name', $this->argument('partner'))->orWhere('key_id', $this->argument('partner'))->first();
+    if (! $client) {
+        $this->error('No such partner client.');
+
+        return 1;
+    }
+    $cred = (string) $this->argument('credential');
+    $client->forceFill(['gateway_credential_id' => $cred === 'none' ? null : $cred])->save();
+    app(\App\Services\AuditLogger::class)->log('partner.client.gateway', 'PartnerClient', $client->id, ['gateway_credential_id' => $client->gateway_credential_id], null, null, 'cli');
+    $this->info($cred === 'none' ? 'Unbound.' : 'Bound. Gateway calls with that credential now act as partner client '.$client->name.'.');
+})->purpose('Bind (or unbind) an API console credential to a partner client for /partner/v1 calls through the gateway');

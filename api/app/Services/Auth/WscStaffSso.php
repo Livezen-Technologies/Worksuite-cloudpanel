@@ -168,8 +168,45 @@ class WscStaffSso
         }
     }
 
-    /** The authorisation URL; `silent` asks for prompt=none (the launcher's ?sso=1). */
-    public function start(bool $silent = false): string
+    /**
+     * Launcher sign-in (OIDC Core §4, third-party-initiated login): is `iss` one this panel accepts
+     * (the configured issuer, or one of accepted_issuers)?
+     */
+    public function acceptsInitiationIssuer(string $iss): bool
+    {
+        $iss = rtrim(trim($iss), '/');
+
+        return $iss !== '' && in_array($iss, $this->acceptedIssuers(), true);
+    }
+
+    /**
+     * Launcher sign-in: `target_link_uri` as a same-origin path (path + query + fragment), or null when it is not
+     * on the panel's own origin (the origin of the redirect URI) and must be dropped. A path that starts with a
+     * single `/` is accepted too.
+     */
+    public function targetToNext(string $target): ?string
+    {
+        if ($target === '' || strlen($target) > 2048 || preg_match('/[\x00-\x20\\\\]/', $target)) {
+            return null;
+        }
+        if (str_starts_with($target, '/')) {
+            return str_starts_with($target, '//') ? null : $target;
+        }
+        $t = parse_url($target);
+        $self = parse_url($this->redirectUri());
+        if (! is_array($t) || ! is_array($self) || ! isset($t['scheme'], $t['host'], $self['scheme'], $self['host']) || isset($t['user']) || isset($t['pass'])) {
+            return null;
+        }
+        $port = static fn (array $u): int => (int) ($u['port'] ?? (strtolower($u['scheme']) === 'https' ? 443 : 80));
+        if (strtolower($t['scheme']) !== strtolower($self['scheme']) || strtolower($t['host']) !== strtolower($self['host']) || $port($t) !== $port($self)) {
+            return null;
+        }
+
+        return ($t['path'] ?? '/').(isset($t['query']) ? '?'.$t['query'] : '').(isset($t['fragment']) ? '#'.$t['fragment'] : '');
+    }
+
+    /** The authorisation URL; `silent` asks for prompt=none (the launcher's ?sso=1); `loginHint` is passed on. */
+    public function start(bool $silent = false, ?string $loginHint = null): string
     {
         $this->guard();
         $d = $this->discovery();
@@ -183,6 +220,7 @@ class WscStaffSso
             'scope' => 'openid email profile', 'state' => $state, 'nonce' => $nonce,
             'code_challenge' => rtrim(strtr(base64_encode(hash('sha256', $verifier, true)), '+/', '-_'), '='), 'code_challenge_method' => 'S256',
             'prompt' => $silent ? 'none' : null,
+            'login_hint' => ($h = trim((string) $loginHint)) !== '' && strlen($h) <= 254 ? $h : null,
         ]));
     }
 
