@@ -12,7 +12,7 @@ Dates are the dates the work landed on `main`.
 ## [1.51.0] — 2026-11-29
 
 ### Added
-- Launcher sign-in: a WorkSuite launcher tile lands in CloudPanel already signed in (OIDC third-party-initiated login; worksuite-cloud `docs/sso-launcher-login.md`). Nothing changes until OneAuth's `LAUNCHER_LOGIN_INITIATION` switch is on; no panel setting. See `docs/sso-phase-b.md`.
+- Launcher sign-in: a WorkSuite launcher tile lands in CloudPanel already signed in (OIDC third-party-initiated login; worksuite-cloud `docs/sso-launcher-login.md`). Nothing changes until OneAuth's `LAUNCHER_LOGIN_INITIATION` switch is on; no panel setting. See `docs/sso-phase-b.md`. (#257)
   - New browser route `GET /api/v1/auth/wsc/start`, `staff-panel`'s `initiate_login_uri`. It 302s into the same WorkSuite Cloud sign-in as the "Sign in with WorkSuite Cloud" button, with the same server-side state, and comes back to `/auth/wsc/callback`.
   - With `iss` (the launcher's link) the sign-in is never silent, so an admin with a WorkSuite ID session goes straight through and one without signs in once on WorkSuite ID.
   - `iss` must be the configured issuer or an accepted one. Otherwise the sign-in page says "That sign-in link is not for CloudPanel" and nothing starts.
