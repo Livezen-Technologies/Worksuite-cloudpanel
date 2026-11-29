@@ -108,6 +108,54 @@ class AuthController extends Controller
     }
 
     /**
+     * Launcher sign-in (OIDC Core §4, third-party-initiated login): GET /api/v1/auth/wsc/start, the browser route
+     * that is staff-panel's initiate_login_uri. `?iss=&target_link_uri=&login_hint=` start the normal (never silent)
+     * WorkSuite Cloud sign-in with a 302; OneAuth comes back to the SPA's /auth/wsc/callback as for the button.
+     * `iss` must be an accepted issuer (else /login?wsc=bad_issuer and nothing starts); `target_link_uri` must be on
+     * the panel's own origin (else dropped) and reaches the SPA in the short-lived `wsc_next` cookie. Without `iss`
+     * it starts the same flow as the "Sign in with WorkSuite Cloud" button. Refused as before while WorkSuite Cloud
+     * is not set up or under WSC_SSO_POLICY=local.
+     */
+    public function wscStart(Request $request)
+    {
+        $wsc = app(\App\Services\Auth\WscStaffSso::class);
+        if (! $wsc->configured()) {
+            throw new ApiException('not_found', 'That sign-in option is not set up.', 404);
+        }
+        $silent = $request->query('prompt') === 'none';
+        $next = null;
+        $iss = (string) $request->query('iss', '');
+        if ($iss !== '') {
+            if (! $wsc->acceptsInitiationIssuer($iss)) {
+                return redirect('/login?wsc=bad_issuer', 302)->header('Cache-Control', 'no-store');
+            }
+            $silent = false;
+            $target = (string) $request->query('target_link_uri', '');
+            if ($target !== '') {
+                $next = $wsc->targetToNext($target);
+                if ($next === null) {
+                    \Illuminate\Support\Facades\Log::warning('Launcher sign-in: dropped a target_link_uri that is not on the panel origin.');
+                }
+            }
+        }
+        try {
+            $url = $wsc->start($silent, (string) $request->query('login_hint', ''));
+        } catch (ApiException $e) {
+            throw $e;
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('Launcher sign-in: WorkSuite Cloud could not be reached.', ['error' => mb_substr($e->getMessage(), 0, 200)]);
+
+            return redirect('/login?wsc=unavailable', 302)->header('Cache-Control', 'no-store');
+        }
+        $res = redirect()->away($url, 302)->header('Cache-Control', 'no-store');
+        if ($next !== null) {
+            $res->withCookie(cookie('wsc_next', $next, 10, '/', null, str_starts_with($wsc->redirectUri(), 'https://'), false, false, 'lax'));
+        }
+
+        return $res;
+    }
+
+    /**
      * Staff SSO part 2: a signed provisioning event from WorkSuite Cloud (compact JWS, application/jwt).
      * `upsert` links or creates the staff user with their role; `disable` suspends them and ends their sessions.
      */
