@@ -1,4 +1,6 @@
 @import "tailwindcss";
+/* The WorkSuite auth kit (copied from worksuite-cloud components/auth into src/auth-kit; src/vendor would be gitignored): scoped to .ws-auth, so it changes nothing outside the sign-in pages. */
+@import "./auth-kit/tokens.css";
 /* The shared WorkSuite admin layout (/admin): its tokens/helpers and its Tailwind classes. */
 @import "@worksuite/admin-shell/shell.css";
 @source "../node_modules/@worksuite/admin-shell/src";

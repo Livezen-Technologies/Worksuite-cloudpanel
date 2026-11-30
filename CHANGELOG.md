@@ -9,6 +9,29 @@ Dates are the dates the work landed on `main`.
 
 ## [Unreleased]
 
+## [1.55.0] — unreleased
+
+### Changed
+- **Sign-in pages on the unified WorkSuite auth kit** (F3 in worksuite-cloud `docs/UNIFIED-AUTH-AUDIT.md`; owner,
+  2026-11-30: "the login follow-ups"). Login, register, forgot, reset, invite, verify-email and the SSO callback now
+  look like the WorkSuite ID pages:
+  - the navy brand panel from `lg` up, carrying each page's own copy;
+  - the kit's card, fields, Show/Hide password, strength meter on new passwords, alerts and buttons;
+  - the Privacy · Terms · Security · Help footer;
+  - dark mode from the panel's own theme (`dmp.theme`, with a toggle in the header).
+
+  The kit is copied into `web/src/auth-kit`, not `src/vendor`, because the root `.gitignore` drops every `vendor/`.
+  Its `tokens.css` is scoped to `.ws-auth`, so nothing outside these pages changes.
+- **One wording.** The WorkSuite Cloud button is now **"Continue with WorkSuite ID"**, with the WorkSuite mark. When
+  the page leads with it (`oneauth_preferred` / `oneauth_required`), it is the primary button. Google, GitHub,
+  Microsoft and OIDC buttons are unchanged, one per row.
+- **`WSC_SSO_POLICY=oneauth_required`.** The sign-in page no longer offers "Create an account" or "Forgot password?".
+  The password form for the `WSC_SSO_BREAKGLASS` account stays, behind **"Administrator sign-in"**. Under `preferred`
+  it stays behind "Use a password instead", and `?local=1` still opens it straight away. This is a UI change only:
+  the routes, the API and the server-side policy are unchanged.
+- **Unchanged:** endpoints, payloads, autocomplete tokens, CAPTCHA, rate limits, local 2FA (code, recovery code or
+  passkey), the silent WorkSuite ID attempt, and the passkey sign-in.
+
 ## [1.54.0] — 2026-11-30
 
 ### Changed
