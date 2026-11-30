@@ -5,3 +5,5 @@ dist/
 .env
 *.sqlite
 .phpunit.result.cache
+# The shared admin layout package (npm pack tarball), vendored for server builds.
+!/web/vendor/

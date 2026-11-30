@@ -9,7 +9,7 @@ Dates are the dates the work landed on `main`.
 
 ## [Unreleased]
 
-## [1.54.0] — unreleased
+## [1.55.0] — unreleased
 
 ### Changed
 - **Sign-in pages on the unified WorkSuite auth kit** (F3 in worksuite-cloud `docs/UNIFIED-AUTH-AUDIT.md`; owner,
@@ -31,6 +31,21 @@ Dates are the dates the work landed on `main`.
   the routes, the API and the server-side policy are unchanged.
 - **Unchanged:** endpoints, payloads, autocomplete tokens, CAPTCHA, rate limits, local 2FA (code, recovery code or
   passkey), the silent WorkSuite ID attempt, and the passkey sign-in.
+
+## [1.54.0] — 2026-11-30
+
+### Changed
+- The admin (/admin) is on the shared WorkSuite admin layout, the one every WorkSuite admin uses
+  (`@worksuite/admin-shell` v0.1.5, the Cloud Admin's frame). Same pages, routes and links.
+  - Top bar: WorkSuite logo, **Admin** and sky **PANEL** badges, the search (⌘K palette with servers,
+    containers and apps, unchanged), agent status light, organisation link (very wide screens),
+    install-an-application, the 9-dot launcher (staff only, same feed), the alerts bell, light/dark,
+    and the account menu (Account, Settings, Sign out).
+  - The nine areas are the rail; the area's pages are the section menu, which can be hidden ("Hide menu",
+    remembered in this browser). Phones get one drawer with every area and page.
+  - The section descriptions and the static "Control plane: All systems operational" card are gone (the
+    status light in the bar is the real one).
+  - The customer portal (/app) keeps its own frame for now.
 
 ## [1.53.0] — 2026-11-29
 

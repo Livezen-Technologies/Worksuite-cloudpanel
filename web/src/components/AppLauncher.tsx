@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
+import { AppLauncher as ShellAppLauncher } from '@worksuite/admin-shell'
 import type { Me } from '../api/types'
 
 /** Staff SSO: the shared WorkSuite Cloud launcher feed; editable data, cached 5 minutes by the server. */
@@ -17,7 +18,6 @@ export const FALLBACK_APPS: LauncherApp[] = [
 ]
 
 const CURRENT = 'panel'
-const COLORS = ['#2563EB', '#0EA5E9', '#16A34A', '#9333EA', '#EA580C', '#DB2777', '#0D9488', '#CA8A04']
 
 /** Platform staff only: the launcher is for WorkSuite Cloud admins, not customers or org members. */
 export const STAFF_ROLES = ['super_admin', 'infra_admin', 'devops']
@@ -42,48 +42,9 @@ async function loadApps(): Promise<LauncherApp[]> {
 /** Tests only. */
 export const resetLauncherCache = () => { cache = null }
 
-/** The 9-dot launcher in the admin header: a popover grid of the WorkSuite Cloud apps. */
-export function AppLauncher() {
-  const [open, setOpen] = useState(false)
+/** The 9-dot launcher on the admin bar: the shared layout's tile grid (@worksuite/admin-shell) over this feed. */
+export function AppLauncher({ closeKey }: { closeKey?: string } = {}) {
   const [apps, setApps] = useState<LauncherApp[]>(FALLBACK_APPS)
-  const box = useRef<HTMLDivElement>(null)
-  const btn = useRef<HTMLButtonElement>(null)
   useEffect(() => { let live = true; loadApps().then((a) => live && setApps(a)); return () => { live = false } }, [])
-  useEffect(() => {
-    if (!open) return
-    const onDown = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false) }
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { setOpen(false); btn.current?.focus() } }
-    document.addEventListener('mousedown', onDown)
-    document.addEventListener('keydown', onKey)
-    box.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus()
-    return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey) }
-  }, [open])
-  return (
-    <div className="relative" ref={box}>
-      <button ref={btn} type="button" aria-label="Apps" aria-expanded={open} aria-haspopup="menu" onClick={() => setOpen((v) => !v)}
-        className="!min-h-11 !min-w-11 grid place-content-center rounded-lg border-0 bg-transparent text-white/70 hover:text-white hover:bg-white/10 cursor-pointer">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-          {[5, 12, 19].flatMap((y) => [5, 12, 19].map((x) => <circle key={`${x}-${y}`} cx={x} cy={y} r="2" />))}
-        </svg>
-      </button>
-      {open && (
-        <div role="menu" aria-label="Apps" className="card absolute right-0 top-full mt-2 w-[300px] max-w-[calc(100vw-32px)] p-3 text-fg shadow-pop" style={{ zIndex: 'var(--z-popover)' }}>
-          <div className="grid grid-cols-3 gap-1">
-            {apps.map((a, i) => {
-              const current = a.id === CURRENT
-              return (
-                <a key={a.id} role="menuitem" href={a.url} aria-current={current ? 'page' : undefined} onClick={() => setOpen(false)}
-                  className={`flex flex-col items-center gap-1.5 rounded-lg p-2.5 no-underline text-fg hover:bg-[color-mix(in_srgb,var(--accent)_8%,transparent)] ${current ? 'bg-sel font-semibold' : ''}`}>
-                  {a.icon && /^https:\/\//.test(a.icon)
-                    ? <img src={a.icon} alt="" className="h-10 w-10 rounded-lg" />
-                    : <span aria-hidden="true" className="grid h-10 w-10 place-content-center rounded-lg text-sm font-bold text-white" style={{ background: COLORS[i % COLORS.length] }}>{a.name.slice(0, 2)}</span>}
-                  <span className="text-xs text-center leading-tight">{a.name}</span>
-                </a>
-              )
-            })}
-          </div>
-        </div>
-      )}
-    </div>
-  )
+  return <ShellAppLauncher apps={apps.map((a) => ({ ...a, icon: a.icon && /^https:\/\//.test(a.icon) ? a.icon : undefined }))} selfId={CURRENT} closeKey={closeKey} />
 }
