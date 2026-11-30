@@ -37,14 +37,14 @@ describe('WorkSuite Cloud auto sign-in', () => {
   it('tries only once per tab', async () => {
     sessionStorage.setItem('wsc_silent_tried', '1')
     at('/login?sso=1')
-    await screen.findByRole('button', { name: /Sign in with WorkSuite Cloud/ })
+    await screen.findByRole('button', { name: /Continue with WorkSuite ID/ })
     expect(assign).not.toHaveBeenCalled()
   })
 
   it('skips after an explicit sign-out and with ?local=1', async () => {
     markSignedOut()
     at('/login')
-    await screen.findByRole('button', { name: /Sign in with WorkSuite Cloud/ })
+    await screen.findByRole('button', { name: /Continue with WorkSuite ID/ })
     expect(assign).not.toHaveBeenCalled()
     markSignedIn()
     expect(claimSilentAttempt(new URLSearchParams('local=1'))).toBe(false)

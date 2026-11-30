@@ -35,7 +35,7 @@ describe('SSO Phase B: WSC_SSO_POLICY on the sign-in page', () => {
 
     it('preferred: the password form sits behind "Use a password instead"', async () => {
       at('/login')
-      await screen.findByText('Sign in with WorkSuite Cloud')
+      await screen.findByText('Continue with WorkSuite ID')
       expect(screen.queryByLabelText('Password')).toBeNull()
       fireEvent.click(screen.getByText('Use a password instead'))
       expect(screen.getByLabelText('Password')).toBeTruthy()
@@ -43,9 +43,60 @@ describe('SSO Phase B: WSC_SSO_POLICY on the sign-in page', () => {
 
     it('preferred with ?local=1 shows the password form straight away', async () => {
       at('/login?local=1')
-      await screen.findByText('Sign in with WorkSuite Cloud')
+      await screen.findByText('Continue with WorkSuite ID')
       expect(screen.getByLabelText('Password')).toBeTruthy()
       expect(screen.queryByText('Use a password instead')).toBeNull()
+    })
+  })
+
+  describe('required (F3)', () => {
+    beforeEach(() => {
+      sessionStorage.clear(); localStorage.clear()
+      localStorage.setItem('wsc_signed_out', '1')
+      vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+        if (String(url).includes('/auth/config')) return json({ data: { captcha: null, sso: wsc, wsc_policy: 'oneauth_required' } })
+        return json({}, 404)
+      }))
+    })
+    const at = (path: string) => render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><AuthProvider>
+        <MemoryRouter initialEntries={[path]}><Routes><Route path="/login" element={<Login />} /></Routes></MemoryRouter>
+      </AuthProvider></QueryClientProvider>)
+
+    it('hides Create an account and Forgot password, and keeps the break-glass password form behind "Administrator sign-in"', async () => {
+      at('/login')
+      await screen.findByText('Continue with WorkSuite ID')
+      expect(screen.queryByText('Create an account')).toBeNull()
+      fireEvent.click(screen.getByText('Administrator sign-in'))
+      expect(screen.getByLabelText('Password')).toBeTruthy()
+      expect(screen.queryByText('Forgot password?')).toBeNull()
+      expect(screen.queryByText('Create an account')).toBeNull()
+    })
+  })
+
+  describe('optional', () => {
+    beforeEach(() => {
+      sessionStorage.clear(); localStorage.clear()
+      localStorage.setItem('wsc_signed_out', '1')
+      vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+        if (String(url).includes('/auth/config')) return json({ data: { captcha: null, sso: wsc, wsc_policy: 'oneauth_optional' } })
+        return json({}, 404)
+      }))
+    })
+
+    it('draws the kit frame: the password form, the WorkSuite ID button, Register, Forgot and the legal footer', async () => {
+      render(
+        <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><AuthProvider>
+          <MemoryRouter initialEntries={['/login']}><Routes><Route path="/login" element={<Login />} /></Routes></MemoryRouter>
+        </AuthProvider></QueryClientProvider>)
+      await screen.findByText('Continue with WorkSuite ID')
+      expect(document.querySelector('.ws-auth')).not.toBeNull()
+      expect(screen.getByLabelText('Password').getAttribute('autocomplete')).toBe('current-password')
+      expect(screen.getByLabelText('Email').getAttribute('autocomplete')).toBe('email')
+      expect(screen.getByText('Forgot password?')).toBeTruthy()
+      expect(screen.getByText('Create an account')).toBeTruthy()
+      const legal = screen.getByRole('navigation', { name: 'Legal' })
+      for (const l of ['Privacy', 'Terms', 'Security', 'Help']) expect(legal.textContent).toContain(l)
     })
   })
 })
