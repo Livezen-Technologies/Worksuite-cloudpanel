@@ -16,13 +16,13 @@ describe('AppLauncher (staff SSO)', () => {
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(LAUNCHER_FEED, expect.anything()))
     const btn = screen.getByRole('button', { name: 'Apps' })
     await userEvent.click(btn)
-    const items = await screen.findAllByRole('menuitem')
-    expect(items.map((i) => i.textContent)).toEqual(['ClCloud Admin', 'ClCloudPanel'])
-    const panel = screen.getByRole('menuitem', { name: /CloudPanel/ })
+    // The shared layout's grid (@worksuite/admin-shell): one link per app, initial-letter tile when no icon.
+    await waitFor(() => expect(screen.getAllByRole('link').map((i) => i.textContent)).toEqual(['CCloud Admin', 'CCloudPanel']))
+    const panel = screen.getByRole('link', { name: /CloudPanel/ })
     expect(panel.getAttribute('aria-current')).toBe('page')
     expect(panel.getAttribute('target')).toBeNull()
     await userEvent.keyboard('{Escape}')
-    expect(screen.queryByRole('menu')).toBeNull()
+    expect(screen.queryByRole('dialog')).toBeNull()
     expect(document.activeElement).toBe(btn)
   })
 
@@ -30,7 +30,7 @@ describe('AppLauncher (staff SSO)', () => {
     vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('offline') }))
     render(<AppLauncher />)
     await userEvent.click(screen.getByRole('button', { name: 'Apps' }))
-    expect((await screen.findAllByRole('menuitem')).length).toBe(FALLBACK_APPS.length)
+    expect((await screen.findAllByRole('link')).length).toBe(FALLBACK_APPS.length)
   })
 
   it('is for platform staff only', () => {

@@ -1,4 +1,7 @@
 @import "tailwindcss";
+/* The shared WorkSuite admin layout (/admin): its tokens/helpers and its Tailwind classes. */
+@import "@worksuite/admin-shell/shell.css";
+@source "../node_modules/@worksuite/admin-shell/src";
 
 @custom-variant dark (&:where(.dark, .dark *));
 

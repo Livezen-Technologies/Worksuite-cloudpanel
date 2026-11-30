@@ -1,5 +1,7 @@
 import { Link, useLocation } from 'react-router'
-import { Shell, type NavItem, type RailItem } from '../../components/Shell'
+import type { ShellSection } from '@worksuite/admin-shell'
+import type { NavItem } from '../../components/Shell'
+import { AdminShell } from '../../components/AdminShell'
 import { Icon } from '../../components/Icon'
 import { useList } from '../../api/hooks'
 import type { R } from '../../lib/util'
@@ -87,7 +89,32 @@ export const ADMIN_SECTIONS: AdminSection[] = [
   ] },
 ]
 
-/** Flat list, still used by the command palette and the mobile drawer. */
+/** Rail icons from the shared layout's set, per section id. */
+const SHELL_ICON: Record<string, string> = {
+  dashboard: 'dashboard', deploy: 'rocket', resources: 'server', hosting: 'globe', security: 'shield',
+  operations: 'activity', finance: 'card', customers: 'users', settings: 'settings',
+}
+
+/** ADMIN_SECTIONS as the shared layout's rail (label + icon) and section menus (title + pages). */
+export const SHELL_SECTIONS: ShellSection[] = ADMIN_SECTIONS.map((s) => ({
+  label: s.label, title: s.label, icon: SHELL_ICON[s.id] ?? 'dashboard', rows: s.items.map((i) => ({ href: i.to, label: i.label })),
+}))
+
+/** The menu link of the page in view: the longest matching item (an `end` item only matches exactly). */
+export function currentItem(pathname: string): { section: number; to?: string } {
+  let best = { section: 0, to: undefined as string | undefined, len: 0 }
+  ADMIN_SECTIONS.forEach((sec, si) => sec.items.forEach((i) => {
+    const hit = pathname === i.to || (!i.end && pathname.startsWith(i.to + '/'))
+    if (hit && i.to.length > best.len) best = { section: si, to: i.to, len: i.to.length }
+  }))
+  // A page under an `end` item (e.g. /admin/finance/x not in the menu) still lights its section.
+  if (!best.to) ADMIN_SECTIONS.forEach((sec, si) => sec.items.forEach((i) => {
+    if (pathname.startsWith(i.to + '/') && i.to.length > best.len) best = { section: si, to: undefined, len: i.to.length }
+  }))
+  return { section: best.section, to: best.to }
+}
+
+/** Flat list (all admin pages, each section's first item carrying its heading). */
 export const ADMIN_NAV: NavItem[] = ADMIN_SECTIONS.flatMap((s) =>
   s.items.map((it, i) => (i === 0 ? { ...it, group: s.label } : it)))
 
@@ -95,13 +122,13 @@ function AlertsBell() {
   const { rows } = useList<R>('/alerts', { status: 'active' }, { refetchInterval: 30000 })
   const n = rows.filter((a) => !a.acknowledged_at && a.status !== 'resolved').length
   return (
-    <Link to="/admin/monitoring" aria-label={n ? `Alerts, ${n} active` : 'Alerts'} className="relative grid h-11 w-11 place-content-center rounded-lg no-underline text-white/70 hover:text-white hover:bg-white/10">
-      <Icon name="bell" size={22} />
+    <Link to="/admin/monitoring" aria-label={n ? `Alerts, ${n} active` : 'Alerts'} title="Alerts" className="relative grid size-9 place-content-center rounded-full text-slate-300 no-underline hover:bg-white/10 hover:text-white">
+      <Icon name="bell" size={20} />
       {n > 0 && (
-          <span aria-hidden="true" className="absolute right-1 top-1 min-w-[18px] rounded-full bg-[var(--r-fg)] px-1 text-center text-[10px] font-bold leading-[16px] text-white">
-            {n > 9 ? '9+' : n}
-          </span>
-        )}
+        <span aria-hidden="true" className="absolute right-0.5 top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-bold leading-none text-white ring-2 ring-[#111827]">
+          {n > 99 ? '99+' : n}
+        </span>
+      )}
     </Link>
   )
 }
@@ -121,24 +148,6 @@ export function AdminLayout() {
     : ageSec < 90 ? { label: 'Live', tone: 'g' as const }
     : ageSec < 600 ? { label: 'Delayed', tone: 'y' as const }
     : { label: 'Stale', tone: 'r' as const }
-  // Longest matching route wins, so /admin/applications beats /admin.
-  const active = ADMIN_SECTIONS
-    .map((sec) => ({ sec, hit: Math.max(...sec.items.map((i) => (pathname === i.to || pathname.startsWith(i.to + '/')) ? i.to.length : 0)) }))
-    .reduce((best, c) => (c.hit > best.hit ? c : best), { sec: ADMIN_SECTIONS[0], hit: 0 }).sec
-
-  // The rail follows the same longest-match rule as the section panel, so a
-  // section stays lit on pages that do not sit under its first item's path.
-  const rail: RailItem[] = ADMIN_SECTIONS.map((sec) => ({
-    label: sec.label, icon: sec.icon, to: sec.items[0].to, end: sec.items[0].end, active: sec === active,
-  }))
-
-  return (
-    <Shell sectionDesc={active.desc} status={status} rail={rail} label={active.label} nav={active.items} brand={{ title: 'WorkSuite', subtitle: active.label }} headerExtra={<AlertsBell />}
-      sidebarFooter={
-        <div className="p-3.5 rounded-[10px] bg-head border border-line">
-          <div className="text-xs text-muted">Control plane</div>
-          <div className="flex items-center gap-2 mt-1.5 text-[13px] font-semibold"><span aria-hidden="true" className="w-2 h-2 rounded-full bg-[var(--g-fg)]" />All systems operational</div>
-        </div>
-      } />
-  )
+  const cur = currentItem(pathname)
+  return <AdminShell sections={SHELL_SECTIONS} active={cur.section} current={cur.to} status={status} actions={<AlertsBell />} />
 }
