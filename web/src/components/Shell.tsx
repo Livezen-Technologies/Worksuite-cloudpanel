@@ -306,23 +306,36 @@ export function Shell({ nav, rail, status, sectionDesc, sidebarFooter, headerExt
       </Drawer>
       <div className="flex-1 min-w-0 flex flex-col">
         <main id="main" className="p-4 sm:p-8 flex flex-col gap-6 w-full min-w-0 box-border">
-          {me && !me.user.email_verified_at && <VerifyBanner email={String(me.user.email)} />}
-          {(me as { impersonated_by?: { name?: string; email: string; expires_at?: string } | null } | null)?.impersonated_by && (
-            <div role="status" className="flex flex-wrap items-center gap-3 px-4 py-3 rounded-xl border border-[var(--b-line,var(--line))] bg-b-bg text-b-fg text-sm">
-              <Icon name="eye" size={18} />
-              <span className="flex-1 min-w-[220px]"><b>Support session.</b> You’re signed in as {String(me!.user.email)} ({String(me!.organization?.name ?? '')}). Sign-in settings are locked; it ends on its own after an hour.</span>
-              <button type="button" className="btn btn-sm" onClick={() => endImpersonation()}>End session</button>
-            </div>
-          )}
-          {(me as { mfa_setup_required?: boolean } | null)?.mfa_setup_required && !loc.pathname.endsWith('/account')
-            ? <MfaRequired accountPath={loc.pathname.startsWith('/app') ? '/app/account' : '/admin/account#security'} />
-            : <PageErrorBoundary key={loc.pathname}><Outlet /></PageErrorBoundary>}
+          <PageBody />
         </main>
       </div>
       </div>
       <CommandPalette pages={pages} open={palette} setOpen={setPalette} remote={!touch} />
     </div>
   )
+}
+
+/**
+ * What every signed-in page shows above or instead of itself: the unverified-email banner, the support-session
+ * notice, the "set up two-step sign-in first" gate, and the page in its error boundary. Shared by this shell (the
+ * customer portal) and the admin's AdminShell.
+ */
+export function PageBody() {
+  const { me } = useAuth()
+  const loc = useLocation()
+  return (<>
+    {me && !me.user.email_verified_at && <VerifyBanner email={String(me.user.email)} />}
+    {(me as { impersonated_by?: { name?: string; email: string; expires_at?: string } | null } | null)?.impersonated_by && (
+      <div role="status" className="flex flex-wrap items-center gap-3 px-4 py-3 rounded-xl border border-[var(--b-line,var(--line))] bg-b-bg text-b-fg text-sm">
+        <Icon name="eye" size={18} />
+        <span className="flex-1 min-w-[220px]"><b>Support session.</b> You’re signed in as {String(me!.user.email)} ({String(me!.organization?.name ?? '')}). Sign-in settings are locked; it ends on its own after an hour.</span>
+        <button type="button" className="btn btn-sm" onClick={() => endImpersonation()}>End session</button>
+      </div>
+    )}
+    {(me as { mfa_setup_required?: boolean } | null)?.mfa_setup_required && !loc.pathname.endsWith('/account')
+      ? <MfaRequired accountPath={loc.pathname.startsWith('/app') ? '/app/account' : '/admin/account#security'} />
+      : <PageErrorBoundary key={loc.pathname}><Outlet /></PageErrorBoundary>}
+  </>)
 }
 
 /** Shown until the account's email address is confirmed; "Resend" mails a new link. */

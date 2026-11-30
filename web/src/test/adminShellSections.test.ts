@@ -1,0 +1,16 @@
+import { describe, it, expect } from 'vitest'
+import { ADMIN_NAV, ADMIN_SECTIONS, SHELL_SECTIONS, currentItem } from '../pages/admin/AdminLayout'
+
+describe('admin on the shared layout', () => {
+  it('keeps every admin page, in order, one rail entry per section', () => {
+    expect(SHELL_SECTIONS.map((s) => s.label)).toEqual(ADMIN_SECTIONS.map((s) => s.label))
+    expect(SHELL_SECTIONS.flatMap((s) => s.rows.map((r) => ('href' in r ? r.href : '')))).toEqual(ADMIN_NAV.map((n) => n.to))
+  })
+  it('lights the longest matching item; `end` items only match exactly', () => {
+    expect(currentItem('/admin')).toEqual({ section: 0, to: '/admin' })
+    expect(currentItem('/admin/applications/42')).toEqual({ section: 1, to: '/admin/applications' })
+    expect(currentItem('/admin/finance/invoices')).toEqual({ section: 6, to: '/admin/finance/invoices' })
+    expect(currentItem('/admin/customers/companies')).toEqual({ section: 7, to: '/admin/customers/companies' })
+    expect(currentItem('/admin/customers/123')).toEqual({ section: 7, to: undefined })
+  })
+})
