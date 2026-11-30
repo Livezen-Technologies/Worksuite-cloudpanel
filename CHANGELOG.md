@@ -13,7 +13,7 @@ Dates are the dates the work landed on `main`.
 
 ### Changed
 - The admin (/admin) is on the shared WorkSuite admin layout, the one every WorkSuite admin uses
-  (`@worksuite/admin-shell` v0.1.3, the Cloud Admin's frame). Same pages, routes and links.
+  (`@worksuite/admin-shell` v0.1.5, the Cloud Admin's frame). Same pages, routes and links.
   - Top bar: WorkSuite logo, **Admin** and sky **PANEL** badges, the search (⌘K palette with servers,
     containers and apps, unchanged), agent status light, organisation link (very wide screens),
     install-an-application, the 9-dot launcher (staff only, same feed), the alerts bell, light/dark,
