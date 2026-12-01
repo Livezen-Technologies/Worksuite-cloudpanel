@@ -1,6 +1,6 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
-import { ShellFrame, ShellRouterProvider, ThemeButton, UserMenu, type ShellLinkProps, type ShellSection, type ThemeAdapter } from '@worksuite/admin-shell'
+import { ShellFrame, ShellRouterProvider, ThemeButton, UserProfileMenu, type ShellLinkProps, type ShellSection, type ThemeAdapter } from '@worksuite/admin-shell'
 import { Icon } from './Icon'
 import { CommandPalette, type PageLink } from './CommandPalette'
 import { AppLauncher, isStaff } from './AppLauncher'
@@ -26,14 +26,16 @@ export function AdminShell({ sections, active, current, status, actions }: {
   /** Extra bar items before the theme button (the alerts bell). */
   actions?: ReactNode
 }) {
-  const { me, logout } = useAuth()
-  const { theme, setPref } = useTheme()
+  const { me, logout, switchOrg } = useAuth()
+  const { theme, pref, setPref } = useTheme()
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const [palette, setPalette] = useState(false)
   const router = useMemo(() => ({ Link: RouterLink, navigate: (href: string) => navigate(href) }), [navigate])
   // The bar's button flips between the two concrete themes (it leaves 'system' behind, as the old button did).
-  const themeAdapter = useMemo<ThemeAdapter>(() => ({ read: () => theme, write: (t) => setPref(t) }), [theme, setPref])
+  // The profile menu's Appearance control also offers 'system' (the panel's useTheme keeps following the OS).
+  const themeAdapter = useMemo<ThemeAdapter>(() => ({ read: () => theme, write: (t) => setPref(t), pref: () => pref, setPref }), [theme, pref, setPref])
+  const orgs = (me?.organizations ?? []).map((o) => ({ id: o.id, name: o.name ?? 'Organisation' }))
   const pages: PageLink[] = sections.flatMap((s) => s.rows.flatMap((r) => ('href' in r ? [{ label: r.label, to: r.href }] : [])))
   const role = me?.role ? String(me.role).replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()) : undefined
   return (
@@ -74,12 +76,27 @@ export function AdminShell({ sections, active, current, status, actions }: {
           {isStaff(me) && <AppLauncher closeKey={pathname} />}
           {actions}
           <ThemeButton adapter={themeAdapter} />
-          <UserMenu
+          {/* The shared profile menu (admin-shell 0.1.9): My Profile and Account & Security on the WorkSuite account
+              (OneAuth); the panel's own account page (2FA, API tokens), settings, users and finance; sign-out ends
+              the panel session and then OneAuth's (lib/auth logout). */}
+          <UserProfileMenu
             name={me?.user?.name ?? ''}
             email={me?.user?.email ? String(me.user.email) : undefined}
-            role={[role, me?.organization?.name].filter(Boolean).join(' · ') || undefined}
+            role={role}
+            org={me?.organization?.name}
+            presence="online"
             closeKey={pathname}
-            links={[{ href: '/admin/account', label: 'Account', icon: 'user' }, { href: '/admin/settings', label: 'Settings', icon: 'settings' }]}
+            items={{
+              organization: { href: '/admin/users', label: 'Users & Teams' },
+              billing: { href: '/admin/finance', allowed: me?.role === 'super_admin' },
+              settings: { href: '/admin/settings' },
+              help: { href: 'https://developer.worksuitecloud.com/' },
+            }}
+            links={[{ href: '/admin/account', label: 'Panel account & API tokens', icon: 'key' }]}
+            orgs={orgs}
+            currentOrgId={me?.organization?.id}
+            onSwitchOrg={(id) => void switchOrg(id)}
+            theme={themeAdapter}
             onSignOut={() => logout()}
           />
         </>}

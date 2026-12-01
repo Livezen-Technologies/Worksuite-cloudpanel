@@ -69,6 +69,8 @@ return [
     'release_history' => 20,
     'agent_binary_dir' => storage_path('app/agent'),
     'agent_install_script' => env('AGENT_INSTALL_SCRIPT', base_path('../agent/packaging/install.sh')),
+    // DEVOPS 1c: the release key's public half (base64). agent:publish refuses a release.json it does not verify.
+    'agent_update_public_key' => env('AGENT_UPDATE_PUBLIC_KEY'),
     'agent_latest_version' => env('AGENT_LATEST_VERSION', '1.0.0'),
 
     // Driver selection; real drivers need credentials (see README).
@@ -88,6 +90,15 @@ return [
         'model' => env('AI_MODEL', 'claude-opus-5-5'),
         'effort' => env('AI_EFFORT', 'medium'),
         'max_turns_per_day' => (int) env('AI_MAX_TURNS_PER_DAY', 200), // per organisation
+        // DEVOPS 1b: list prices in USD per million tokens, for ai_usage.cost_usd and the DevOps budget.
+        'prices' => [
+            'claude-opus-5-5' => ['input' => 4.00, 'output' => 20.00, 'cache_read' => 0.20],
+            'claude-sonnet-5-5' => ['input' => 2.00, 'output' => 10.00, 'cache_read' => 0.10],
+            'claude-haiku-5-5' => ['input' => 0.10, 'output' => 0.50, 'cache_read' => 0.01],
+            'claude-opus-5' => ['input' => 5.00, 'output' => 25.00, 'cache_read' => 0.50],
+            'claude-opus-4-8' => ['input' => 5.00, 'output' => 25.00, 'cache_read' => 0.50],
+            'claude-sonnet-5' => ['input' => 2.00, 'output' => 10.00, 'cache_read' => 0.20],
+        ],
     ],
 
     // GIT: "Sign in with GitHub / GitLab". Create an OAuth app whose callback is

@@ -62,6 +62,8 @@ class AssistantService
                 report($e);
                 throw ApiException::conflict('The assistant could not be reached. Try again in a moment.');
             }
+            // DEVOPS 1b: every model call is recorded with its tokens and cost (ai_usage).
+            rescue(fn () => app(\App\Devops\Ai\AiBudget::class)->record($org->id, $user->id, 'assistant', $r, 'conversation', $conv->id), report: false);
             if ($r['stop_reason'] === 'refusal') {
                 $reply = "I can't help with that request.";
                 $onEvent && $onEvent(['type' => 'text', 'text' => $reply]);

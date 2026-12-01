@@ -1,11 +1,12 @@
-import { useState, type ReactNode } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
+import { ShellRouterProvider, UserProfileMenu, type ShellLinkProps, type ThemeAdapter } from '@worksuite/admin-shell'
 import { NavLink, Outlet, useLocation, useNavigate, Link } from 'react-router'
 import { Icon } from './Icon'
 import { MfaRequired, PageErrorBoundary } from './ErrorStates'
 import { endImpersonation } from '../lib/impersonation'
 import { Drawer, Modal } from './Overlay'
 import { CommandPalette, type PageLink } from './CommandPalette'
-import { useTheme, type ThemePref } from '../lib/theme'
+import { useTheme } from '../lib/theme'
 import { AppLauncher, isStaff } from './AppLauncher'
 import { useAuth } from '../lib/auth'
 import { useEffect } from 'react'
@@ -75,32 +76,6 @@ function Rail({ items }: { items: RailItem[] }) {
   )
 }
 
-/** A disclosure inside the account menu: one row that opens a short list under itself. */
-function SubMenu({ label, open, onToggle, children }: { label: string; open: boolean; onToggle: () => void; children: ReactNode }) {
-  return (
-    <>
-      <button type="button" role="menuitem" aria-expanded={open} onClick={onToggle}
-        className="flex items-center justify-between gap-2 rounded-lg border-0 bg-transparent px-3 py-2 text-left text-sm font-medium text-fg hover:bg-head cursor-pointer">
-        <span>{label}</span>
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"
-          className={`flex-none text-muted transition-transform ${open ? 'rotate-90' : ''}`}><path d="m9 18 6-6-6-6" /></svg>
-      </button>
-      {open && <div className="mb-1 ml-3 flex flex-col border-l border-line pl-1">{children}</div>}
-    </>
-  )
-}
-
-/** One option in a SubMenu, ticked when it is the one in force. */
-function MenuChoice({ label, selected, onClick }: { label: string; selected: boolean; onClick: () => void }) {
-  return (
-    <button type="button" role="menuitemradio" aria-checked={selected} onClick={onClick}
-      className="flex items-center justify-between gap-2 rounded-lg border-0 bg-transparent px-3 py-2 text-left text-sm font-medium text-fg hover:bg-head cursor-pointer">
-      <span className="truncate">{label}</span>
-      {selected && <Icon name="check" size={15} />}
-    </button>
-  )
-}
-
 /** Names a new organisation and moves the session into it. */
 function CreateOrgModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { createOrg } = useAuth()
@@ -134,18 +109,16 @@ function CreateOrgModal({ open, onClose }: { open: boolean; onClose: () => void 
 
 export function Shell({ nav, rail, status, sectionDesc, sidebarFooter, headerExtra, touch = false, label, area = 'admin' }: { nav: NavItem[]; rail?: RailItem[]; brand: { title: string; subtitle?: string }; status?: { label: string; tone: 'g' | 'y' | 'r' }; sectionDesc?: string; sidebarFooter?: ReactNode; headerExtra?: ReactNode; touch?: boolean; label: string; area?: 'admin' | 'portal' }) {
   const [menu, setMenu] = useState(false)
-  const [acct, setAcct] = useState(false)
   const [palette, setPalette] = useState(false)
   const { theme, pref, setPref, toggle } = useTheme()
   const { me, logout, switchOrg } = useAuth()
   const portal = area === 'portal'
-  // Which of the account menu's sub-lists is open; only ever one at a time.
-  const [sub, setSub] = useState<'theme' | 'org' | null>(null)
   const [newOrg, setNewOrg] = useState(false)
-  useEffect(() => { if (!acct) setSub(null) }, [acct])
   const loc = useLocation()
   useEffect(() => setMenu(false), [loc.pathname])
-  const initials = (me?.user?.name ?? '?').split(/\s+/).map((x) => x[0]).join('').slice(0, 2).toUpperCase()
+  const navigate = useNavigate()
+  const profileRouter = useMemo(() => ({ Link: ({ href, ...p }: ShellLinkProps) => <Link to={href} {...p} />, navigate: (h: string) => navigate(h) }), [navigate])
+  const themeAdapter = useMemo<ThemeAdapter>(() => ({ read: () => theme, write: (t) => setPref(t), pref: () => pref, setPref }), [theme, pref, setPref])
   const pages: PageLink[] = nav.map((n) => ({ label: n.label, to: n.to }))
   const side = (
     <div className="flex flex-col gap-6 h-full">
@@ -221,68 +194,31 @@ export function Shell({ nav, rail, status, sectionDesc, sidebarFooter, headerExt
             {/* Staff SSO: the WorkSuite Cloud app launcher sits beside the user menu, for platform staff only. */}
             {!portal && isStaff(me) && <AppLauncher />}
             <div className="mx-1 hidden h-6 w-px bg-white/15 sm:block" aria-hidden="true" />
-            <div className="relative">
-              <button type="button" onClick={() => setAcct((v) => !v)}
-                aria-haspopup="menu" aria-expanded={acct}
-                className="flex items-center gap-2 rounded-lg px-1 py-1 text-[var(--header-fg)] hover:bg-white/10 cursor-pointer border-0 bg-transparent">
-                <span className="relative flex-none">
-                  <span className="grid h-8 w-8 place-content-center rounded-full bg-accent text-[13px] font-semibold text-white" aria-hidden="true">{initials}</span>
-                  <span className="absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-[var(--header-bg)] bg-g-fg" aria-hidden="true" />
-                </span>
-                <span className="hidden max-w-[12rem] truncate text-sm font-semibold sm:inline">{me?.user?.name}</span>
-                <svg className="hidden sm:block flex-none opacity-60" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
-              </button>
-              {acct && (
-                <>
-                  <div className="fixed inset-0" onClick={() => setAcct(false)} aria-hidden="true" />
-                  <div role="menu" className="card absolute right-0 top-full mt-2 w-72 overflow-hidden p-0 text-fg shadow-pop" style={{ zIndex: 'var(--z-popover)' }}>
-                    <div className="border-b border-line px-4 py-3.5">
-                      <div className="text-[15px] font-semibold leading-tight">{me?.user?.name}</div>
-                      <div className="mt-0.5 truncate text-[13px] text-muted">{me?.user?.email}</div>
-                      {(me?.role || me?.organization?.name) && (
-                        <div className="mt-1 text-[13px] text-muted">
-                          {[me?.role ? String(me.role).replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()) : null, me?.organization?.name].filter(Boolean).join(" · ")}
-                        </div>
-                      )}
-                    </div>
-                    <div className="flex flex-col p-1">
-                      {/* The portal and the admin panel have their own account
-                          pages; /admin is closed to a customer, so sending them
-                          there from their own menu was a dead end. */}
-                      <Link to={portal ? '/app/account' : '/admin/account'} role="menuitem" onClick={() => setAcct(false)}
-                        className="rounded-lg px-3 py-2 text-sm font-medium no-underline text-fg hover:bg-head">{portal ? 'My Account' : 'Account'}</Link>
-                      {!portal && (
-                        <Link to="/admin/settings" role="menuitem" onClick={() => setAcct(false)}
-                          className="rounded-lg px-3 py-2 text-sm font-medium no-underline text-fg hover:bg-head">Settings</Link>
-                      )}
-
-                      {portal && (<>
-                        <SubMenu label="Theme" open={sub === 'theme'} onToggle={() => setSub((v) => (v === 'theme' ? null : 'theme'))}>
-                          {(['light', 'dark', 'system'] as ThemePref[]).map((t) => (
-                            <MenuChoice key={t} selected={pref === t} onClick={() => setPref(t)}
-                              label={t === 'system' ? 'System' : t === 'dark' ? 'Dark' : 'Light'} />
-                          ))}
-                        </SubMenu>
-
-                        <SubMenu label="Organization" open={sub === 'org'} onToggle={() => setSub((v) => (v === 'org' ? null : 'org'))}>
-                          {(me?.organizations ?? []).map((o) => (
-                            <MenuChoice key={o.id} selected={o.id === me?.organization?.id} label={o.name ?? o.id}
-                              onClick={() => { setAcct(false); if (o.id !== me?.organization?.id) switchOrg(o.id) }} />
-                          ))}
-                          <button type="button" role="menuitem" onClick={() => { setAcct(false); setNewOrg(true) }}
-                            className="mt-0.5 w-full rounded-lg border-0 bg-transparent px-3 py-2 text-left text-sm font-medium text-accent hover:bg-head cursor-pointer">
-                            Create an Organization
-                          </button>
-                        </SubMenu>
-                      </>)}
-
-                      <button type="button" role="menuitem" onClick={() => { setAcct(false); logout() }}
-                        className="mt-0.5 rounded-lg border-0 border-t border-line bg-transparent px-3 py-2 text-left text-sm font-medium text-danger hover:bg-r-bg cursor-pointer">{portal ? 'Sign Out' : 'Sign out'}</button>
-                    </div>
-                  </div>
-                </>
-              )}
-            </div>
+            {/* The shared profile menu (admin-shell 0.1.9), the same as every WorkSuite app's. */}
+            <ShellRouterProvider router={profileRouter}>
+              <UserProfileMenu
+                name={me?.user?.name ?? ''}
+                email={me?.user?.email ? String(me.user.email) : undefined}
+                role={me?.role ? String(me.role).replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()) : undefined}
+                org={me?.organization?.name}
+                presence="online"
+                closeKey={loc.pathname}
+                items={portal ? {
+                  organization: { onSelect: () => setNewOrg(true), label: 'Create an organization' },
+                  billing: { href: '/app/billing' },
+                  help: { href: 'https://developer.worksuitecloud.com/' },
+                } : {
+                  organization: { href: '/admin/users', label: 'Users & Teams' },
+                  settings: { href: '/admin/settings' },
+                }}
+                links={[{ href: portal ? '/app/account' : '/admin/account', label: portal ? 'My Account' : 'Account', icon: 'key' }]}
+                orgs={(me?.organizations ?? []).map((o) => ({ id: o.id, name: o.name ?? o.id }))}
+                currentOrgId={me?.organization?.id}
+                onSwitchOrg={(id) => { if (id !== me?.organization?.id) void switchOrg(id) }}
+                theme={portal ? themeAdapter : undefined}
+                onSignOut={() => logout()}
+              />
+            </ShellRouterProvider>
           </div>
         </header>
       {portal && <CreateOrgModal open={newOrg} onClose={() => setNewOrg(false)} />}

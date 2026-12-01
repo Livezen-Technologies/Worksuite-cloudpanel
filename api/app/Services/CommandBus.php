@@ -35,6 +35,8 @@ class CommandBus
         'crowdsec.apply', 'crowdsec.alerts', 'crowdsec.decisions', 'firewall.apply', 'firewall.confirm', 'edge.ports', 'av.scan', 'av.quarantine', 'av.restore', 'av.delete',
         'fim.baseline', 'fim.check', 'egress.apply', 'av.realtime', 'av.events', 'wp.cli', 'wp.inventory', 'wp.copy_tables', 'wp.drop_tables', 'migrate.fetch', 'migrate.inspect', 'migrate.extract', 'migrate.import_db', 'migrate.cleanup', 'cron.exec', 'cron.stop', 'mail.import', 'mail.certs',
         'svc.list', 'svc.action', 'svc.install', 'svc.create', 'svc.delete', 'svc.logs',
+        // DEVOPS 1c (agent 1.3.0+): read only.
+        'host.disk_usage', 'app.probe',
     ];
 
     /** Job type => handler class. Others use the generic "all commands done" rule. */

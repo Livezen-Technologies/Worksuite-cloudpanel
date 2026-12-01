@@ -592,6 +592,9 @@ Schedule::call(fn () => app(\App\Services\FileShareService::class)->prune())->ho
 Schedule::command('scheduled-jobs:run-due')->everyMinute()->withoutOverlapping();
 Schedule::command('backups:run-due')->everyMinute()->withoutOverlapping();
 Schedule::command('alerts:evaluate')->everyMinute()->withoutOverlapping();
+// DEVOPS phase 1a: read-only checks into incidents (docs/devops-agent/PLAN.md). DEVOPS_CHECKS_ENABLED=false stops them.
+Schedule::command('devops:check fast')->everyTwoMinutes()->withoutOverlapping()->when(fn () => (bool) config('devops.enabled'));
+Schedule::command('devops:check slow')->everyFifteenMinutes()->withoutOverlapping()->when(fn () => (bool) config('devops.enabled'));
 Schedule::command('servers:check-heartbeats')->everyMinute();
 Schedule::command('deployments:resume')->everyFiveMinutes()->withoutOverlapping();
 Schedule::command('certificates:renew')->dailyAt('02:40')->withoutOverlapping();
@@ -607,21 +610,52 @@ Schedule::command('apps:purge')->daily();
 Schedule::command('metrics:prune')->daily();
 Schedule::command('audit:prune')->daily();
 
-Artisan::command('agent:publish {--from= : directory holding install.sh and dockermgr-agent-linux-* binaries}', function () {
+Artisan::command('agent:publish {--from= : directory holding install.sh, dockermgr-agent-linux-* binaries and release.json} {--allow-unsigned : publish binaries without a signed release.json (the old way)}', function () {
     $target = config('platform.agent_binary_dir');
     @mkdir($target, 0755, true);
-    $from = $this->option('from') ?: base_path('../agent/dist');
+    $from = rtrim($this->option('from') ?: base_path('../agent/dist'), '/');
+    $binaries = glob($from.'/dockermgr-agent-linux-*') ?: [];
+
+    // DEVOPS 1c: a signed release (agent/cmd/release-sign, docs/devops-agent/AGENT-SIGNING.md). Everything is checked
+    // before anything is copied, so a mismatch leaves the published release as it was.
+    $manifest = null;
+    if (is_file($from.'/release.json')) {
+        $manifest = json_decode((string) file_get_contents($from.'/release.json'), true);
+        $problems = \App\Support\AgentRelease::problems(is_array($manifest) ? $manifest : [], $binaries, (string) config('platform.agent_update_public_key'));
+        if ($problems) {
+            foreach ($problems as $p) {
+                $this->error($p);
+            }
+            $this->error('Nothing was published.');
+
+            return 1;
+        }
+    } elseif ($binaries && ! $this->option('allow-unsigned')) {
+        $this->error("No release.json in {$from}: sign the release first (release-sign sign …), or pass --allow-unsigned to publish without one (agent.update will then refuse it).");
+
+        return 1;
+    }
+
     $copied = [];
     $script = config('platform.agent_install_script');
     if (is_file($script) && copy($script, "{$target}/install.sh")) {
         $copied[] = 'install.sh';
     }
-    foreach (glob(rtrim($from, '/').'/dockermgr-agent-linux-*') ?: [] as $binary) {
+    foreach ($binaries as $binary) {
+        if (is_file($target.'/'.basename($binary))) {
+            @copy($target.'/'.basename($binary), $target.'/'.basename($binary).'.previous');   // the old one stays as the rollback
+        }
         copy($binary, $target.'/'.basename($binary));
         $copied[] = basename($binary).' sha256='.hash_file('sha256', $binary);
     }
+    if ($manifest) {
+        copy($from.'/release.json', $target.'/release.json');
+        $copied[] = 'release.json (version '.$manifest['version'].', signed by key '.($manifest['key_id'] ?? '?').')';
+    }
     $this->info($copied ? 'Published: '.implode(', ', $copied) : 'Nothing found to publish.');
-})->purpose('Copy the agent installer and binaries into storage/app/agent for /agent/v1/download');
+
+    return 0;
+})->purpose('Copy the agent installer, binaries and signed release.json into storage/app/agent for /agent/v1/download');
 
 Schedule::command('backups:restore-tests')->everyMinute()->withoutOverlapping();
 Schedule::command('billing:meter')->hourly();
@@ -732,3 +766,26 @@ Artisan::command('apim:gateway-partner {partner : partner client name or key id}
     app(\App\Services\AuditLogger::class)->log('partner.client.gateway', 'PartnerClient', $client->id, ['gateway_credential_id' => $client->gateway_credential_id], null, null, 'cli');
     $this->info($cred === 'none' ? 'Unbound.' : 'Bound. Gateway calls with that credential now act as partner client '.$client->name.'.');
 })->purpose('Bind (or unbind) an API console credential to a partner client for /partner/v1 calls through the gateway');
+
+Artisan::command('devops:check {group? : fast|slow; empty runs every check} {--check= : run one check by key}', function (\App\Devops\CheckRunner $runner) {
+    $group = $this->argument('group');
+    if ($group !== null && ! in_array($group, ['fast', 'slow'], true)) {
+        $this->error('The group is fast or slow.');
+
+        return 1;
+    }
+    $only = $this->option('check') ?: null;
+    if ($only !== null && ! isset(\App\Devops\CheckRunner::registry()[$only])) {
+        $this->error("No check {$only}. Known: ".implode(', ', array_keys(\App\Devops\CheckRunner::registry())));
+
+        return 1;
+    }
+    $s = $runner->run($group, $only);
+    $this->info("{$s['checks']} checks: {$s['ok']} ok, {$s['warn']} warn, {$s['fail']} fail, {$s['unknown']} unknown; {$s['opened']} incidents opened, {$s['resolved']} resolved");
+    foreach ($s['errors'] as $e) {
+        $this->warn($e);
+    }
+
+    return $s['errors'] && ! $s['checks'] ? 1 : 0;
+})->purpose('DEVOPS: run the read-only checks and open or resolve incidents (never changes the fleet)');
+

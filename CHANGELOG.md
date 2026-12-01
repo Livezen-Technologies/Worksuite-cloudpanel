@@ -12,6 +12,116 @@ Dates are the dates the work landed on `main`.
 ### Added
 - **AI DevOps agent: audit and implementation plan** (`docs/devops-agent/PLAN.md`). Docs only: maps the owner's AI DevOps Agent & MCP spec onto what the panel already has, and sets out phases 1–3 and the owner decisions.
 
+## [1.61.0] — 2026-12-01
+
+### Changed
+- **One profile menu: the shared `UserProfileMenu`** (`@worksuite/admin-shell` 0.1.9, `web/vendor/worksuite-admin-shell-0.1.9.tgz`;
+  owner spec 2026-12-01 "Standardized user profile menu"). Both the /admin bar (`AdminShell`) and the customer portal's
+  bar (`Shell`) use it, and the portal's own account dropdown (with its Theme and Organization sub-menus,
+  `SubMenu` / `MenuChoice`) is gone. Header card with the role and organisation as two truncating pills (the
+  "Super Admin · Livezen Technologies" line no longer wraps); My Profile and Account & Security on the WorkSuite account
+  (OneAuth); the panel's own account page; Users & Teams and Settings (admin), Billing (portal; admin for super admins);
+  Switch organization (both, from `me.organizations`); Create an organization (portal); Appearance light / dark / system
+  (portal, the same `useTheme` state); Help & Support; Sign out (ends the panel session and OneAuth's, as before).
+
+## [1.60.0] — 2026-12-01
+
+### Changed
+- **Admin on `@worksuite/admin-shell` 0.1.8: shared launcher list and sections** (owner, 2026-12-01: "do the per-app
+  header updates"; launcher decision D2). The vendored shell goes 0.1.5 → 0.1.8 (`web/vendor/worksuite-admin-shell-0.1.8.tgz`;
+  `web/vendor/` must survive the deploy rsync, as before).
+- **Rail polish** (owner, 2026-12-01: "Polish the sidebar icons and standardize their size, style, spacing, and
+  alignment"): the /admin rail is the shell's, and 0.1.8 gives every admin the same rail — Heroicons outline icons
+  at stroke 1.5 (the rocket, globe and shield no longer read heavier or lighter), a 20 px icon centred in a fixed
+  40 × 32 box (was 24 px), 11 px medium labels clamped to two lines, a tighter pitch (6 px padding, 2 px gap), the same
+  hover / active state for "Hide menu" and the sections, and a visible keyboard focus ring. Launcher tiles show their
+  embedded icons. `components/AppLauncher.tsx` now uses the
+  shell's `fetchLauncherApps` / `parseLauncherFeed` (feed URL, parser and the 12-tile fallback shared by every WorkSuite
+  admin; this file's 6-tile copy is gone) and shows the tiles under "Staff tools" / "Products". Icons now come through
+  from the feed; each tile's url is followed as given (the launcher sign-in link when OneAuth's switch is on).
+
+## [1.59.0] — 2026-12-01
+
+### Added
+- **AI DevOps, phase 1c: agent DevOps reads and signed agent releases** (docs/devops-agent/AGENT-SIGNING.md; owner
+  decision D11). Agent build planned as "1.3.0"; build it as 1.59.0 or newer, because frontdoor-01 already reports
+  1.49.1 and a lower number would look older to the panel's outdated check.
+  - The heartbeat reports each container's **restart count, last exit code, OOM kill**, start and stop times; the panel
+    stores them (one migration on `containers`) and `container.state` names an OOM kill and a restart loop. Older
+    agents omit them and nothing is read as zero.
+  - Agent command **`host.disk_usage`**: the largest directories under a fixed list of roots, sizes only. DevOps MCP
+    tool `server.disk_usage`.
+  - Agent command **`app.probe`**: one probe from a catalogue compiled into the agent, with a fixed argv and user
+    (`worksuite.migrate_pending`, `worksuite.enterprise_status`, `php.version`); the payload carries a container
+    and a probe name only. DevOps MCP tool `app.migrations`. Both tools queue one command at a time, never to an
+    offline server, and answer on the next call.
+  - **Signed releases**: `agent/cmd/release-sign` creates the ed25519 release key on the owner's machine, signs the
+    built binaries into `release.json` and verifies them. `agent:publish` now checks every signature (with
+    `AGENT_UPDATE_PUBLIC_KEY`) and sha256 before copying anything, keeps the previous binary, and refuses unsigned
+    binaries unless `--allow-unsigned`. Once the fleet has a keyed build, Servers → Update agent works instead of an
+    SSH binary swap. The key itself is an owner step: nothing secret was generated.
+
+## [1.58.0] — 2026-12-01
+
+### Added
+- **AI DevOps, phase 1b: the staff DevOps MCP server and AI incident analysis** (docs/devops-agent/PLAN.md; owner
+  decisions D4, D5, D8). Read only throughout: no tool changes a server, there is no shell, and the model never gets a
+  tool that acts.
+  - **MCP** at `POST /api/v1/admin/devops/mcp` (Streamable HTTP, protocol 2025-06-18) for platform administrators:
+    17 typed tools (`server.list`, `server.health`, `server.metrics`, `docker.list_containers`, `docker.inspect`,
+    `docker.logs`, `deployment.list`, `deployment.logs`, `enterprise.status`, `dns.lookup`, `ssl.inspect`, `http.probe`,
+    `backup.status`, `incident.list`, `incident.get`, `incident.analyze`, `check.results`), JSON Schema with no extra
+    arguments, every call an `ai_actions` row with its redacted result. Network probes only reach domains the panel
+    serves. A panel session works; an MCP OAuth token works when a platform administrator approved the client (the
+    panel's OAuth server now adds `devops.read` for them, recomputed on every refresh; staff sign in through OneAuth).
+  - **Analyse with AI** on an incident (`POST /devops/incidents/{id}/analyze`, and `incident.analyze`): one call to the
+    panel's model at effort low, with no tools, returning probable cause, confidence, evidence and next read-only
+    checks, stored on the incident with its cost. Optional `DEVOPS_AUTO_ANALYZE` (off) analyses new critical incidents.
+  - **Secrets never reach the model**: known values first (env vars marked secret or named like one, stored secrets,
+    enterprise callback secrets, the panel's own keys) are replaced by name (`[redacted:DB_PASSWORD]`), then patterns
+    (private keys, JWTs, Authorization headers, credentials in URLs, `password=` pairs, Anthropic/OpenAI/GitHub/AWS/
+    Slack/Stripe/Google key shapes).
+  - **Prompt injection**: log lines, HTTP answers and check evidence travel in an `{"untrusted": true}` envelope and the
+    system prompt says such content is data; an injected "delete the database" ends as text a person reads.
+  - **AI usage and budget**: every model call (assistant and DevOps) is recorded in the new `ai_usage` table with tokens
+    and cost (list prices in `platform.ai.prices`). DevOps analysis has a monthly budget, `DEVOPS_AI_BUDGET_USD`
+    (default $150): the staff channels hear once a month at 80%, analysis stops at 100%, the checks never stop.
+    The AI DevOps page shows spend, the model and the MCP address.
+
+### Fixed
+- **The customer assistant's "Never send secret values to AI" setting is enforced.** It was stored and shown, but
+  `get_logs` sent container log lines to the model as they were. With the setting on (the default), the account's own
+  secret values and the patterns above are redacted first.
+
+## [1.57.0] — 2026-12-01
+
+### Added
+- **AI DevOps, phase 1a: read-only checks and incidents** (docs/devops-agent/PLAN.md; owner, 2026-12-01: "DevOps plan as
+  recommended"). Admin → Dashboard → **AI DevOps** lists what eleven deterministic checks found across the fleet, with the
+  evidence each saw and what to do. Recommendation mode: nothing here changes a server, dispatches an agent command or
+  calls a model.
+  - Checks, every 2 minutes (`devops:check fast`): agent heartbeat and Docker reachability; containers restarting,
+    stopped while their app should run, or unhealthy; databases near their memory limit (the PMM OOM kill of
+    2026-11-29); each app's latest deployment failed, rolled back or stuck; enterprise updates failed or stuck; live
+    domains failing DNS inside the 1.56.0 grace (critical in its last two hours) or behind a faulty Cloudflare.
+  - Every 15 minutes (`devops:check slow`): disk use per mount and the root disk's **time to full** from the last day of
+    samples (the Download Center disk of 2026-11-22); **WorkSuite migrations not applied** (the three-day stuck
+    migrations of 2026-12-01), from `enterprise:status --json` on enterprise servers and from the signed
+    `/api/health?detail=migrations` on servers listed in `DEVOPS_MONITOR_TARGETS` (worksuite Core 1.97.0; an older
+    release is reported as unknown, never as a failure); **redirect loops** over http and https (onesource.pmm.lk);
+    certificates missing or close to expiry; backups overdue, failed, or with a failed or missing restore test.
+  - A failing check opens one incident per target (an alert with `source = devops`) in the staff organisation,
+    updates it while it lasts, raises it from warning to critical when it gets worse, and resolves it when the check
+    passes or the target is gone. Customers never see these incidents, and the reminder/escalation job leaves them
+    alone. Notifications to the staff channels are off until `DEVOPS_NOTIFY=true`.
+  - `DomainProbe::redirects()` follows a URL one hop at a time and reports `ok`, `loop`, `too_many` or `error`.
+  - API (platform staff only): `GET /devops/overview`, `/devops/incidents`, `/devops/incidents/{id}`, `/devops/checks`,
+    `POST /devops/checks/run` (one read-only check now). One migration: `alerts` gain source, check, fingerprint,
+    evidence, occurrences and last seen; new `devops_check_results`.
+  - Settings: `DEVOPS_CHECKS_ENABLED` (default on), `DEVOPS_NOTIFY` (default off), `DEVOPS_ORGANIZATION_ID`,
+    `DEVOPS_MONITOR_TARGETS` (`name=https://host,…`) and `DEVOPS_MONITOR_SECRET` (the same value as `monitor.secret`
+    in each target's `.env`).
+
 ## [1.56.0] — 2026-12-01
 
 ### Added

@@ -398,6 +398,15 @@ Route::middleware(['auth:sanctum,gateway', 'tenant', 'admin.network', 'throttle:
     Route::delete('git/connections/{id}', [\App\Http\Controllers\GitSourceController::class, 'destroyConnection'])->middleware('perm:deploy')->name('git.connections.destroy');
     // UAI: the platform's AI set-up and activity across accounts (staff).
     Route::get('ai', [Admin\AiController::class, 'index'])->middleware('perm:settings.manage')->name('ai.admin');
+    // DEVOPS phase 1a: read-only checks and incidents (platform staff only, checked in the controller).
+    Route::get('devops/overview', [Admin\DevopsController::class, 'overview'])->middleware('perm:servers.view')->name('devops.overview');
+    Route::get('devops/incidents', [Admin\DevopsController::class, 'incidents'])->middleware('perm:servers.view')->name('devops.incidents');
+    Route::get('devops/incidents/{id}', [Admin\DevopsController::class, 'incident'])->middleware('perm:servers.view')->name('devops.incident');
+    Route::get('devops/checks', [Admin\DevopsController::class, 'checks'])->middleware('perm:servers.view')->name('devops.checks');
+    Route::post('devops/checks/run', [Admin\DevopsController::class, 'run'])->middleware(['perm:servers.manage', 'throttle:12,1'])->name('devops.checks.run');
+    // DEVOPS phase 1b: AI analysis of one incident (read only, uses the DevOps AI budget) and the staff MCP server.
+    Route::post('devops/incidents/{id}/analyze', [Admin\DevopsController::class, 'analyze'])->middleware(['perm:servers.view', 'throttle:20,1'])->name('devops.incidents.analyze');
+    Route::post('admin/devops/mcp', [Admin\DevopsMcpController::class, 'handle'])->middleware('throttle:120,1')->name('devops.mcp');
     // SWARM: Docker Swarm clusters across servers.
     Route::get('swarm', [Admin\SwarmController::class, 'index'])->middleware('perm:servers.view|servers.manage')->name('swarm.index');
     Route::post('swarm', [Admin\SwarmController::class, 'store'])->middleware('perm:servers.manage')->name('swarm.store');

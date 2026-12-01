@@ -8,6 +8,8 @@ use App\Contracts\DomainProbe;
 /** PDNS: tests and offline demos. Propagation mirrors the fake resolver unless a resolver is set. */
 class FakeDomainProbe implements DomainProbe
 {
+    use \App\Drivers\Concerns\TracesRedirects;
+
     public array $resolvers = [];   // [label][name][type] => values|null
 
     public array $certificates = [];
