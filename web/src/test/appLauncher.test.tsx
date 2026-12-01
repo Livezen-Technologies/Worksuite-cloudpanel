@@ -18,6 +18,7 @@ describe('AppLauncher (staff SSO)', () => {
     await userEvent.click(btn)
     // The shared layout's grid (@worksuite/admin-shell): one link per app, initial-letter tile when no icon.
     await waitFor(() => expect(screen.getAllByRole('link').map((i) => i.textContent)).toEqual(['CCloud Admin', 'CCloudPanel']))
+    expect(screen.getByText('Staff tools')).toBeTruthy()
     const panel = screen.getByRole('link', { name: /CloudPanel/ })
     expect(panel.getAttribute('aria-current')).toBe('page')
     expect(panel.getAttribute('target')).toBeNull()
@@ -31,6 +32,8 @@ describe('AppLauncher (staff SSO)', () => {
     render(<AppLauncher />)
     await userEvent.click(screen.getByRole('button', { name: 'Apps' }))
     expect((await screen.findAllByRole('link')).length).toBe(FALLBACK_APPS.length)
+    expect(FALLBACK_APPS).toHaveLength(12)
+    expect(screen.getByText('Products')).toBeTruthy()
   })
 
   it('is for platform staff only', () => {

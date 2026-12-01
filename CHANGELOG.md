@@ -9,6 +9,16 @@ Dates are the dates the work landed on `main`.
 
 ## [Unreleased]
 
+## [1.60.0] — 2026-12-01
+
+### Changed
+- **Admin on `@worksuite/admin-shell` 0.1.7: shared launcher list and sections** (owner, 2026-12-01: "do the per-app
+  header updates"; launcher decision D2). The vendored shell goes 0.1.5 → 0.1.7 (`web/vendor/worksuite-admin-shell-0.1.7.tgz`,
+  tag v0.1.7 fb4d42c; `web/vendor/` must survive the deploy rsync, as before). `components/AppLauncher.tsx` now uses the
+  shell's `fetchLauncherApps` / `parseLauncherFeed` (feed URL, parser and the 12-tile fallback shared by every WorkSuite
+  admin; this file's 6-tile copy is gone) and shows the tiles under "Staff tools" / "Products". Icons now come through
+  from the feed; each tile's url is followed as given (the launcher sign-in link when OneAuth's switch is on).
+
 ## [1.59.0] — 2026-12-01
 
 ### Added
