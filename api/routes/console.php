@@ -610,21 +610,52 @@ Schedule::command('apps:purge')->daily();
 Schedule::command('metrics:prune')->daily();
 Schedule::command('audit:prune')->daily();
 
-Artisan::command('agent:publish {--from= : directory holding install.sh and dockermgr-agent-linux-* binaries}', function () {
+Artisan::command('agent:publish {--from= : directory holding install.sh, dockermgr-agent-linux-* binaries and release.json} {--allow-unsigned : publish binaries without a signed release.json (the old way)}', function () {
     $target = config('platform.agent_binary_dir');
     @mkdir($target, 0755, true);
-    $from = $this->option('from') ?: base_path('../agent/dist');
+    $from = rtrim($this->option('from') ?: base_path('../agent/dist'), '/');
+    $binaries = glob($from.'/dockermgr-agent-linux-*') ?: [];
+
+    // DEVOPS 1c: a signed release (agent/cmd/release-sign, docs/devops-agent/AGENT-SIGNING.md). Everything is checked
+    // before anything is copied, so a mismatch leaves the published release as it was.
+    $manifest = null;
+    if (is_file($from.'/release.json')) {
+        $manifest = json_decode((string) file_get_contents($from.'/release.json'), true);
+        $problems = \App\Support\AgentRelease::problems(is_array($manifest) ? $manifest : [], $binaries, (string) config('platform.agent_update_public_key'));
+        if ($problems) {
+            foreach ($problems as $p) {
+                $this->error($p);
+            }
+            $this->error('Nothing was published.');
+
+            return 1;
+        }
+    } elseif ($binaries && ! $this->option('allow-unsigned')) {
+        $this->error("No release.json in {$from}: sign the release first (release-sign sign …), or pass --allow-unsigned to publish without one (agent.update will then refuse it).");
+
+        return 1;
+    }
+
     $copied = [];
     $script = config('platform.agent_install_script');
     if (is_file($script) && copy($script, "{$target}/install.sh")) {
         $copied[] = 'install.sh';
     }
-    foreach (glob(rtrim($from, '/').'/dockermgr-agent-linux-*') ?: [] as $binary) {
+    foreach ($binaries as $binary) {
+        if (is_file($target.'/'.basename($binary))) {
+            @copy($target.'/'.basename($binary), $target.'/'.basename($binary).'.previous');   // the old one stays as the rollback
+        }
         copy($binary, $target.'/'.basename($binary));
         $copied[] = basename($binary).' sha256='.hash_file('sha256', $binary);
     }
+    if ($manifest) {
+        copy($from.'/release.json', $target.'/release.json');
+        $copied[] = 'release.json (version '.$manifest['version'].', signed by key '.($manifest['key_id'] ?? '?').')';
+    }
     $this->info($copied ? 'Published: '.implode(', ', $copied) : 'Nothing found to publish.');
-})->purpose('Copy the agent installer and binaries into storage/app/agent for /agent/v1/download');
+
+    return 0;
+})->purpose('Copy the agent installer, binaries and signed release.json into storage/app/agent for /agent/v1/download');
 
 Schedule::command('backups:restore-tests')->everyMinute()->withoutOverlapping();
 Schedule::command('billing:meter')->hourly();

@@ -379,6 +379,10 @@ func CollectInventory(ctx context.Context, dc *docker.Client) (*Inventory, error
 				inv.Containers[i].User = in.Config.User
 				inv.Containers[i].Labels = in.Config.Labels
 				inv.Containers[i].RestartPolicy = in.HostConfig.RestartPolicy.Name
+				rc, ec, oom := in.RestartCount, in.State.ExitCode, in.State.OOMKilled
+				inv.Containers[i].RestartCount, inv.Containers[i].ExitCode, inv.Containers[i].OOMKilled = &rc, &ec, &oom
+				inv.Containers[i].StartedAt = dockerTime(in.State.StartedAt)
+				inv.Containers[i].FinishedAt = dockerTime(in.State.FinishedAt)
 				if in.HostConfig.NanoCpus > 0 {
 					inv.Containers[i].CPUs = round(float64(in.HostConfig.NanoCpus) / 1e9)
 				}
@@ -469,4 +473,13 @@ func dirSizeMB(ctx context.Context, path string) (float64, error) {
 		return 0, err
 	}
 	return round(float64(bytes) / (1024 * 1024)), nil
+}
+
+// dockerTime normalises Docker's RFC3339Nano timestamps; Docker's zero time ("0001-01-01T00:00:00Z") becomes "".
+func dockerTime(v string) string {
+	t, err := time.Parse(time.RFC3339Nano, v)
+	if err != nil || t.Year() < 2000 {
+		return ""
+	}
+	return t.UTC().Format(time.RFC3339)
 }
