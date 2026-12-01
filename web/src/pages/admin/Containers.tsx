@@ -3,7 +3,8 @@ import { useSearchParams } from 'react-router'
 import { api } from '../../api/client'
 import { useAction, useList, useOne, useServerName } from '../../api/hooks'
 import type { Container, Server } from '../../api/types'
-import { Field, PageHeader } from '../../components/Card'
+import { Field } from '../../components/Card'
+import { PageHead } from '@worksuite/admin-shell'
 import { Dot, StatusBadge, type Tone } from '../../components/Badge'
 import { DataTable } from '../../components/DataTable'
 import { ConfirmDialog, Drawer, Modal } from '../../components/Overlay'
@@ -236,7 +237,7 @@ export default function Containers() {
   const bulk = (action: 'restart' | 'stop') => (ids: string[]) => run({ path: '/containers/bulk-actions', body: { ids, action }, label: `${action === 'restart' ? 'Restart' : 'Stop'} ${ids.length} containers` }).catch(() => {})
   return (
     <>
-      <PageHeader title="Containers" subtitle="Lifecycle, logs, exec sessions and resource limits across all servers"
+      <PageHead title="Containers" sub="Lifecycle, logs, exec sessions and resource limits across all servers"
         actions={<><button type="button" className="btn" onClick={() => setPrune(true)}>Safe cleanup</button><button type="button" className="btn btn-primary" onClick={() => setCreate(true)}>Create container</button></>} />
       <DataTable<Container> label="Containers" rows={rows} loading={isLoading} rowKey={(r) => r.id} rowLabel={(r) => r.name} selectable selectedRowId={sel}
         searchPlaceholder="Filter by name or image…" searchKeys={(r) => `${r.name} ${r.image}`}

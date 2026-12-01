@@ -1,102 +1,74 @@
-import { Link, useLocation } from 'react-router'
-import { Shell, type NavItem, type RailItem } from '../../components/Shell'
-import { Icon } from '../../components/Icon'
+import { Link, Outlet, useNavigate } from 'react-router'
+import { Icon } from '@worksuite/admin-shell'
 import { useList } from '../../api/hooks'
+import { useAuth } from '../../lib/auth'
 import type { R } from '../../lib/util'
+import { AppShell, toNotifications } from '../../shell/AppShell'
 
-/**
- * Six primary categories. The rail switches between them; the sidebar shows
- * only the items of the one in view, so a category's contents stay together
- * instead of competing with every other area for attention.
- */
-export interface AdminSection { id: string; label: string; icon: string; desc: string; items: NavItem[] }
+export { ADMIN_SECTIONS } from '../../shell/nav'
 
-export const ADMIN_SECTIONS: AdminSection[] = [
-  { id: 'dashboard', label: 'Dashboard', icon: 'grid', desc: 'Fleet health, alerts and quick actions', items: [
-    { label: 'Overview', to: '/admin', end: true, icon: 'grid' },
-    { label: 'Monitoring', to: '/admin/monitoring', icon: 'pulse' },
-  ] },
-  { id: 'deploy', label: 'Deploy', icon: 'rocket', desc: 'Applications, stacks, containers and images', items: [
-    { label: 'Applications', to: '/admin/applications', icon: 'rocket' },
-    { label: 'App Catalogue', to: '/admin/catalog', icon: 'store' },
-    { label: 'Compose Stacks', to: '/admin/compose', icon: 'layers' },
-    { label: 'Containers', to: '/admin/containers', icon: 'box' },
-    { label: 'Images & Registry', to: '/admin/images', icon: 'image' },
-  ] },
-  { id: 'resources', label: 'Resources', icon: 'server', desc: 'Servers, databases, storage and networks', items: [
-    { label: 'Servers', to: '/admin/servers', icon: 'server' },
-    { label: 'Databases', to: '/admin/databases', icon: 'db' },
-    { label: 'Volumes & Storage', to: '/admin/volumes', icon: 'disk' },
-    { label: 'Networks', to: '/admin/networks', icon: 'share' },
-  ] },
-  { id: 'hosting', label: 'Hosting', icon: 'globe', desc: 'Domains, packages and hosting customers', items: [
-    { label: 'Domains & SSL', to: '/admin/domains', icon: 'globe' },
-    { label: 'Firewall', to: '/admin/firewall', icon: 'shield' },
-    { label: 'Packages', to: '/admin/packages', icon: 'tag' },
-    { label: 'Hosting Customers', to: '/admin/customers', icon: 'users' },
-  ] },
-  { id: 'operations', label: 'Operations', icon: 'pulse', desc: 'Backups, logs and scheduled work', items: [
-    { label: 'Backups', to: '/admin/backups', icon: 'archive' },
-    { label: 'Logs & Terminal', to: '/admin/logs', icon: 'file' },
-    { label: 'Automation', to: '/admin/automation', icon: 'clock' },
-  ] },
-  { id: 'settings', label: 'Settings', icon: 'gear', desc: 'Users, permissions and configuration', items: [
-    { label: 'Users & Teams', to: '/admin/users', icon: 'users' },
-    { label: 'Settings', to: '/admin/settings', icon: 'gear' },
-    { label: 'Account', to: '/admin/account', icon: 'user' },
-  ] },
-]
+type Status = { label: string; tone: 'g' | 'y' | 'r' }
 
-/** Flat list, still used by the command palette and the mobile drawer. */
-export const ADMIN_NAV: NavItem[] = ADMIN_SECTIONS.flatMap((s) =>
-  s.items.map((it, i) => (i === 0 ? { ...it, group: s.label } : it)))
-
-function AlertsBell() {
-  const { rows } = useList<R>('/alerts', { status: 'active' }, { refetchInterval: 30000 })
-  const n = rows.filter((a) => !a.acknowledged_at && a.status !== 'resolved').length
-  return (
-    <Link to="/admin/monitoring" aria-label={n ? `Alerts, ${n} active` : 'Alerts'} className="relative grid h-11 w-11 place-content-center rounded-lg no-underline text-white/70 hover:text-white hover:bg-white/10">
-      <Icon name="bell" size={22} />
-      {n > 0 && (
-          <span aria-hidden="true" className="absolute right-1 top-1 min-w-[18px] rounded-full bg-[var(--r-fg)] px-1 text-center text-[10px] font-bold leading-[16px] text-white">
-            {n > 9 ? '9+' : n}
-          </span>
-        )}
-    </Link>
-  )
-}
-
-export function AdminLayout() {
-  const { pathname } = useLocation()
-  // A status light that cannot show a problem is worse than none, so derive it
-  // from the newest heartbeat rather than hard-coding green.
+/** A status light that cannot show a problem is worse than none, so it is derived from the newest heartbeat. */
+function useAgentStatus(): Status {
   const { rows: servers } = useList<R>('/servers', undefined, { refetchInterval: 30000 })
   const newest = servers.reduce<number>((max, s) => {
     const t = s.last_heartbeat_at ? Date.parse(String(s.last_heartbeat_at)) : 0
     return t > max ? t : max
   }, 0)
   const ageSec = newest ? (Date.now() - newest) / 1000 : Infinity
-  const status = servers.length === 0
-    ? { label: 'No agents', tone: 'y' as const }
-    : ageSec < 90 ? { label: 'Live', tone: 'g' as const }
-    : ageSec < 600 ? { label: 'Delayed', tone: 'y' as const }
-    : { label: 'Stale', tone: 'r' as const }
-  // Longest matching route wins, so /admin/applications beats /admin.
-  const active = ADMIN_SECTIONS
-    .map((sec) => ({ sec, hit: Math.max(...sec.items.map((i) => (pathname === i.to || pathname.startsWith(i.to + '/')) ? i.to.length : 0)) }))
-    .reduce((best, c) => (c.hit > best.hit ? c : best), { sec: ADMIN_SECTIONS[0], hit: 0 }).sec
+  return servers.length === 0 ? { label: 'No agents', tone: 'y' }
+    : ageSec < 90 ? { label: 'Live', tone: 'g' }
+    : ageSec < 600 ? { label: 'Delayed', tone: 'y' }
+    : { label: 'Stale', tone: 'r' }
+}
 
-  const rail: RailItem[] = ADMIN_SECTIONS.map((sec) => ({
-    label: sec.label, icon: sec.icon, to: sec.items[0].to, end: sec.items[0].end,
-  }))
+const DOT = { g: 'bg-emerald-400', y: 'bg-amber-400', r: 'bg-rose-500' }
+
+/** Which tenant the session is acting as (the panel spans tenants for staff), and the control plane's state. */
+function MenuHeader({ status }: { status: Status }) {
+  const { me } = useAuth()
+  return (
+    <div className="flex flex-col gap-2">
+      {me?.organization?.name && (
+        <Link to="/admin/settings" title="Organisation settings"
+          className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm font-semibold text-slate-900 no-underline ring-1 ring-inset ring-slate-200 hover:bg-slate-50 dark:text-slate-100 dark:ring-slate-700 dark:hover:bg-slate-800">
+          <span className="grid size-6 place-content-center rounded-md bg-blue-600 text-xs text-white" aria-hidden="true">{me.organization.name.slice(0, 1).toUpperCase()}</span>
+          <span className="min-w-0 flex-1 truncate">{me.organization.name}</span>
+        </Link>
+      )}
+      <div className="flex items-center gap-2 px-2 text-xs text-slate-500 dark:text-slate-400">
+        <span aria-hidden="true" className={`size-2 rounded-full ${DOT[status.tone]}`} />Control plane · agents {status.label.toLowerCase()}
+      </div>
+    </div>
+  )
+}
+
+export function AdminLayout() {
+  const navigate = useNavigate()
+  const status = useAgentStatus()
+  const { rows: alerts } = useList<R>('/alerts', { status: 'active' }, { refetchInterval: 30000 })
+  const active = alerts.filter((a) => !a.acknowledged_at && a.status !== 'resolved')
 
   return (
-    <Shell sectionDesc={active.desc} status={status} rail={rail} label={active.label} nav={active.items} brand={{ title: 'WorkSuite', subtitle: active.label }} headerExtra={<AlertsBell />}
-      sidebarFooter={
-        <div className="p-3.5 rounded-[10px] bg-head border border-line">
-          <div className="text-xs text-muted">Control plane</div>
-          <div className="flex items-center gap-2 mt-1.5 text-[13px] font-semibold"><span aria-hidden="true" className="w-2 h-2 rounded-full bg-[var(--g-fg)]" />All systems operational</div>
-        </div>
-      } />
+    <AppShell area="admin"
+      bell={{
+        unread: active.length,
+        items: toNotifications(alerts, (a) => !!a.acknowledged_at || a.status === 'resolved'),
+        onOpen: () => navigate('/admin/monitoring'),
+        viewAllHref: '/admin/monitoring',
+      }}
+      menuHeader={<MenuHeader status={status} />}
+      extraActions={<>
+        <span className="hidden items-center gap-1.5 pr-2 text-xs font-semibold text-slate-400 xl:flex" title="Newest agent heartbeat">
+          <span className={`size-2 rounded-full ${DOT[status.tone]}`} aria-hidden="true" />{status.label}
+        </span>
+        <Link to="/admin/catalog" title="Install an application" aria-label="Install an application"
+          className="rounded-full p-2 text-slate-300 no-underline hover:bg-white/10 hover:text-white">
+          <Icon name="plus" className="size-5" />
+        </Link>
+      </>}>
+      <Outlet />
+    </AppShell>
   )
 }

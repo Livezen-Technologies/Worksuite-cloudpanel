@@ -3,7 +3,8 @@ import { useSearchParams } from 'react-router'
 import { api } from '../../api/client'
 import { useAction, useJob, useList, useOne, useServerName } from '../../api/hooks'
 import type { JobStage, Server } from '../../api/types'
-import { Card, Field, PageHeader, Toggle, Empty } from '../../components/Card'
+import { Card, Field, Toggle, Empty } from '../../components/Card'
+import { PageHead } from '@worksuite/admin-shell'
 import { Badge, StatusBadge } from '../../components/Badge'
 import { DataTable } from '../../components/DataTable'
 import { ConfirmDialog, Modal } from '../../components/Overlay'
@@ -157,7 +158,7 @@ export function Applications() {
   const active = deployments.rows.find((d) => ['running', 'queued', 'pending', 'awaiting_approval'].includes(d.status)) ?? deployments.rows[0]
   return (
     <>
-      <PageHeader title="Applications" subtitle="Deploy from Git, a Docker image, a Dockerfile or a Compose stack"
+      <PageHead title="Applications" sub="Deploy from Git, a Docker image, a Dockerfile or a Compose stack"
         actions={<><a className="btn" href="/admin/catalog">Install from catalogue</a><button type="button" className="btn" onClick={() => setNewApp(true)}>New application</button><button type="button" className="btn btn-primary" onClick={() => setParams({ deploy: '1' })}>New deployment</button></>} />
       {approvals.rows.length > 0 && (
         <Card title="Waiting for approval">
@@ -309,7 +310,7 @@ export function Compose() {
   const stack = rows.find((r) => r.id === sel) ?? rows[0]
   return (
     <>
-      <PageHeader title="Compose Stacks" subtitle="One Compose project per target server · versioned revisions with rollback"
+      <PageHead title="Compose Stacks" sub="One Compose project per target server · versioned revisions with rollback"
         actions={<button type="button" className="btn btn-primary" onClick={() => setCreating(true)}>New stack</button>} />
       {isLoading ? <Card>Loading stacks…</Card> : rows.length === 0 ? <Card><Empty>No stacks yet.</Empty></Card> : (
         <ul className="list-none m-0 p-0 grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(240px,1fr))]">

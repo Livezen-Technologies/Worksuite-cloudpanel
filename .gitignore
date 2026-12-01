@@ -1,5 +1,7 @@
 node_modules/
 vendor/
+# The web app vendors the shared WorkSuite shell as an npm tarball (see web/README.md).
+!/web/vendor/
 dist/
 /agent/bin/
 .env

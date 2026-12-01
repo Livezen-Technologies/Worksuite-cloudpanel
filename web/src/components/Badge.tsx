@@ -1,3 +1,5 @@
+import { StatusPill, type Tone as PillTone } from '@worksuite/admin-shell'
+
 export type Tone = 'g' | 'y' | 'r' | 'b' | 'n'
 
 const MAP: Record<string, Tone> = {
@@ -25,8 +27,11 @@ export function Badge({ children, tone, className = '' }: { children: React.Reac
   )
 }
 
+const PILL: Record<Tone, PillTone> = { g: 'green', y: 'amber', r: 'red', b: 'blue', n: 'slate' }
+
+/** A resource's status as the shared WorkSuite status pill, coloured by this app's status map; the word is kept as sent. */
 export function StatusBadge({ status }: { status?: string | null }) {
-  return <Badge tone={toneFor(status)}>{status || 'unknown'}</Badge>
+  return <StatusPill tone={PILL[toneFor(status)]}>{status || 'unknown'}</StatusPill>
 }
 
 export function Dot({ tone }: { tone: Tone }) {

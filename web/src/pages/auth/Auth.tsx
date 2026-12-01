@@ -3,8 +3,17 @@ import { Link, Navigate, useLocation, useNavigate } from 'react-router'
 import { isApiError } from '../../api/client'
 import { homeFor, useAuth } from '../../lib/auth'
 import { passkeyError } from '../../lib/passkeys'
-import { Brand } from '../../components/Shell'
+import { Icon } from '../../components/Icon'
 import { Field } from '../../components/Card'
+
+function Brand({ title, subtitle }: { title: string; subtitle?: string }) {
+  return (
+    <div className="flex items-center gap-2.5 px-2 py-1">
+      <span className="w-[34px] h-[34px] rounded-[9px] bg-accent flex items-center justify-center text-white flex-none"><Icon name="logo" size={20} /></span>
+      <div className="min-w-0"><div className="font-bold text-[15px]">{title}</div>{subtitle && <div className="text-xs text-muted truncate">{subtitle}</div>}</div>
+    </div>
+  )
+}
 
 function AuthCard({ title, subtitle, children, footer }: { title: string; subtitle: string; children: ReactNode; footer?: ReactNode }) {
   return (

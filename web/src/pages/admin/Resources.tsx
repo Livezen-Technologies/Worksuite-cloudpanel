@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react'
 import { api } from '../../api/client'
 import { useAction, useList, useServerName } from '../../api/hooks'
 import type { Server } from '../../api/types'
-import { Card, Meter, PageHeader, StatTile, Empty } from '../../components/Card'
+import { Card, Meter, StatTile, Empty } from '../../components/Card'
+import { PageHead } from '@worksuite/admin-shell'
 import { Badge, StatusBadge, toneFor } from '../../components/Badge'
 import { DataTable } from '../../components/DataTable'
 import { ConfirmDialog, Modal } from '../../components/Overlay'
@@ -71,7 +72,7 @@ export function Images() {
   const dangling = images.rows.filter((i) => i.dangling || i.tag === '<none>')
   return (
     <>
-      <PageHeader title="Images & Registry" subtitle="Images on each server, connected registries and vulnerability scans"
+      <PageHead title="Images & Registry" sub="Images on each server, connected registries and vulnerability scans"
         actions={<><button type="button" className="btn" onClick={() => setPull(true)}>Pull image</button><button type="button" className="btn btn-primary" onClick={() => setAddReg(true)}>Add registry</button></>} />
       <div className="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(240px,1fr))]">
         {regs.rows.map((r) => (
@@ -124,7 +125,7 @@ export function Networks() {
   }
   return (
     <>
-      <PageHeader title="Networks" subtitle="Bridge networks, approved host networking and the encrypted WireGuard mesh between servers"
+      <PageHead title="Networks" sub="Bridge networks, approved host networking and the encrypted WireGuard mesh between servers"
         actions={<button type="button" className="btn btn-primary" onClick={() => { setCheck(null); setCreate(true) }}>Create network</button>} />
       <div className="grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(200px,1fr))]">
         <StatTile label="Networks" value={rows.length} />
@@ -171,7 +172,7 @@ export function Volumes() {
   const [del, setDel] = useState<R | null>(null)
   return (
     <>
-      <PageHeader title="Volumes & Storage" subtitle="Named volumes, bind mounts, block storage, NFS and object storage for backups"
+      <PageHead title="Volumes & Storage" sub="Named volumes, bind mounts, block storage, NFS and object storage for backups"
         actions={<button type="button" className="btn btn-primary" onClick={() => setCreate(true)}>Create volume</button>} />
       <div className="grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(220px,1fr))]">
         {pools.rows.map((p) => {
@@ -226,7 +227,7 @@ export function Domains() {
   const expiring = rows.filter((d) => ['expiring', 'expired'].includes(certState(d)))
   return (
     <>
-      <PageHeader title="Domains & SSL" subtitle="Traefik routes, Let’s Encrypt certificates and DNS readiness for every organisation"
+      <PageHead title="Domains & SSL" sub="Traefik routes, Let’s Encrypt certificates and DNS readiness for every organisation"
         actions={<button type="button" className="btn btn-primary" onClick={() => setAdd(true)}>Add domain</button>} />
       <div className="grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(200px,1fr))]">
         <StatTile label="Domains" value={rows.length} />
@@ -274,7 +275,7 @@ export function Databases() {
   const [restore, setRestore] = useState<R | null>(null)
   return (
     <>
-      <PageHeader title="Databases" subtitle="Managed database containers with application-consistent backups"
+      <PageHead title="Databases" sub="Managed database containers with application-consistent backups"
         actions={<button type="button" className="btn btn-primary" onClick={() => setCreate(true)}>New database</button>} />
       {isLoading ? <Card>Loading…</Card> : rows.length === 0 ? <Card><Empty>No databases yet.</Empty></Card> : (
         <ul className="list-none m-0 p-0 grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(300px,1fr))]">

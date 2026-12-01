@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { useAction, useList, useOne } from '../../api/hooks'
-import { Card, Field, Meter, PageHeader, Toggle, Empty } from '../../components/Card'
+import { Card, Field, Meter, Toggle, Empty } from '../../components/Card'
+import { PageHead } from '@worksuite/admin-shell'
 import { StatusBadge } from '../../components/Badge'
 import { Tabs } from '../../components/Tabs'
 import { ConfirmDialog } from '../../components/Overlay'
@@ -22,7 +23,7 @@ export function MyApps() {
   const nav = useNavigate()
   return (
     <>
-      <PageHeader title="My apps" subtitle="Everything you host, with its address and health"
+      <PageHead title="My apps" sub="Everything you host, with its address and health"
         actions={<Link to="/app/host" className="btn btn-primary no-underline">+ Host a Docker app</Link>} />
       {error && <div role="alert" className="card p-4 text-danger text-sm">We could not load your apps. Refresh the page to try again.</div>}
       {isLoading ? <Card>Loading your apps…</Card> : rows.length === 0 ? (

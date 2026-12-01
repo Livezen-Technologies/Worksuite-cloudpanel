@@ -1,7 +1,8 @@
 import { useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
 import { useAction, useList } from '../../api/hooks'
-import { Card, Field, PageHeader } from '../../components/Card'
+import { Card, Field } from '../../components/Card'
+import { PageHead } from '@worksuite/admin-shell'
 import Select from '../../components/Select'
 
 type Entry = {
@@ -137,7 +138,7 @@ export default function Catalog() {
   if (picked) {
     return (
       <>
-        <PageHeader title={`Install ${picked.name}`} subtitle={picked.blurb}
+        <PageHead title={`Install ${picked.name}`} sub={picked.blurb}
           actions={<button type="button" className="btn" onClick={() => setPicked(null)}>Back to catalogue</button>} />
         <Card>
           <form className="flex max-w-xl flex-col gap-4" onSubmit={(ev) => { ev.preventDefault(); install() }}>
@@ -192,7 +193,7 @@ export default function Catalog() {
 
   return (
     <>
-      <PageHeader title="Application catalogue" subtitle="One-click installs, or bring your own Docker image" />
+      <PageHead title="Application catalogue" sub="One-click installs, or bring your own Docker image" />
       <Card>
         <div className="flex flex-wrap items-center gap-3">
           <input className="input !w-auto grow" value={q} onChange={(e) => setQ(e.target.value)}

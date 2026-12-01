@@ -4,7 +4,8 @@ import { useQuery } from '@tanstack/react-query'
 import { api } from '../../api/client'
 import { useList } from '../../api/hooks'
 import type { Server } from '../../api/types'
-import { Card, Field, Meter, PageHeader, Empty } from '../../components/Card'
+import { Card, Field, Meter, Empty } from '../../components/Card'
+import { PageHead } from '@worksuite/admin-shell'
 import { Badge, Dot, toneFor } from '../../components/Badge'
 import { Modal } from '../../components/Overlay'
 import { StepWizard } from '../../components/StepWizard'
@@ -226,7 +227,7 @@ export default function Servers() {
   const groups = group === 'none' ? [['', rows] as const] : Object.entries(rows.reduce<Record<string, Server[]>>((a, s) => { const k = String((s as unknown as R)[group] ?? '—'); (a[k] ??= []).push(s); return a }, {}))
   return (
     <>
-      <PageHeader title="Servers" subtitle="VPS and dedicated servers connected through the outbound agent"
+      <PageHead title="Servers" sub="VPS and dedicated servers connected through the outbound agent"
         actions={<>
           <label className="flex items-center gap-2 text-sm text-muted">Group by
             <Select className="input !w-auto" value={group} onChange={(e) => setGroup(e.target.value as typeof group)}><option value="none">None</option><option value="environment">Environment</option><option value="region">Region</option></Select>

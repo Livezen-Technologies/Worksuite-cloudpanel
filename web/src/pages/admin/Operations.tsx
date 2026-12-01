@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react'
 import { useAction, useList, useOne, useServerName } from '../../api/hooks'
 import type { Container, Server } from '../../api/types'
-import { Card, PageHeader, StatTile, Toggle, Empty } from '../../components/Card'
+import { Card, StatTile, Toggle, Empty } from '../../components/Card'
+import { PageHead } from '@worksuite/admin-shell'
 import { Badge, StatusBadge, toneFor } from '../../components/Badge'
 import { DataTable } from '../../components/DataTable'
 import { ConfirmDialog, Modal } from '../../components/Overlay'
@@ -92,7 +93,7 @@ export function Backups() {
   const restorable = artifacts.rows.filter((a) => a.snapshot_id)
   return (
     <>
-      <PageHeader title="Backups" subtitle="Encrypted, integrity-checked and restore-tested"
+      <PageHead title="Backups" sub="Encrypted, integrity-checked and restore-tested"
         actions={<><button type="button" className="btn" onClick={() => setRestoreOpen(true)}>Restore…</button><button type="button" className="btn btn-primary" onClick={() => setEdit({ schedule: '0 3 * * *', destination: 'local', retention_days: 14, target_type: 'volume', check_subset: '5%', restore_test_schedule: '0 4 * * 0' })}>New backup policy</button></>} />
       <div className="grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(200px,1fr))]">
         <StatTile label="Policies" value={policies.rows.length} />
@@ -194,7 +195,7 @@ export function Monitoring() {
   }
   return (
     <>
-      <PageHeader title="Monitoring" subtitle="Metrics, alerts and alert rules"
+      <PageHead title="Monitoring" sub="Metrics, alerts and alert rules"
         actions={<Select className="input !w-auto" aria-label="Server filter" value={server} onChange={(e) => setServer(e.target.value)}><option value="">All servers</option>{servers.rows.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</Select>} />
       <Card title="Fleet resources" actions={<>
         {series.map((x) => <button key={x.label} type="button" className="chip !min-h-8 !text-xs" aria-pressed={on[x.label]} onClick={() => setOn({ ...on, [x.label]: !on[x.label] })}>{x.label}</button>)}
@@ -251,7 +252,7 @@ export function Logs() {
   const picker = <Select className="input !w-auto" aria-label="Container" value={c?.id ?? ''} onChange={(e) => setCid(e.target.value)}>{containers.rows.map((x) => <option key={x.id} value={x.id}>{x.name} · {serverName(x as unknown as R)}</option>)}</Select>
   return (
     <>
-      <PageHeader title="Logs & Terminal" subtitle="Live log streams, audited exec sessions and the audit trail" />
+      <PageHead title="Logs & Terminal" sub="Live log streams, audited exec sessions and the audit trail" />
       <Tabs value={tab} onChange={setTab} tabs={[{ id: 'logs', label: 'Live logs' }, { id: 'term', label: 'Terminal' }, { id: 'audit', label: 'Audit log' }]} />
       {tab === 'logs' && <Card actions={picker}>{c ? <LogView path={`/containers/${c.id}/logs`} title={`${c.name} · ${serverName(c as unknown as R)}`} height={440} /> : <Empty>No containers.</Empty>}</Card>}
       {tab === 'term' && (
@@ -287,7 +288,7 @@ export function Automation() {
   const [mw, setMw] = useState(false)
   return (
     <>
-      <PageHeader title="Automation" subtitle="Scheduled jobs, webhooks and maintenance windows"
+      <PageHead title="Automation" sub="Scheduled jobs, webhooks and maintenance windows"
         actions={<><button type="button" className="btn" onClick={() => setMw(true)}>New maintenance window</button><button type="button" className="btn btn-primary" onClick={() => setEdit({ trigger: 'cron', enabled: true })}>New job</button></>} />
       {jobs.isLoading ? <Card>Loading…</Card> : jobs.rows.length === 0 ? <Card><Empty>No scheduled jobs yet.</Empty></Card> : (
         <ul className="list-none m-0 p-0 flex flex-col gap-3">

@@ -2,7 +2,8 @@ import { useCallback, useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { api } from '../../api/client'
 import { useAction, useList, useOne } from '../../api/hooks'
-import { Card, Field, Meter, PageHeader, Toggle, Empty } from '../../components/Card'
+import { Card, Field, Meter, Toggle, Empty } from '../../components/Card'
+import { PageHead } from '@worksuite/admin-shell'
 import { Badge, StatusBadge } from '../../components/Badge'
 import { ConfirmDialog, Modal } from '../../components/Overlay'
 import { CopyButton } from '../../components/CopyButton'
@@ -66,7 +67,7 @@ export function UserDomains() {
   const allOk = check && check.records.length > 0 && check.records.every((r) => r.status === 'verified')
   return (
     <>
-      <PageHeader title="Domains" subtitle="Point your domain at an app — HTTPS certificates are issued and renewed automatically" />
+      <PageHead title="Domains" sub="Point your domain at an app — HTTPS certificates are issued and renewed automatically" />
       <Card title="Add a domain">
         <form className="flex flex-wrap gap-3 items-end" onSubmit={(e) => { e.preventDefault(); add() }}>
           <div className="flex-[2_1_220px]"><Field label="Domain" error={err ?? undefined}><input className="input font-mono" value={f.domain} onChange={(e) => setF({ ...f, domain: e.target.value })} placeholder="shop.mybrand.com" /></Field></div>
@@ -156,7 +157,7 @@ export function UserBackups() {
   const backupNow = (id: string) => run({ path: '/app/backups', body: { app_id: id }, label: `Back up ${appName(id)}` }).then(() => setPickApp(false)).catch(() => {})
   return (
     <>
-      <PageHeader title="Backups" subtitle="Daily encrypted snapshots of every app’s data, kept for 14 days"
+      <PageHead title="Backups" sub="Daily encrypted snapshots of every app’s data, kept for 14 days"
         actions={<button type="button" className="btn btn-primary" disabled={busy} onClick={() => (appId ? backupNow(appId) : setPickApp(true))}>Back up now</button>} />
       <div className="flex flex-wrap gap-2" role="group" aria-label="Filter by app">
         <button type="button" className="chip" aria-pressed={!appId} onClick={() => setAppId('')}>All</button>
@@ -224,7 +225,7 @@ export function Billing() {
   const pm = b?.payment_method as R | string | undefined
   return (
     <>
-      <PageHeader title="Billing" subtitle="Your plan, this month’s usage and invoices" />
+      <PageHead title="Billing" sub="Your plan, this month’s usage and invoices" />
       <div className="grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(280px,1fr))]">
         <Card>
           <div className="text-[13px] text-muted">Current plan</div>
@@ -311,7 +312,7 @@ export function Account() {
   }
   return (
     <>
-      <PageHeader title="Account" subtitle="Profile, team, sign-in security and API tokens" />
+      <PageHead title="Account" sub="Profile, team, sign-in security and API tokens" />
       <div className="flex flex-wrap gap-4 items-start">
         <Card className="flex-[1_1_320px]" title="Profile">
           <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); run({ method: 'PATCH', path: '/app/account', body: p, label: 'Save profile', success: 'Profile saved' }).then(() => refresh()).catch(() => {}) }}>

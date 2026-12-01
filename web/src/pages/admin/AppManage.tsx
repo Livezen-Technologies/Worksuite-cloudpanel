@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react'
 import { useParams, Link } from 'react-router'
 import { api } from '../../api/client'
 import { useAction, useList, useOne } from '../../api/hooks'
-import { Card, Field, PageHeader, Toggle, Empty } from '../../components/Card'
+import { Card, Field, Toggle, Empty } from '../../components/Card'
+import { PageHead } from '@worksuite/admin-shell'
 import { Badge, StatusBadge } from '../../components/Badge'
 import { DataTable } from '../../components/DataTable'
 import Select from '../../components/Select'
@@ -19,8 +20,8 @@ export default function AppManage() {
 
   return (
     <>
-      <PageHeader title={row?.name ?? 'Application'}
-        subtitle={row ? `${row.source_type} · ${row.image ?? row.source ?? ''}` : ''}
+      <PageHead title={row?.name ?? 'Application'}
+        sub={row ? `${row.source_type} · ${row.image ?? row.source ?? ''}` : ''}
         actions={<Link className="btn" to="/admin/applications">All applications</Link>} />
 
       <div className="flex flex-wrap gap-1 border-b border-line" role="tablist">

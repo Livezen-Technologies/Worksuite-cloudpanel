@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { useOne } from '../../api/hooks'
-import { Card, Meter, PageHeader, StatTile, Empty } from '../../components/Card'
+import { Card, Meter, StatTile, Empty } from '../../components/Card'
+import { PageHead } from '@worksuite/admin-shell'
 import { Icon } from '../../components/Icon'
 import { Badge, StatusBadge, toneFor } from '../../components/Badge'
 import { LineChart } from '../../components/Charts'
@@ -117,7 +118,7 @@ export default function Overview() {
   const serverCount = d?.kpis && !Array.isArray(d.kpis) ? num(pick(d.kpis, 'servers_total', 'total_servers')) : undefined
   return (
     <>
-      <PageHeader title="Overview" subtitle={`Fleet health${serverCount ? ` across ${serverCount} servers` : ''} · updated every 15 s`}
+      <PageHead title="Overview" sub={`Fleet health${serverCount ? ` across ${serverCount} servers` : ''} · updated every 15 s`}
         actions={<><Link to="/admin/servers?add=1" className="btn no-underline">Add server</Link><button type="button" className="btn btn-primary" onClick={() => nav('/admin/applications?deploy=1')}>New deployment</button></>} />
       {error && <div role="alert" className="card p-4 text-sm text-danger">Could not load the dashboard: {(error as Error).message}</div>}
       <div className="grid gap-4 grid-cols-2 md:grid-cols-3 xl:grid-cols-5">

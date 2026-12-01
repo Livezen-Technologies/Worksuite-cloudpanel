@@ -1,4 +1,8 @@
 @import "tailwindcss";
+/* The shared WorkSuite frame (vendor/worksuite-admin-shell-*.tgz): its stylesheet, and Tailwind must scan its
+   source because it skips node_modules. */
+@import "@worksuite/admin-shell/shell.css";
+@source "../node_modules/@worksuite/admin-shell/src";
 
 @custom-variant dark (&:where(.dark, .dark *));
 

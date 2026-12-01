@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useAction, useList } from '../../api/hooks'
-import { Field, PageHeader, Empty } from '../../components/Card'
+import { Field, Empty } from '../../components/Card'
+import { PageHead } from '@worksuite/admin-shell'
 import { Badge } from '../../components/Badge'
 import { DataTable } from '../../components/DataTable'
 import { Modal, Drawer } from '../../components/Overlay'
@@ -55,7 +56,7 @@ export function Packages() {
 
   return (
     <>
-      <PageHeader title="Packages" subtitle="Resource envelopes sold to hosting customers"
+      <PageHead title="Packages" sub="Resource envelopes sold to hosting customers"
         actions={<button type="button" className="btn btn-primary" onClick={() => setForm({ ...BLANK })}>New package</button>} />
 
       {form && (
@@ -150,7 +151,7 @@ export function Customers() {
 
   return (
     <>
-      <PageHeader title="Hosting customers" subtitle="Tenants, their owner account and the package they are on"
+      <PageHead title="Hosting customers" sub="Tenants, their owner account and the package they are on"
         actions={<button type="button" className="btn btn-primary" disabled={plans.rows.length === 0}
                          title={plans.rows.length === 0 ? 'Create a package first' : undefined}
                          onClick={() => setForm({ ...NEW_CUSTOMER, plan_id: plans.rows[0]?.id ?? '' })}>New customer</button>} />

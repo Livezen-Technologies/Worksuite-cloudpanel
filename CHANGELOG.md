@@ -55,6 +55,28 @@ Dates are the dates the work landed on `main`.
 
 ### Changed
 
+- **One WorkSuite frame.** The staff admin and the customer panel now use the
+  shared `@worksuite/admin-shell` 0.1.9 layout (vendored in
+  `web/vendor/`) instead of the panel's own header and sidebar: the same dark
+  top bar, product badge (`Admin` / `Console`, tag `PANEL`), labelled icon
+  rail, section menu and phone drawer as every other WorkSuite app.
+  - Every page keeps its place and order: the admin's six areas become the
+    rail's sections; the customer panel's six links become five sections
+    (My apps with Host an app, then Domains, Backups, Billing, Account).
+  - The bar carries the WorkSuite app launcher (the shared feed from
+    `account.worksuitecloud.com`, with a built-in list when it is unreachable),
+    one notification bell, the light/dark switch and the profile menu with
+    Sign out. Staff see active alerts in the bell; customers see their open
+    incidents.
+  - Staff keep the search over servers, containers and apps (⌘K); the
+    customer panel gets "Go to a screen" and the ⌘K screen palette.
+  - The organisation, the agents' status light and the plan usage box moved
+    into the section menu; "Install an application" stays on the bar.
+  - Page headings and status pills are the shared ones.
+  - The favicon is the CloudPanel launcher icon, and the browser tab reads
+    "CloudPanel" instead of "Docker Manager Portal".
+  - The customer panel's profile menu no longer links to staff-only pages.
+
 - `Select` is now a Headless UI Listbox and `Icon` maps onto Heroicons, from
   the Tailwind Plus Application UI kit. Both keep their public API, so call
   sites are unchanged. Bundle grew from 179 kB to 215 kB gzipped.

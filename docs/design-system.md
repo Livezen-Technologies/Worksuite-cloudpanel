@@ -81,7 +81,7 @@ Source: `application-ui-v4-3/react/*`. Build each once in
 | Empty state | `feedback/empty-states` | exists (`Empty`) |
 | Form controls | `forms/*` | partial — `.input`, custom `Select` |
 | Data table | `lists/tables` | exists (`DataTable`) — no bulk actions |
-| Page heading | `headings/page-headings` | exists (`PageHeader`) |
+| Page heading | `headings/page-headings` | shared (`PageHead` from `@worksuite/admin-shell`) |
 | Sidebar shell | `application-shells/sidebar` | exists (`AdminLayout`) |
 | Stat cards | `data-display/stats` | partial |
 

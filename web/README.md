@@ -1,7 +1,7 @@
 # Docker Manager Portal — web
 
 React 19 + TypeScript + Vite + Tailwind CSS v4 (`@tailwindcss/vite`), react-router 7, TanStack Query 5.
-Admin portal at `/admin` (16-item sidebar), customer panel at `/app` (6-item sidebar). Contract: `../docs/API.md`.
+Admin portal at `/admin`, customer panel at `/app`, both in the shared WorkSuite frame (`@worksuite/admin-shell`, vendored in `vendor/`). Contract: `../docs/API.md`.
 
 ## Scripts
 ```
@@ -18,7 +18,9 @@ npm test         # vitest + Testing Library
 - `src/api/hooks.ts` — `useList`, `useOne`, `useJob` (polls `GET /jobs/{id}`), `useAction` (mutation + toast + job tracking).
 - `src/api/jobs.tsx` — Activity dock: every 202 `job_id` shows a live stages timeline.
 - `src/components/` — StatTile, Badge (always a word), Card, DataTable, Drawer/Modal/ConfirmDialog (typed confirmation), Toasts, Tabs, StepWizard, CommandPalette (Ctrl/⌘K → `/search`), SVG charts, LogView, Terminal, CodeEditor.
+- `src/shell/AppShell.tsx` — the `ShellFrame` both layouts use (launcher, bell, theme, user menu, search); `src/shell/nav.ts` — their rail sections.
 - `src/pages/admin/*`, `src/pages/app/*`, `src/pages/auth/*`.
 
-Themes: CSS variables on `:root` / `.dark` mapped to Tailwind tokens; toggle in the header (stored in localStorage).
+Themes: CSS variables on `:root` / `.dark` mapped to Tailwind tokens; the shell's `ThemeButton` flips `.dark` (`classThemeAdapter('dmp.theme')`).
+To upgrade the shell: replace the `.tgz` in `vendor/`, change the `file:` path in package.json and run `npm install`.
 Role routing: `owner|developer|billing` land on `/app`, others on `/admin`.

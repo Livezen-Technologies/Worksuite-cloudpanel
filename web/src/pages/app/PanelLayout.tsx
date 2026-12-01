@@ -1,17 +1,10 @@
-import { Link } from 'react-router'
-import { Shell, type NavItem } from '../../components/Shell'
-import { useOne } from '../../api/hooks'
+import { Link, Outlet, useNavigate } from 'react-router'
+import { useList, useOne } from '../../api/hooks'
 import { Meter } from '../../components/Card'
 import { num, type R } from '../../lib/util'
+import { AppShell, toNotifications } from '../../shell/AppShell'
 
-export const PANEL_NAV: NavItem[] = [
-  { label: 'My apps', to: '/app', end: true },
-  { label: 'Host an app', to: '/app/host' },
-  { label: 'Domains', to: '/app/domains' },
-  { label: 'Backups', to: '/app/backups' },
-  { label: 'Billing', to: '/app/billing' },
-  { label: 'Account', to: '/app/account' },
-]
+export { PANEL_SECTIONS } from '../../shell/nav'
 
 export function usageOf(b: R | undefined, key: 'apps' | 'ram_mb' | 'storage_gb' | 'bandwidth_gb') {
   const used = num(b?.usage?.[key])
@@ -34,5 +27,18 @@ function PlanBox() {
 }
 
 export function PanelLayout() {
-  return <Shell label="Account" nav={PANEL_NAV} brand={{ title: 'My Cloud' }} touch sidebarFooter={<PlanBox />} />
+  const navigate = useNavigate()
+  // The customer's own incidents (GET /app/incidents, tenant-scoped): open ones are unread.
+  const { rows: incidents } = useList<R>('/app/incidents', { status: 'open' }, { refetchInterval: 60000 })
+  return (
+    <AppShell area="panel"
+      bell={{
+        unread: incidents.filter((r) => r.status === 'open').length,
+        items: toNotifications(incidents, (r) => r.status !== 'open'),
+        onOpen: () => navigate('/app'),
+      }}
+      menuHeader={<PlanBox />}>
+      <Outlet />
+    </AppShell>
+  )
 }

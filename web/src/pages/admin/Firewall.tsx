@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useAction, useList, useOne } from '../../api/hooks'
-import { Card, Field, PageHeader, StatTile, Toggle, Empty } from '../../components/Card'
+import { Card, Field, StatTile, Toggle, Empty } from '../../components/Card'
+import { PageHead } from '@worksuite/admin-shell'
 import { Badge } from '../../components/Badge'
 import { DataTable } from '../../components/DataTable'
 import { ConfirmDialog } from '../../components/Overlay'
@@ -176,7 +177,7 @@ export default function Firewall() {
 
   return (
     <>
-      <PageHeader title="Firewall" subtitle="Rate limits, challenges and country rules at the edge"
+      <PageHead title="Firewall" sub="Rate limits, challenges and country rules at the edge"
         actions={tab === 'rules' ? <button type="button" className="btn btn-primary" onClick={() => setForm({})}>Add rule</button> : undefined} />
 
       <div className="flex flex-wrap gap-4">

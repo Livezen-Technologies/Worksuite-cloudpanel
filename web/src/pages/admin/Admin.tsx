@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useAction, useList, useOne } from '../../api/hooks'
-import { Card, Field, PageHeader, Toggle, Empty } from '../../components/Card'
+import { Card, Field, Toggle, Empty } from '../../components/Card'
+import { PageHead } from '@worksuite/admin-shell'
 import { Badge, StatusBadge } from '../../components/Badge'
 import { DataTable } from '../../components/DataTable'
 import { ConfirmDialog } from '../../components/Overlay'
@@ -33,7 +34,7 @@ export function Users() {
   const [remove, setRemove] = useState<R | null>(null)
   return (
     <>
-      <PageHeader title="Users & Teams" subtitle="Organisation-scoped roles with MFA, passkeys and approval workflows"
+      <PageHead title="Users & Teams" sub="Organisation-scoped roles with MFA, passkeys and approval workflows"
         actions={<button type="button" className="btn btn-primary" onClick={() => setInvite(true)}>Invite user</button>} />
       <div className="flex flex-wrap gap-4 items-start">
         <div className="flex-[2_1_520px] min-w-0">
@@ -226,7 +227,7 @@ export function Settings() {
   const [tab, setTab] = useState<STab>('general')
   return (
     <>
-      <PageHeader title="Settings" subtitle="Organisation, security, notifications and provider integrations" />
+      <PageHead title="Settings" sub="Organisation, security, notifications and provider integrations" />
       <Tabs value={tab} onChange={setTab} tabs={[{ id: 'general', label: 'General' }, { id: 'security', label: 'Security' }, { id: 'smtp', label: 'SMTP' }, { id: 'notifications', label: 'Notifications' }, { id: 'providers', label: 'Providers' }, { id: 'tokens', label: 'API tokens' }]} />
       {(tab === 'general' || tab === 'security' || tab === 'smtp') && <SettingsForm tab={tab} />}
       {tab === 'notifications' && <CrudCards path="/notification-channels" noun="channel"

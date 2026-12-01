@@ -1,4 +1,5 @@
-import { Card, PageHeader } from '../../components/Card'
+import { Card } from '../../components/Card'
+import { PageHead } from '@worksuite/admin-shell'
 import { Badge } from '../../components/Badge'
 import { PasskeyManager } from '../../components/Passkeys'
 import { useAuth } from '../../lib/auth'
@@ -9,7 +10,7 @@ export function AdminAccount() {
   const u = me?.user
   return (
     <>
-      <PageHeader title="Account" subtitle="Your profile and sign-in security" />
+      <PageHead title="Account" sub="Your profile and sign-in security" />
       <div className="flex flex-wrap gap-4 items-start">
         <Card className="flex-[1_1_320px]" title="Profile">
           <dl className="m-0 grid grid-cols-[max-content_1fr] gap-x-4 gap-y-2 text-sm">
