@@ -41,6 +41,8 @@ class DevopsController extends Controller
             'enabled' => (bool) config('devops.enabled'),
             'notify' => (bool) config('devops.notify'),
             'mode' => 'recommend',
+            'ai' => app(\App\Devops\Ai\AiBudget::class)->state() + ['refusal' => app(\App\Devops\Ai\AiBudget::class)->refusal(), 'model' => config('platform.ai.model'),
+                'effort' => config('devops.ai_effort_summary'), 'mcp_url' => url('/api/v1/admin/devops/mcp')],
             'organization_id' => $this->runner->organizationId(),
             'incidents' => [
                 'open' => (clone $open)->count(),
@@ -75,8 +77,13 @@ class DevopsController extends Controller
         $a = Alert::allTenants()->where('source', 'devops')->findOrFail($id);
         $row = DevopsCheckResult::allTenants()->where('alert_id', $a->id)->first();
 
+        $ev = (array) ($a->evidence ?? []);
+        $analysis = $ev['analysis'] ?? null;
+        unset($ev['analysis']);
+
         return $this->data($this->presentAlert($a) + [
-            'evidence' => $a->evidence,
+            'evidence' => $ev ?: null,
+            'analysis' => $analysis,
             'result' => $row ? $this->presentResult($row) : null,
         ]);
     }
@@ -98,6 +105,14 @@ class DevopsController extends Controller
         abort_unless(isset(CheckRunner::registry()[$v['check']]), 422, 'No such check.');
 
         return $this->data($this->runner->run(null, $v['check']));
+    }
+
+    public function analyze(Request $request, string $id)
+    {
+        $this->staffOnly($request);
+        $a = Alert::allTenants()->where('source', 'devops')->findOrFail($id);
+
+        return $this->data(app(\App\Devops\Ai\DevopsAnalyst::class)->analyze($a, $request->user())['analysis']);
     }
 
     private function presentAlert(Alert $a): array

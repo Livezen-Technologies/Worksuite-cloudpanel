@@ -79,7 +79,7 @@ class AiToolService
             return ['pending', "Waiting for approval in the panel (AI assistant → Activity). Request {$a->id}.", $a];
         }
         try {
-            $result = $this->run($user, $tool, $args);
+            $result = $this->run($user, $tool, $args, $s);
         } catch (\Throwable $e) {
             $msg = $e instanceof ApiException || $e instanceof \Illuminate\Database\Eloquent\ModelNotFoundException ? $this->message($e) : 'The tool failed.';
             $a = $record('failed', null, $msg);
@@ -102,7 +102,8 @@ class AiToolService
         $a->forceFill(['decided_by' => $by->id, 'decided_at' => now()]);
         $owner = User::find($a->user_id) ?? $by;
         try {
-            $a->forceFill(['status' => 'done', 'result' => $this->run($owner, $a->tool, (array) $a->arguments)])->save();
+            $org = Organization::find($a->organization_id);
+            $a->forceFill(['status' => 'done', 'result' => $this->run($owner, $a->tool, (array) $a->arguments, $org ? $this->settings($org) : self::DEFAULTS)])->save();
             app(AuditLogger::class)->log("ai.{$a->tool}", 'application', $a->result['app_id'] ?? null, ['client' => $a->client, 'ai_action_id' => $a->id, 'approved' => true]);
         } catch (\Throwable $e) {
             $a->forceFill(['status' => 'failed', 'error' => $this->message($e)])->save();
@@ -121,14 +122,14 @@ class AiToolService
         return $a;
     }
 
-    private function run(User $user, string $tool, array $args): array
+    private function run(User $user, string $tool, array $args, array $settings = self::DEFAULTS): array
     {
         return match ($tool) {
             'list_projects' => Project::orderBy('name')->get()->map(fn ($p) => ['id' => $p->id, 'name' => $p->name,
                 'apps' => Application::where('kind', 'customer')->where('project_id', $p->id)->orderBy('name')->pluck('name')->all()])->all(),
             'list_apps' => Application::where('kind', 'customer')->orderBy('name')->get()->map(fn ($a) => $this->appSummary($a))->all(),
             'get_app' => $this->appSummary($this->app($args)) + ['domains' => Domain::where('application_id', $this->app($args)->id)->pluck('name')->all()],
-            'get_logs' => $this->logs($this->app($args), (int) ($args['tail'] ?? 100)),
+            'get_logs' => $this->logs($this->app($args), (int) ($args['tail'] ?? 100), (bool) ($settings['hide_secrets'] ?? true)),
             'restart_app' => $this->restart($this->app($args)),
             'redeploy_app' => $this->redeploy($this->app($args), $user),
         };
@@ -150,10 +151,18 @@ class AiToolService
         return (\Illuminate\Support\Str::isUuid($key) ? $q->whereKey($key) : $q->where('name', $key))->firstOrFail();
     }
 
-    private function logs(Application $app, int $tail): array
+    /**
+     * DEVOPS 1b: "Never send secret values to AI" (hide_secrets, on by default) is enforced here. Before, the setting
+     * was stored and shown but log lines reached the model as they were. The account's own secret values are
+     * replaced by name first, then the usual patterns (App\Devops\Ai\Redactor).
+     */
+    private function logs(Application $app, int $tail, bool $hideSecrets = true): array
     {
         $c = Container::where('application_id', $app->id)->first();
         $lines = $c ? (app(ContainerService::class)->logs($c, max(1, min(500, $tail)))['lines'] ?? []) : [];
+        if ($hideSecrets && $lines) {
+            $lines = explode("\n", app(\App\Devops\Ai\Redactor::class)->redact(implode("\n", $lines), $app->organization_id));
+        }
 
         return ['app' => $app->name, 'lines' => $lines];
     }

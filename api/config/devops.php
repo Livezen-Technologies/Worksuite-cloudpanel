@@ -15,6 +15,14 @@ return [
     // Where incidents live. Empty = the staff organisation (WSC_STAFF_ORGANIZATION_ID, else the oldest super admin's).
     'organization_id' => env('DEVOPS_ORGANIZATION_ID'),
 
+    // Phase 1b (owner decisions D4, D8): incident analysis with the panel's model at low effort, inside a monthly budget.
+    'ai_budget_usd' => (float) env('DEVOPS_AI_BUDGET_USD', 150),
+    'ai_budget_notice_pct' => 80,
+    'ai_effort_summary' => env('DEVOPS_AI_EFFORT_SUMMARY', 'low'),
+    'ai_effort_chat' => env('DEVOPS_AI_EFFORT_CHAT', 'medium'),
+    // Analyse an incident by itself when it opens at critical (costs one call each; off = only on request).
+    'auto_analyze' => (bool) env('DEVOPS_AUTO_ANALYZE', false),
+
     'checks' => [
         \App\Devops\Checks\NodeHeartbeat::class,
         \App\Devops\Checks\NodeDisk::class,
