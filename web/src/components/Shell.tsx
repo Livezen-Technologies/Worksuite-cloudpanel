@@ -1,22 +1,19 @@
-import { useState, type ReactNode } from 'react'
-import { NavLink, Outlet, useLocation, Link } from 'react-router'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router'
 import { Icon } from './Icon'
 import { Drawer } from './Overlay'
 import { CommandPalette, type PageLink } from './CommandPalette'
-import { useTheme } from '../lib/theme'
 import { useAuth } from '../lib/auth'
-import { useEffect } from 'react'
+import type { WsNavSection } from '../lib/worksuite'
 
-export interface RailItem { label: string; to: string; icon: string; badge?: string | number; end?: boolean }
+export interface NavItem { label: string; to: string; end?: boolean; icon?: string; group?: string; badge?: string | number; wsIcon?: string }
 
-export interface NavItem { label: string; to: string; end?: boolean; icon?: string; group?: string; badge?: string | number }
-
+/** Mobile drawer list (the shared sidebar is the desktop navigation). */
 function NavList({ items, onPick, touch }: { items: NavItem[]; onPick?: () => void; touch?: boolean }) {
   return (
     <ul className="list-none m-0 p-0 flex flex-col gap-0.5">
       {items.map((n, i) => (
         <li key={n.to}>
-          {/* A heading starts each section; the first needs no separating space. */}
           {n.group && (
             <div className={`px-2.5 pb-1 text-[11px] font-semibold uppercase tracking-wider text-muted ${i === 0 ? '' : 'pt-4'}`}>
               {n.group}
@@ -40,157 +37,122 @@ function NavList({ items, onPick, touch }: { items: NavItem[]; onPick?: () => vo
   )
 }
 
-export function Brand({ title, subtitle }: { title: string; subtitle?: string }) {
-  return (
-    <div className="flex items-center gap-2.5 px-2 py-1">
-      <span className="w-[34px] h-[34px] rounded-[9px] bg-accent flex items-center justify-center text-white flex-none"><Icon name="logo" size={20} /></span>
-      <div className="min-w-0"><div className="font-bold text-[15px]">{title}</div>{subtitle && <div className="text-xs text-muted truncate">{subtitle}</div>}</div>
-    </div>
-  )
+/** The item a path belongs to: the longest matching `to` (so /admin/applications beats /admin). */
+export function activeItem(items: NavItem[], pathname: string): NavItem | undefined {
+  let best: NavItem | undefined
+  for (const it of items) {
+    const hit = it.end ? pathname === it.to : pathname === it.to || pathname.startsWith(it.to + '/')
+    if (hit && (!best || it.to.length > best.to.length)) best = it
+  }
+  return best
 }
 
-/** The narrow icon rail: one entry per major area of the product. */
-function Rail({ items }: { items: RailItem[] }) {
-  return (
-    <nav aria-label="Areas" className="hidden lg:flex w-[76px] flex-none flex-col items-center gap-1 px-1.5 border-r border-line bg-side py-4 sticky top-16 h-[calc(100vh-4rem)]">
-      {items.map((r) => (
-        <NavLink key={r.to} to={r.to} end={r.end} aria-label={r.label}
-          className={({ isActive }) => `relative flex w-full flex-col items-center gap-1 rounded-xl px-1 py-2 no-underline transition-colors ${isActive ? 'bg-sel text-accent-fg' : 'text-muted hover:text-fg hover:bg-head'}`}>
-          <Icon name={r.icon} size={20} />
-          <span className="w-full truncate text-center text-[10px] font-semibold leading-tight">{r.label}</span>
-          {r.badge !== undefined && r.badge !== '' && r.badge !== 0 && (
-            <span className="absolute -right-0.5 -top-0.5 min-w-[18px] rounded-full bg-danger px-1 text-center text-[10px] font-bold leading-[18px] text-white">{r.badge}</span>
-          )}
-        </NavLink>
-      ))}
-    </nav>
-  )
+/** WorkSuite UI sidebar JSON (sections of {id, label, href, icon}) from the panel's navigation. */
+export function toWsSections(sections: { id: string; label?: string; items: NavItem[] }[]): WsNavSection[] {
+  return sections.map((s) => ({
+    id: s.id,
+    label: s.label,
+    items: s.items.map((it) => ({
+      id: it.to, label: it.label, href: it.to, icon: it.wsIcon,
+      ...(it.badge !== undefined && it.badge !== '' && it.badge !== 0 ? { badge: it.badge } : {}),
+    })),
+  }))
 }
 
-export function Shell({ nav, rail, brand, status, sectionDesc, sidebarFooter, headerExtra, touch = false, label }: { nav: NavItem[]; rail?: RailItem[]; brand: { title: string; subtitle?: string }; status?: { label: string; tone: 'g' | 'y' | 'r' }; sectionDesc?: string; sidebarFooter?: ReactNode; headerExtra?: ReactNode; touch?: boolean; label: string }) {
+/**
+ * Layout chrome: WorkSuite UI's shared header (app launcher, global search, organisation switcher,
+ * notifications, help, theme and user menu) and sidebar, the same in every WorkSuite app. The
+ * panel keeps its own content, the Ctrl/⌘K command palette and the mobile drawer.
+ */
+export function Shell({ sections, appName = 'CloudPanel', home = '/', quickActions = [], sidebarFooter, touch = false, label }: {
+  sections: { id: string; label?: string; items: NavItem[] }[]
+  appName?: string
+  home?: string
+  quickActions?: { id: string; label: string }[]
+  sidebarFooter?: ReactNode
+  touch?: boolean
+  label: string
+}) {
   const [menu, setMenu] = useState(false)
-  const [acct, setAcct] = useState(false)
   const [palette, setPalette] = useState(false)
-  const { theme, toggle } = useTheme()
   const { me, logout } = useAuth()
   const loc = useLocation()
+  const navigate = useNavigate()
+  const header = useRef<HTMLElement>(null)
   useEffect(() => setMenu(false), [loc.pathname])
-  const initials = (me?.user?.name ?? '?').split(/\s+/).map((x) => x[0]).join('').slice(0, 2).toUpperCase()
-  const pages: PageLink[] = nav.map((n) => ({ label: n.label, to: n.to }))
-  const side = (
-    <div className="flex flex-col gap-6 h-full">
-        {/* The brand moved to the top bar, so this names the section instead. */}
-        <div>
-          <div className="text-base font-semibold tracking-tight">{label}</div>
-          {sectionDesc && <div className="mt-0.5 text-[13px] text-muted">{sectionDesc}</div>}
-        </div>
-      <nav aria-label={label}><NavList items={nav} touch={touch} onPick={() => setMenu(false)} /></nav>
-      {sidebarFooter && <div className="mt-auto">{sidebarFooter}</div>}
-    </div>
-  )
+  const flat = sections.flatMap((s) => s.items.map((it, i) => (i === 0 && s.label ? { ...it, group: s.label } : it)))
+  const pages: PageLink[] = flat.map((n) => ({ label: n.label, to: n.to }))
+  const active = activeItem(flat, loc.pathname)
+
+  // Header events: the mobile menu button and the "Create" quick actions.
+  useEffect(() => {
+    const el = header.current
+    if (!el) return
+    const onNav = () => setMenu((v) => !v)
+    const onAction = (e: Event) => {
+      const id = (e as CustomEvent<string>).detail
+      if (id === 'search') setPalette(true)
+      else if (id.startsWith('/')) navigate(id)
+    }
+    el.addEventListener('ws:toggle-nav', onNav)
+    el.addEventListener('ws:quick-action', onAction)
+    return () => { el.removeEventListener('ws:toggle-nav', onNav); el.removeEventListener('ws:quick-action', onAction) }
+  }, [navigate])
+
+  // Sidebar links are plain anchors; keep same-origin clicks inside the router (no full reload).
+  const onSidebarClick = (e: React.MouseEvent) => {
+    if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+    const a = (e.target as HTMLElement).closest('a')
+    const href = a?.getAttribute('href')
+    if (!a || !href || !href.startsWith('/') || a.target) return
+    e.preventDefault()
+    navigate(href)
+  }
+
   return (
     <div className={`min-h-screen bg-bg text-fg flex flex-col ${touch ? 'panel-touch' : ''}`}>
       <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:z-[80] focus:p-3 focus:bg-card">Skip to content</a>
-        <header className="h-16 box-border px-4 sm:px-6 flex items-center gap-3 border-b border-[var(--header-line)] sticky top-0 z-30 bg-[var(--header-bg)] text-[var(--header-fg)]">
-          <button type="button" className="lg:hidden !min-h-11 !min-w-11 grid place-content-center rounded-lg border-0 bg-transparent text-white/70 hover:text-white hover:bg-white/10 cursor-pointer" aria-label="Open menu" aria-expanded={menu} onClick={() => setMenu(true)}><Icon name="menu" size={22} /></button>
-
-          {/* Brand lockup, on wide screens where the sidebar heading is not the first thing read. */}
-          <div className="hidden lg:flex items-center gap-2 flex-none">
-            {/* The header is dark in both themes, per the canvas, so the
-                light-on-dark lockup is always the right one. */}
-            <img src="/worksuite-logo-dark.png" alt="WorkSuite" className="h-7 w-auto flex-none" />
-            {brand.subtitle && (
-              <span className="rounded-md bg-n-bg px-1.5 py-0.5 text-[11px] font-bold uppercase tracking-wide text-n-fg">{brand.subtitle}</span>
-            )}
-          </div>
-
-          {/* Which tenant the session is acting as - the canvas puts this next
-              to the brand, and the panel spans tenants for staff. */}
-          {me?.organization?.name && (
-            <Link to="/admin/settings" title="Organisation settings"
-              className="hidden xl:flex flex-none items-center gap-2 rounded-lg bg-white/10 px-2 py-1.5 text-sm font-semibold no-underline text-[var(--header-fg)] hover:bg-white/15">
-              <span className="grid h-[26px] w-[26px] place-content-center rounded-md bg-accent text-[13px] text-white" aria-hidden="true">
-                {me.organization.name.slice(0, 1).toUpperCase()}
-              </span>
-              <span className="max-w-[14rem] truncate">{me.organization.name}</span>
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-muted" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
-            </Link>
-          )}
-
-          {/* Search is the primary way into anything, so it sits centre. */}
-          <button type="button" onClick={() => setPalette(true)}
-            className="!rounded-full mx-auto flex max-w-xl flex-1 items-center gap-2.5 border px-3 text-left min-h-10 lg:flex-none lg:w-[min(36rem,40vw)] bg-white/5 border-[var(--header-line)] text-white/60"
-            aria-label="Search (Ctrl K)">
-            <Icon name="search" size={16} /><span className="flex-1 truncate text-sm">Search servers, containers, apps…</span>
-            <kbd className="hidden sm:inline rounded border border-line px-1.5 py-0.5 font-sans text-[11px]">⌘K</kbd>
-          </button>
-
-          <div className="ml-auto flex flex-none items-center gap-1">
-            {status && (
-              <span className="hidden xl:flex items-center gap-1.5 pr-2 text-xs font-semibold text-muted">
-                <span className={`h-2 w-2 rounded-full ${status.tone === 'g' ? 'bg-g-fg' : status.tone === 'y' ? 'bg-y-fg' : 'bg-r-fg'}`} aria-hidden="true" />
-                {status.label}
-              </span>
-            )}
-            <Link to="/admin/catalog" title="Install an application" aria-label="Install an application"
-              className="!min-h-11 !min-w-11 grid place-content-center rounded-lg no-underline text-white/70 hover:text-white hover:bg-white/10">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-            </Link>
-            {headerExtra}
-            <button type="button" className="!min-h-11 !min-w-11 grid place-content-center rounded-lg border-0 bg-transparent text-white/70 hover:text-white hover:bg-white/10 cursor-pointer" onClick={toggle}
-              aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}>
-              <Icon name={theme === 'dark' ? 'sun' : 'moon'} size={20} />
-            </button>
-            <div className="mx-1 hidden h-6 w-px bg-white/15 sm:block" aria-hidden="true" />
-            <div className="relative">
-              <button type="button" onClick={() => setAcct((v) => !v)}
-                aria-haspopup="menu" aria-expanded={acct}
-                className="flex items-center gap-2 rounded-lg px-1 py-1 text-[var(--header-fg)] hover:bg-white/10 cursor-pointer border-0 bg-transparent">
-                <span className="relative flex-none">
-                  <span className="grid h-8 w-8 place-content-center rounded-full bg-accent text-[13px] font-semibold text-white" aria-hidden="true">{initials}</span>
-                  <span className="absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-[var(--header-bg)] bg-g-fg" aria-hidden="true" />
-                </span>
-                <span className="hidden max-w-[12rem] truncate text-sm font-semibold sm:inline">{me?.user?.name}</span>
-                <svg className="hidden sm:block flex-none opacity-60" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
-              </button>
-              {acct && (
-                <>
-                  <div className="fixed inset-0" onClick={() => setAcct(false)} aria-hidden="true" />
-                  <div role="menu" className="card absolute right-0 top-full mt-2 w-72 overflow-hidden p-0 text-fg shadow-pop" style={{ zIndex: 'var(--z-popover)' }}>
-                    <div className="border-b border-line px-4 py-3.5">
-                      <div className="text-[15px] font-semibold leading-tight">{me?.user?.name}</div>
-                      <div className="mt-0.5 truncate text-[13px] text-muted">{me?.user?.email}</div>
-                      {(me?.role || me?.organization?.name) && (
-                        <div className="mt-1 text-[13px] text-muted">
-                          {[me?.role ? String(me.role).replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()) : null, me?.organization?.name].filter(Boolean).join(" · ")}
-                        </div>
-                      )}
-                    </div>
-                    <div className="flex flex-col p-1">
-                      <Link to="/admin/account" role="menuitem" onClick={() => setAcct(false)}
-                        className="rounded-lg px-3 py-2 text-sm font-medium no-underline text-fg hover:bg-head">Account</Link>
-                      <Link to="/admin/settings" role="menuitem" onClick={() => setAcct(false)}
-                        className="rounded-lg px-3 py-2 text-sm font-medium no-underline text-fg hover:bg-head">Settings</Link>
-                      <button type="button" role="menuitem" onClick={() => { setAcct(false); logout() }}
-                        className="mt-0.5 rounded-lg border-0 border-t border-line bg-transparent px-3 py-2 text-left text-sm font-medium text-danger hover:bg-r-bg cursor-pointer">Sign out</button>
-                    </div>
-                  </div>
-                </>
-              )}
-            </div>
-          </div>
-        </header>
+      <ws-app-header ref={header} app-name={appName} home={home} nav-toggle=""
+        quick-actions={JSON.stringify(quickActions)} />
       <div className="flex flex-1 min-h-0">
-      {rail && <Rail items={rail} />}
-      <aside className="hidden lg:block w-[272px] flex-none box-border px-4 py-5 bg-side border-r border-line sticky top-16 h-[calc(100vh-4rem)] overflow-y-auto">{side}</aside>
-      <Drawer open={menu} onClose={() => setMenu(false)} title="Menu" side="left" width={288}>{side}</Drawer>
-      <div className="flex-1 min-w-0 flex flex-col">
-        <main id="main" className="p-4 sm:p-8 flex flex-col gap-6 w-full box-border">
-          <Outlet />
-        </main>
-      </div>
+        <aside aria-label={label} className="hidden lg:flex w-64 flex-none flex-col bg-side border-r border-line sticky top-14 h-[calc(100dvh-3.5rem)]">
+          <div className="min-h-0 flex-1" onClick={onSidebarClick}>
+            <ws-app-sidebar nav={JSON.stringify(toWsSections(sections))} active={active?.to ?? ''} />
+          </div>
+          <SidebarAccount footer={sidebarFooter} name={me?.user?.name} org={me?.organization?.name} onSignOut={logout} />
+        </aside>
+        <Drawer open={menu} onClose={() => setMenu(false)} title={label} side="left" width={288}>
+          <div className="flex flex-col gap-6 h-full">
+            <nav aria-label={label}><NavList items={flat} touch={touch} onPick={() => setMenu(false)} /></nav>
+            <SidebarAccount footer={sidebarFooter} name={me?.user?.name} org={me?.organization?.name} onSignOut={logout} />
+          </div>
+        </Drawer>
+        <div className="flex-1 min-w-0 flex flex-col">
+          <main id="main" className="p-4 sm:p-8 flex flex-col gap-6 w-full box-border">
+            <Outlet />
+          </main>
+        </div>
       </div>
       <CommandPalette pages={pages} open={palette} setOpen={setPalette} remote={!touch} />
+    </div>
+  )
+}
+
+/** Panel-specific footer (plan, control-plane status) and who is signed in to the panel API. */
+function SidebarAccount({ footer, name, org, onSignOut }: { footer?: ReactNode; name?: string; org?: string; onSignOut: () => void }) {
+  return (
+    <div className="mt-auto flex flex-col gap-3 border-t border-line p-3">
+      {footer}
+      <div className="flex items-center gap-2 text-[13px]">
+        <div className="min-w-0 flex-1">
+          <div className="truncate font-semibold">{name}</div>
+          {org && <div className="truncate text-xs text-muted">{org}</div>}
+        </div>
+        <button type="button" onClick={onSignOut} title="Sign out of CloudPanel" aria-label="Sign out of CloudPanel"
+          className="!min-h-9 !min-w-9 grid place-content-center rounded-lg border-0 bg-transparent text-muted hover:text-fg hover:bg-head cursor-pointer">
+          <Icon name="logout" size={18} />
+        </button>
+      </div>
     </div>
   )
 }

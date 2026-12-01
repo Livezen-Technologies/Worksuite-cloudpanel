@@ -1,5 +1,5 @@
 import { Listbox, ListboxButton, ListboxOption, ListboxOptions } from '@headlessui/react'
-import { CheckIcon, ChevronUpDownIcon } from '@heroicons/react/16/solid'
+import { Check as CheckIcon, ChevronsUpDown as ChevronUpDownIcon } from 'lucide-react'
 import { Children, isValidElement, useMemo, type ChangeEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
 
 type Opt = { value: string; label: string; disabled?: boolean }

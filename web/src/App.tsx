@@ -5,7 +5,7 @@ import { isApiError } from './api/client'
 import { AuthProvider, homeFor, useAuth } from './lib/auth'
 import { ToastProvider } from './components/Toasts'
 import { JobsProvider } from './api/jobs'
-import { Login, Register } from './pages/auth/Auth'
+import { AuthCallback, Login, Register } from './pages/auth/Auth'
 import { AdminLayout } from './pages/admin/AdminLayout'
 import Overview from './pages/admin/Overview'
 import Servers from './pages/admin/Servers'
@@ -55,6 +55,8 @@ export function AppRoutes() {
       <Route path="/" element={<Home />} />
       <Route path="/login" element={<Login />} />
       <Route path="/register" element={<Register />} />
+      {/* OneAuth redirect URI registered for the cloudpanel-web client. */}
+      <Route path="/auth/callback" element={<AuthCallback />} />
       <Route path="/admin" element={<RequireAuth><AdminLayout /></RequireAuth>}>
         <Route index element={<Overview />} />
         <Route path="servers" element={<Servers />} />

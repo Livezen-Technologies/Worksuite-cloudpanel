@@ -5,14 +5,20 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="apple-touch-icon" href="/favicon.svg" />
-    <meta name="theme-color" content="#4F46E5" />
-    <title>Docker Manager Portal</title>
+    <meta name="theme-color" content="#2563EB" />
+    <title>CloudPanel · WorkSuite</title>
+    <!-- WorkSuite UI: shared header, app launcher, sidebar and the OneAuth client (public/worksuite-ui, scripts/sync-worksuite-ui.sh). -->
+    <meta name="worksuite-config" content='{"appId":"cloudpanel","issuer":"https://auth.worksuitecloud.com","clientId":"cloudpanel-web"}' />
+    <link rel="stylesheet" href="/worksuite-ui/worksuite-ui.css" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" />
-    <script>try{var t=localStorage.getItem('dmp.theme');if(t==='dark'||(!t&&matchMedia('(prefers-color-scheme: dark)').matches))document.documentElement.classList.add('dark')}catch(e){}</script>
+    <!-- Theme before first paint; WorkSuite UI's central preference (ws-theme) wins over the panel's old key. -->
+    <script>try{var t=localStorage.getItem('ws-theme')||localStorage.getItem('dmp.theme')||'system',d=t==='dark'||(t==='system'&&matchMedia('(prefers-color-scheme: dark)').matches),r=document.documentElement;r.classList.toggle('dark',d);r.dataset.theme=d?'dark':'light'}catch(e){}</script>
   </head>
   <body>
     <div id="root"></div>
+    <!-- data-no-auth: the panel decides when to send people to OneAuth (it keeps a break-glass local sign-in). -->
+    <script src="/worksuite-ui/worksuite-ui.iife.js" data-no-auth defer></script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

@@ -189,3 +189,25 @@ Schedule::command('billing:meter')->hourly();
 Schedule::command('billing:invoice')->monthlyOn(1, '02:15');
 Schedule::command('proxy:push')->everyTenMinutes()->withoutOverlapping();
 Schedule::command('proxy:sync-certs')->everySixHours()->withoutOverlapping();
+
+Artisan::command('worksuite:link-organization {organization : Organisation id or slug} {tenant : OneAuth tenant_id (also the API Manager org)}', function () {
+    $org = \App\Models\Organization::where('id', $this->argument('organization'))->orWhere('slug', $this->argument('organization'))->first();
+    if (! $org) {
+        $this->error('No such organisation.');
+
+        return 1;
+    }
+    $org->forceFill(['oneauth_tenant_id' => $this->argument('tenant')])->save();
+    $this->info("Organisation {$org->name} is linked to WorkSuite tenant {$this->argument('tenant')}.");
+})->purpose('Link an organisation to its WorkSuite OneAuth tenant');
+
+Artisan::command('worksuite:link-user {email} {subject : OneAuth subject (usr_…) or cred:<id> for an API Manager credential}', function () {
+    $user = \App\Models\User::where('email', strtolower($this->argument('email')))->first();
+    if (! $user) {
+        $this->error('No such user.');
+
+        return 1;
+    }
+    $user->forceFill(['oneauth_subject' => $this->argument('subject')])->save();
+    $this->info("{$user->email} is linked to {$this->argument('subject')}.");
+})->purpose('Link a user (or a service user) to a OneAuth subject or API Manager credential');

@@ -25,6 +25,24 @@
   color-scheme: dark;
 }
 
+/* WorkSuite UI tokens (public/worksuite-ui/worksuite-ui.css) take over the surfaces, text,
+   lines and accent when the shared bundle is loaded, so panel pages match the shared header and
+   sidebar; the values above remain the fallback. Status colours stay the panel's own. */
+:root {
+  --bg: var(--ws-color-background, #F8FAFC); --side: var(--ws-color-surface, #FFFFFF);
+  --card: var(--ws-color-surface-raised, #FFFFFF); --head: var(--ws-color-surface-sunken, #F8FAFC);
+  --text: var(--ws-color-fg, #0F172A); --muted: var(--ws-color-fg-muted, #5B6475); --line: var(--ws-color-border, #E2E8F0);
+  --sel: var(--ws-color-primary-soft, #EEF2FF); --accent: var(--ws-color-primary, #4F46E5);
+  --accent-hover: var(--ws-color-primary-hover, #4338CA); --accent-fg: var(--ws-color-primary-soft-fg, #4F46E5);
+}
+.dark {
+  --bg: var(--ws-color-background, #0B1120); --side: var(--ws-color-surface, #0F172A);
+  --card: var(--ws-color-surface-raised, #111827); --head: var(--ws-color-surface-sunken, #0F172A);
+  --text: var(--ws-color-fg, #F1F5F9); --muted: var(--ws-color-fg-muted, #94A3B8); --line: var(--ws-color-border, #1E293B);
+  --sel: var(--ws-color-primary-soft, #1E1B4B); --accent: var(--ws-color-primary, #4F46E5);
+  --accent-hover: var(--ws-color-primary-hover, #4338CA); --accent-fg: var(--ws-color-primary-soft-fg, #A5B4FC);
+}
+
 
 /* Scales the panel lacked: spacing, radius, elevation, z-index and motion.
    Components read these rather than arbitrary values, so spacing and layering

@@ -1,7 +1,7 @@
 # Docker Manager Portal — web
 
 React 19 + TypeScript + Vite + Tailwind CSS v4 (`@tailwindcss/vite`), react-router 7, TanStack Query 5.
-Admin portal at `/admin` (16-item sidebar), customer panel at `/app` (6-item sidebar). Contract: `../docs/API.md`.
+Admin portal at `/admin` (six-section sidebar), customer panel at `/app` (6-item sidebar). Contract: `../docs/API.md`.
 
 ## Scripts
 ```
@@ -20,5 +20,12 @@ npm test         # vitest + Testing Library
 - `src/components/` — StatTile, Badge (always a word), Card, DataTable, Drawer/Modal/ConfirmDialog (typed confirmation), Toasts, Tabs, StepWizard, CommandPalette (Ctrl/⌘K → `/search`), SVG charts, LogView, Terminal, CodeEditor.
 - `src/pages/admin/*`, `src/pages/app/*`, `src/pages/auth/*`.
 
-Themes: CSS variables on `:root` / `.dark` mapped to Tailwind tokens; toggle in the header (stored in localStorage).
+## WorkSuite UI
+The header (app launcher, search, organisation switcher, notifications, theme, user menu) and sidebar are WorkSuite UI's
+`<ws-app-header>` / `<ws-app-sidebar>`, from the bundle vendored in `public/worksuite-ui/` (update: `scripts/sync-worksuite-ui.sh`).
+Sign-in goes through WorkSuite OneAuth (code + PKCE, `/auth/callback`); local sign-in is the break-glass path.
+See `../docs/worksuite-integration.md`.
+
+Themes: CSS variables on `:root` / `.dark` mapped to Tailwind tokens, resolved to WorkSuite UI tokens; the theme is
+WorkSuite's central preference (header theme menu).
 Role routing: `owner|developer|billing` land on `/app`, others on `/admin`.

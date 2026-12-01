@@ -11,6 +11,23 @@ Dates are the dates the work landed on `main`.
 
 ### Added
 
+- **WorkSuite integration** — CloudPanel now looks and signs in like every
+  other WorkSuite app (see `docs/worksuite-integration.md`).
+  - The shared WorkSuite header (app launcher, global search, organisation
+    switcher, notifications, help, theme and user menu) and sidebar replace the
+    panel's own top bar, icon rail and sidebar in both the admin portal and the
+    customer panel. Active alerts show as the Monitoring badge; "Install an
+    application", "Add a server" and search are in the header's Create menu.
+  - Sign in with WorkSuite: OneAuth authorization code with PKCE, returning to
+    `/auth/callback`. "Create an account" opens OneAuth registration.
+  - The API accepts OneAuth access tokens (`ONEAUTH_ENABLED`) and WorkSuite API
+    Manager identity assertions (`APIM_GATEWAY_ASSERTIONS`), both off by
+    default. Organisations and users are linked to their OneAuth tenant and
+    subject; first sign-in links an existing member by verified e-mail.
+  - `GET /api/v1/auth/methods` tells the web app which sign-in to offer, and
+    `php artisan worksuite:link-organization` / `worksuite:link-user` link
+    tenants, users and API Manager credentials.
+
 - **Firewall** (FW-001, FW-002) — a new section at `/admin/firewall` with five
   tabs: rate limits, challenges, country block, reCAPTCHA and events.
   - `firewall_rules`, `firewall_countries`, `firewall_protected_paths` and
@@ -54,6 +71,12 @@ Dates are the dates the work landed on `main`.
   `.btn-ghost` and `.btn-group`; `Card` gained a subtitle.
 
 ### Changed
+
+- Icons are Lucide (WorkSuite UI's icon set) instead of Heroicons, and the
+  panel's surface, text, line and accent colours follow WorkSuite UI's tokens.
+- Password, passkey and self-registration sign-in are now the break-glass path
+  beside OneAuth; `LOCAL_LOGIN_ENABLED=false` switches them off, and the sign-in
+  page then goes straight to OneAuth.
 
 - `Select` is now a Headless UI Listbox and `Icon` maps onto Heroicons, from
   the Tailwind Plus Application UI kit. Both keep their public API, so call

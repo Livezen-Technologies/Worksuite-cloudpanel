@@ -51,6 +51,7 @@ class AppServiceProvider extends ServiceProvider
         $this->applyStoredSmtp();
 
         Sanctum::usePersonalAccessTokenModel(AccessToken::class);
+        \Illuminate\Support\Facades\Auth::viaRequest('worksuite', fn (Request $request) => app(\App\Support\WorkSuite\WorkSuiteAuthenticator::class)($request));
 
         // SEC-009: per token/user and per IP.
         RateLimiter::for('api', fn (Request $request) => [

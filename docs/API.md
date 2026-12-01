@@ -1,7 +1,12 @@
 # API contract v1
 
-Base `/api/v1`, JSON. Auth: `Authorization: Bearer <token>` (Laravel Sanctum personal access token).
-The organisation is the token user's current organisation (`users.current_organization_id`).
+Base `/api/v1`, JSON. Auth, any of:
+- `Authorization: Bearer <token>` — a Laravel Sanctum personal access token (panel session or API token);
+- `Authorization: Bearer <jwt>` — a WorkSuite OneAuth access token (`typ: at+jwt`), when `ONEAUTH_ENABLED=true`;
+- `Authorization: WS-API-Gateway <jwt>` — the WorkSuite API Manager identity assertion, when `APIM_GATEWAY_ASSERTIONS=true`.
+
+The organisation is the token user's current organisation (`users.current_organization_id`); for OneAuth and the gateway it is
+the organisation linked to the token's `tenant_id` (or the assertion's `org`). See `worksuite-integration.md`.
 
 ## Conventions
 - List endpoints: `?search=&sort=field|-field&page=&per_page=` plus resource filters.
@@ -19,6 +24,8 @@ The organisation is the token user's current organisation (`users.current_organi
 `GET /jobs/{id}` → `{ id, type, status: queued|running|succeeded|failed|cancelled, progress 0-100, stages: [{name,status,started_at,finished_at,message}], result, error, created_at }`
 
 ## Auth
+- `GET /auth/methods` → {oneauth: bool, local_login: bool} (public; which sign-in the web app offers)
+- With `LOCAL_LOGIN_ENABLED=false` the register, login and passkey-login endpoints answer 403 `forbidden` (sign in with OneAuth).
 - `POST /auth/register` {name,email,password,organization} → {token,user}
 - `POST /auth/login` {email,password,otp?,passkey?{challenge_id,credential}} → {token,user} (otp **or** a passkey assertion required when MFA on;
   the 401 carries `error.mfa_required` and `error.passkey_available`)

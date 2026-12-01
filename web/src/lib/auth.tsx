@@ -4,6 +4,7 @@ import { api, onUnauthenticated, tokenStore } from '../api/client'
 import type { Me, User } from '../api/types'
 import { unwrap } from './format'
 import { passkeyAssertion } from './passkeys'
+import { oneAuth, oneAuthToken } from './worksuite'
 
 interface AuthCtx {
   me: Me | null
@@ -12,6 +13,8 @@ interface AuthCtx {
   /** Passwordless passkey sign-in, or (with email + password) a passkey as the second factor. */
   loginPasskey: (email?: string, password?: string) => Promise<Me | null>
   register: (b: { name: string; email: string; password: string; organization: string }) => Promise<Me | null>
+  /** Sign in through WorkSuite OneAuth (authorization code + PKCE). False when WorkSuite UI is not loaded. */
+  signInWithWorkSuite: (opts?: { returnTo?: string; register?: boolean }) => Promise<boolean>
   logout: () => Promise<void>
   refresh: () => Promise<Me | null>
 }
@@ -21,11 +24,11 @@ export const homeFor = (me: Me | null) => (me && CUSTOMER_ROLES.includes(String(
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [me, setMe] = useState<Me | null>(null)
-  const [loading, setLoading] = useState(!!tokenStore.get())
+  const [loading, setLoading] = useState(!!tokenStore.get() || !!oneAuth())
   const qc = useQueryClient()
 
   const refresh = useCallback(async () => {
-    if (!tokenStore.get()) { setMe(null); setLoading(false); return null }
+    if (!tokenStore.get() && !(await oneAuthToken())) { setMe(null); setLoading(false); return null }
     try {
       const m = unwrap<Me>(await api.get('/me'))
       setMe(m); return m
@@ -53,12 +56,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [accept])
   const register = useCallback(async (b: { name: string; email: string; password: string; organization: string }) =>
     accept(await api.post('/auth/register', b, { retries: 0 })), [accept])
+  const signInWithWorkSuite = useCallback(async (opts: { returnTo?: string; register?: boolean } = {}) => {
+    const a = oneAuth()
+    if (!a) return false
+    await a.signIn({ returnTo: opts.returnTo ? new URL(opts.returnTo, window.location.origin).href : undefined, register: opts.register })
+    return true
+  }, [])
   const logout = useCallback(async () => {
-    try { await api.post('/auth/logout') } catch { /* already gone */ }
+    const local = !!tokenStore.get()
+    if (local) { try { await api.post('/auth/logout') } catch { /* already gone */ } }
     tokenStore.clear(); setMe(null); qc.clear()
+    // A OneAuth session ends at OneAuth, which signs the user out of every WorkSuite app.
+    if (!local) { try { await oneAuth()?.signOut({ global: true, returnTo: window.location.origin + '/login' }) } catch { /* offline */ } }
   }, [qc])
 
-  return <Ctx.Provider value={{ me, loading, login, loginPasskey, register, logout, refresh }}>{children}</Ctx.Provider>
+  return <Ctx.Provider value={{ me, loading, login, loginPasskey, register, signInWithWorkSuite, logout, refresh }}>{children}</Ctx.Provider>
 }
 export function useAuth() {
   const c = useContext(Ctx)

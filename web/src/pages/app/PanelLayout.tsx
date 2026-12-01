@@ -5,12 +5,12 @@ import { Meter } from '../../components/Card'
 import { num, type R } from '../../lib/util'
 
 export const PANEL_NAV: NavItem[] = [
-  { label: 'My apps', to: '/app', end: true },
-  { label: 'Host an app', to: '/app/host' },
-  { label: 'Domains', to: '/app/domains' },
-  { label: 'Backups', to: '/app/backups' },
-  { label: 'Billing', to: '/app/billing' },
-  { label: 'Account', to: '/app/account' },
+  { label: 'My apps', to: '/app', end: true, icon: 'box', wsIcon: 'Boxes' },
+  { label: 'Host an app', to: '/app/host', icon: 'rocket', wsIcon: 'Upload' },
+  { label: 'Domains', to: '/app/domains', icon: 'globe', wsIcon: 'Globe' },
+  { label: 'Backups', to: '/app/backups', icon: 'archive', wsIcon: 'Archive' },
+  { label: 'Billing', to: '/app/billing', icon: 'tag', wsIcon: 'CreditCard' },
+  { label: 'Account', to: '/app/account', icon: 'user', wsIcon: 'User' },
 ]
 
 export function usageOf(b: R | undefined, key: 'apps' | 'ram_mb' | 'storage_gb' | 'bandwidth_gb') {
@@ -34,5 +34,6 @@ function PlanBox() {
 }
 
 export function PanelLayout() {
-  return <Shell label="Account" nav={PANEL_NAV} brand={{ title: 'My Cloud' }} touch sidebarFooter={<PlanBox />} />
+  return <Shell sections={[{ id: 'panel', items: PANEL_NAV }]} label="My Cloud" home="/app" touch
+    quickActions={[{ id: '/app/host', label: 'Host an app' }, { id: '/app/new-site', label: 'New site' }]} sidebarFooter={<PlanBox />} />
 }

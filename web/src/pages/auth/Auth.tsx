@@ -1,10 +1,33 @@
-import { useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, Navigate, useLocation, useNavigate } from 'react-router'
-import { isApiError } from '../../api/client'
+import { api, isApiError } from '../../api/client'
 import { homeFor, useAuth } from '../../lib/auth'
 import { passkeyError } from '../../lib/passkeys'
-import { Brand } from '../../components/Shell'
+import { localPath, oneAuth, oneAuthToken } from '../../lib/worksuite'
+
+const NO_ACCESS = 'Your WorkSuite account is signed in but has no access to CloudPanel in this organisation. Ask an administrator to add you.'
+import { unwrap } from '../../lib/format'
 import { Field } from '../../components/Card'
+
+/** Which sign-in methods the API offers (GET /auth/methods). Local sign-in is the break-glass path. */
+function useSignInMethods() {
+  const [m, setM] = useState<{ oneauth: boolean; local_login: boolean } | null>(null)
+  useEffect(() => {
+    let live = true
+    api.get('/auth/methods').then((r) => { if (live) setM(unwrap(r)) }).catch(() => { if (live) setM({ oneauth: false, local_login: true }) })
+    return () => { live = false }
+  }, [])
+  const ws = !!oneAuth()
+  return { ready: m !== null, oneauth: ws, local: m?.local_login ?? true }
+}
+
+function WorkSuiteButton({ label, onClick, disabled }: { label: string; onClick: () => void; disabled?: boolean }) {
+  return (
+    <button type="button" className="btn btn-primary min-h-11 !rounded-full shadow-md inline-flex items-center justify-center gap-2" disabled={disabled} onClick={onClick}>
+      <img src="/favicon.svg" alt="" aria-hidden="true" className="h-5 w-5" />{label}
+    </button>
+  )
+}
 
 function AuthCard({ title, subtitle, children, footer }: { title: string; subtitle: string; children: ReactNode; footer?: ReactNode }) {
   return (
@@ -18,7 +41,11 @@ function AuthCard({ title, subtitle, children, footer }: { title: string; subtit
       <div className="relative isolate flex min-h-screen items-center justify-center p-6 lg:p-8">
         <div className="w-full max-w-md rounded-2xl bg-card shadow-xl ring-1 ring-black/5 dark:ring-white/10">
           <div className="flex flex-col gap-6 p-7 sm:p-10">
-            <Brand title="Docker Manager" subtitle="Portal" />
+            <div className="flex items-center gap-2.5">
+              <img src="/worksuite-logo-light.png" alt="WorkSuite" className="h-7 w-auto dark:hidden" />
+              <img src="/worksuite-logo-dark.png" alt="WorkSuite" className="hidden h-7 w-auto dark:block" />
+              <span className="rounded-md bg-n-bg px-1.5 py-0.5 text-[11px] font-bold uppercase tracking-wide text-n-fg">CloudPanel</span>
+            </div>
             <div>
               <h1 className="m-0 text-xl font-semibold tracking-tight">{title}</h1>
               <p className="m-0 mt-1.5 text-sm/5 text-muted">{subtitle}</p>
@@ -47,7 +74,25 @@ export function Login() {
   const [err, setErr] = useState<string | null>(null)
   const [fields, setFields] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState(false)
+  const methods = useSignInMethods()
+  const { signInWithWorkSuite } = useAuth()
+  const auto = useRef(false)
+  // With local sign-in switched off, go straight to OneAuth: apps do not show their own login page.
+  useEffect(() => {
+    if (!me && methods.ready && methods.oneauth && !methods.local && !auto.current) {
+      auto.current = true
+      // A token that the API still refused means no access here; redirecting again would loop.
+      void oneAuthToken().then((t) => {
+        if (t) setErr(NO_ACCESS)
+        else void signInWithWorkSuite({ returnTo: loc.state?.from })
+      })
+    }
+  }, [me, methods.ready, methods.oneauth, methods.local, signInWithWorkSuite, loc.state?.from])
   if (me) return <Navigate to={loc.state?.from ?? homeFor(me)} replace />
+  const withWorkSuite = async () => {
+    setBusy(true); setErr(null)
+    try { await signInWithWorkSuite({ returnTo: loc.state?.from }) } catch { setErr('Could not reach WorkSuite sign-in. Try again.'); setBusy(false) }
+  }
   const submit = async (e: FormEvent) => {
     e.preventDefault(); setBusy(true); setErr(null); setFields({})
     try {
@@ -71,7 +116,13 @@ export function Login() {
     } finally { setBusy(false) }
   }
   return (
-    <AuthCard title="Welcome back" subtitle="Sign in to your account to continue." footer={<>Not a member? <Link to="/register" className="font-medium">Create an account</Link></>}>
+    <AuthCard title="Welcome back" subtitle="Sign in with your WorkSuite account to continue." footer={<>Not a member? <Link to="/register" className="font-medium">Create an account</Link></>}>
+      {methods.oneauth && <WorkSuiteButton label="Sign in with WorkSuite" disabled={busy} onClick={withWorkSuite} />}
+      {methods.oneauth && methods.local && (
+        <div className="flex items-center gap-3 text-xs text-muted"><span className="flex-1 border-t border-line" />or use a local break-glass account<span className="flex-1 border-t border-line" /></div>
+      )}
+      {!methods.local && err && <div role="alert" className="text-sm font-semibold text-danger">{err}</div>}
+      {methods.local && <>
       <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
         <Field label="Email" error={fields.email}><input className="input" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} /></Field>
         <Field label="Password" error={fields.password}><input className="input" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} /></Field>
@@ -84,6 +135,7 @@ export function Login() {
       </form>
       <div className="flex items-center gap-3 text-xs text-muted" aria-hidden="true"><span className="flex-1 border-t border-line" />or<span className="flex-1 border-t border-line" /></div>
       <button type="button" className="btn min-h-11 !rounded-full" disabled={busy} onClick={() => withPasskey(false)}>Sign in with a passkey</button>
+      </>}
     </AuthCard>
   )
 }
@@ -95,6 +147,8 @@ export function Register() {
   const [fields, setFields] = useState<Record<string, string>>({})
   const [err, setErr] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const methods = useSignInMethods()
+  const { signInWithWorkSuite } = useAuth()
   if (me) return <Navigate to={homeFor(me)} replace />
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value })
   const submit = async (e: FormEvent) => {
@@ -115,6 +169,12 @@ export function Register() {
   }
   return (
     <AuthCard title="Create your account" subtitle="Start hosting in a few minutes." footer={<>Already have an account? <Link to="/login" className="font-medium">Sign in</Link></>}>
+      {/* One WorkSuite account for every app: registration happens at OneAuth. */}
+      {methods.oneauth && <WorkSuiteButton label="Create a WorkSuite account" disabled={busy} onClick={() => { setBusy(true); void signInWithWorkSuite({ register: true }).catch(() => setBusy(false)) }} />}
+      {methods.oneauth && methods.local && (
+        <div className="flex items-center gap-3 text-xs text-muted"><span className="flex-1 border-t border-line" />or create a local account<span className="flex-1 border-t border-line" /></div>
+      )}
+      {methods.local && (
       <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
         <Field label="Full name" error={fields.name}><input className="input" autoComplete="name" value={f.name} onChange={set('name')} /></Field>
         <Field label="Email" error={fields.email}><input className="input" type="email" autoComplete="email" value={f.email} onChange={set('email')} /></Field>
@@ -123,6 +183,33 @@ export function Register() {
         {err && <div role="alert" className="text-sm font-semibold text-danger">{err}</div>}
         <button className="btn btn-primary min-h-11 !rounded-full shadow-md" disabled={busy}>{busy ? 'Creating…' : 'Create account'}</button>
       </form>
+      )}
+    </AuthCard>
+  )
+}
+
+/** OneAuth redirect URI (/auth/callback): completes the code + PKCE exchange, then continues where the user was going. */
+export function AuthCallback() {
+  const { refresh } = useAuth()
+  const nav = useNavigate()
+  const [err, setErr] = useState<string | null>(null)
+  const ran = useRef(false)
+  useEffect(() => {
+    if (ran.current) return
+    ran.current = true
+    const a = oneAuth()
+    if (!a) { setErr('WorkSuite sign-in is not available on this page.'); return }
+    a.handleRedirectCallback()
+      .then(async ({ returnTo }) => {
+        const m = await refresh()
+        if (!m) { setErr(NO_ACCESS); return }
+        nav(localPath(returnTo, homeFor(m)), { replace: true })
+      })
+      .catch((e: Error) => setErr(e.message || 'Sign-in did not complete.'))
+  }, [refresh, nav])
+  return (
+    <AuthCard title={err ? 'Sign-in did not complete' : 'Signing you in…'} subtitle={err ?? 'Finishing WorkSuite sign-in.'}>
+      {err && <Link to="/login" className="btn btn-primary min-h-11 !rounded-full justify-center">Back to sign in</Link>}
     </AuthCard>
   )
 }
