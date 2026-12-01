@@ -4,10 +4,10 @@ import { api, isApiError } from '../../api/client'
 import { homeFor, useAuth } from '../../lib/auth'
 import { passkeyError } from '../../lib/passkeys'
 import { localPath, oneAuth, oneAuthToken } from '../../lib/worksuite'
-
-const NO_ACCESS = 'Your WorkSuite account is signed in but has no access to CloudPanel in this organisation. Ask an administrator to add you.'
 import { unwrap } from '../../lib/format'
 import { Field } from '../../components/Card'
+
+const NO_ACCESS = 'Your WorkSuite account is signed in but has no access to CloudPanel in this organisation. Ask an administrator to add you.'
 
 /** Which sign-in methods the API offers (GET /auth/methods). Local sign-in is the break-glass path. */
 function useSignInMethods() {
@@ -17,8 +17,9 @@ function useSignInMethods() {
     api.get('/auth/methods').then((r) => { if (live) setM(unwrap(r)) }).catch(() => { if (live) setM({ oneauth: false, local_login: true }) })
     return () => { live = false }
   }, [])
+  // Offer WorkSuite sign-in only when the bundle is loaded and the API accepts OneAuth tokens (ONEAUTH_ENABLED).
   const ws = !!oneAuth()
-  return { ready: m !== null, oneauth: ws, local: m?.local_login ?? true }
+  return { ready: m !== null, oneauth: ws && (m?.oneauth ?? false), local: m?.local_login ?? true }
 }
 
 function WorkSuiteButton({ label, onClick, disabled }: { label: string; onClick: () => void; disabled?: boolean }) {

@@ -17,7 +17,7 @@ return [
         'issuers' => $csv('ONEAUTH_ISSUERS', 'https://auth.worksuitecloud.com/t/*'),
         // Required `aud` value (this API's resource identifier in OneAuth).
         'audience' => env('ONEAUTH_AUDIENCE', 'cloudpanel'),
-        // Optional fixed JWKS URL; default is <iss>/.well-known/jwks.json of the token's (accepted) issuer.
+        // Optional fixed JWKS URL; default is <iss>/oauth/jwks of the token's (accepted) issuer (OneAuth api-contract §1).
         'jwks_url' => env('ONEAUTH_JWKS_URL', ''),
         'leeway' => (int) env('ONEAUTH_LEEWAY', 30),
         // First-party clients whose user tokens get the user's full role (other clients need cloudpanel.* scopes).

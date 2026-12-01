@@ -191,7 +191,11 @@ Schedule::command('proxy:push')->everyTenMinutes()->withoutOverlapping();
 Schedule::command('proxy:sync-certs')->everySixHours()->withoutOverlapping();
 
 Artisan::command('worksuite:link-organization {organization : Organisation id or slug} {tenant : OneAuth tenant_id (also the API Manager org)}', function () {
-    $org = \App\Models\Organization::where('id', $this->argument('organization'))->orWhere('slug', $this->argument('organization'))->first();
+    $ref = $this->argument('organization');
+    // Only compare with the uuid id column when the argument is a uuid (PostgreSQL rejects other strings there).
+    $org = \Illuminate\Support\Str::isUuid($ref)
+        ? \App\Models\Organization::where('id', $ref)->orWhere('slug', $ref)->first()
+        : \App\Models\Organization::where('slug', $ref)->first();
     if (! $org) {
         $this->error('No such organisation.');
 
