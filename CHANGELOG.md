@@ -9,6 +9,18 @@ Dates are the dates the work landed on `main`.
 
 ## [Unreleased]
 
+## [1.61.0] — 2026-12-01
+
+### Changed
+- **One profile menu: the shared `UserProfileMenu`** (`@worksuite/admin-shell` 0.1.9, `web/vendor/worksuite-admin-shell-0.1.9.tgz`;
+  owner spec 2026-12-01 "Standardized user profile menu"). Both the /admin bar (`AdminShell`) and the customer portal's
+  bar (`Shell`) use it, and the portal's own account dropdown (with its Theme and Organization sub-menus,
+  `SubMenu` / `MenuChoice`) is gone. Header card with the role and organisation as two truncating pills (the
+  "Super Admin · Livezen Technologies" line no longer wraps); My Profile and Account & Security on the WorkSuite account
+  (OneAuth); the panel's own account page; Users & Teams and Settings (admin), Billing (portal; admin for super admins);
+  Switch organization (both, from `me.organizations`); Create an organization (portal); Appearance light / dark / system
+  (portal, the same `useTheme` state); Help & Support; Sign out (ends the panel session and OneAuth's, as before).
+
 ## [1.60.0] — 2026-12-01
 
 ### Changed
