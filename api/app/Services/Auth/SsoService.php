@@ -28,6 +28,10 @@ class SsoService
                 $out[] = ['key' => $key, 'label' => $label];
             }
         }
+        // OneAuth for every panel account (ONEAUTH_SIGNIN_ENABLED, off by default).
+        if (app(OneAuthSignIn::class)->enabled()) {
+            $out[] = ['key' => OneAuthSignIn::KEY, 'label' => OneAuthSignIn::LABEL];
+        }
         // Staff SSO: WorkSuite Cloud (env-configured) for panel staff.
         if (app(WscStaffSso::class)->configured()) {
             $out[] = ['key' => WscStaffSso::KEY, 'label' => WscStaffSso::LABEL];
@@ -76,6 +80,9 @@ class SsoService
         if ($key === WscStaffSso::KEY) {
             return app(WscStaffSso::class)->start($silent);
         }
+        if ($key === OneAuthSignIn::KEY) {
+            return app(OneAuthSignIn::class)->start($this->redirectUri());
+        }
         $s = $this->settings($key);
         [$auth, , , $scope] = $this->endpoints($key, $s['config']);
         $state = Str::random(40);
@@ -99,6 +106,11 @@ class SsoService
         $key = $st['key'];
         if ($key === WscStaffSso::KEY) {
             $user = app(WscStaffSso::class)->finish($st, $code);
+
+            return $this->recordUse($user, $key, strtolower($user->email));
+        }
+        if ($key === OneAuthSignIn::KEY) {
+            $user = app(OneAuthSignIn::class)->finish($st, $code, $this->redirectUri());
 
             return $this->recordUse($user, $key, strtolower($user->email));
         }
@@ -132,7 +144,7 @@ class SsoService
     {
         $identity = \App\Models\SsoIdentity::firstOrNew(['user_id' => $user->id, 'provider' => $key]);
         if ($identity->blocked_at) {
-            throw new ApiException('forbidden', 'Signing in with '.(self::PROVIDERS[$key] ?? WscStaffSso::LABEL).' is turned off for this account. Sign in with your password and turn it back on under Account > Security.', 403);
+            throw new ApiException('forbidden', 'Signing in with '.(self::PROVIDERS[$key] ?? ($key === OneAuthSignIn::KEY ? OneAuthSignIn::LABEL : WscStaffSso::LABEL)).' is turned off for this account. Sign in with your password and turn it back on under Account > Security.', 403);
         }
         $identity->fill(['email' => $email, 'last_used_at' => now()])->save();
 
@@ -153,7 +165,7 @@ class SsoService
 
     public function setBlocked(User $user, string $key, bool $blocked): void
     {
-        if (! array_key_exists($key, self::PROVIDERS) && $key !== WscStaffSso::KEY) {
+        if (! array_key_exists($key, self::PROVIDERS) && $key !== WscStaffSso::KEY && $key !== OneAuthSignIn::KEY) {
             throw new ApiException('not_found', 'No such sign-in app.', 404);
         }
         \App\Models\SsoIdentity::updateOrCreate(['user_id' => $user->id, 'provider' => $key], ['blocked_at' => $blocked ? now() : null]);

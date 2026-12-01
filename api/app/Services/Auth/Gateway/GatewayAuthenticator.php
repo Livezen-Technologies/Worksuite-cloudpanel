@@ -14,7 +14,8 @@ use Illuminate\Support\Facades\Http;
  * checks the trusted network path and the token, then maps the caller to a panel principal.
  *
  *  - `sub_type: user`: `sub` is the OneAuth subject; the panel user linked to it (`users.wsc_sub`, set by WorkSuite
- *    Cloud sign-in) acts in their own current organisation. Nobody is created or linked here: no link → 401.
+ *    Cloud sign-in, or an `oneauth` sso_identities subject, set by "Sign in with WorkSuite") acts in their own
+ *    current organisation. Nobody is created or linked here: no link → 401.
  *  - `sub_type: credential`: `org` (the API console organisation) must have a `gateway_organizations` row naming the
  *    panel organisation and the service user (a member, normally role `enterprise_service`) that acts for it.
  *  - anything else (`anonymous`) is refused: public routes never reach an asserting upstream.
@@ -112,6 +113,12 @@ class GatewayAuthenticator
         if ($c['sub_type'] === 'user') {
             $user = $c['sub'] !== '' ? User::where('wsc_sub', $c['sub'])->whereNull('wsc_disabled_at')->first() : null;
             $blocked = $user && DB::table('sso_identities')->where('user_id', $user->id)->where('provider', \App\Services\Auth\WscStaffSso::KEY)->whereNotNull('blocked_at')->exists();
+            if (! $user && $c['sub'] !== '') {
+                // A panel account linked to this OneAuth subject by "Sign in with WorkSuite" (OneAuthSignIn), unless the
+                // person turned that sign-in off for their account.
+                $link = DB::table('sso_identities')->where('provider', \App\Services\Auth\OneAuthSignIn::KEY)->where('subject', $c['sub'])->whereNull('blocked_at')->first();
+                $user = $link ? User::find($link->user_id) : null;
+            }
             if (! $user || $blocked) {
                 throw new GatewayAuthException('GATEWAY_UNMAPPED', 'No panel account is linked to this WorkSuite Cloud account.');
             }

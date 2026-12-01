@@ -4,7 +4,9 @@ import { ADMIN_NAV, ADMIN_SECTIONS, SHELL_SECTIONS, currentItem } from '../pages
 describe('admin on the shared layout', () => {
   it('keeps every admin page, in order, one rail entry per section', () => {
     expect(SHELL_SECTIONS.map((s) => s.label)).toEqual(ADMIN_SECTIONS.map((s) => s.label))
-    expect(SHELL_SECTIONS.flatMap((s) => s.rows.map((r) => ('href' in r ? r.href : '')))).toEqual(ADMIN_NAV.map((n) => n.to))
+    expect(SHELL_SECTIONS.flatMap((s) => s.items.map((r) => r.href))).toEqual(ADMIN_NAV.map((n) => n.to))
+    const ids = SHELL_SECTIONS.flatMap((s) => s.items.map((r) => r.id))
+    expect(new Set(ids).size).toBe(ids.length)
   })
   it('lights the longest matching item; `end` items only match exactly', () => {
     expect(currentItem('/admin')).toEqual({ section: 0, to: '/admin' })

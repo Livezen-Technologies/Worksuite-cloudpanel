@@ -9,6 +9,38 @@ Dates are the dates the work landed on `main`.
 
 ## [Unreleased]
 
+## [1.62.0] — 2026-12-01
+
+### Changed
+- **The shared WorkSuite shell everywhere you are signed in** (WorkSuite UI `@worksuite/react`, vendored in
+  `web/vendor/worksuite-ui/`; PR_REF). /admin and the customer portal (/app) now use the same header, app launcher and
+  sidebar as every other WorkSuite app: search (⌘K: servers, containers and apps from `/search`), quick actions (+),
+  notifications (active, unacknowledged alerts for staff), help, language, light / dark / system theme, organisation
+  switcher and the user menu (panel account, users, settings, billing, Create an organization in the portal).
+  The sidebar lists every admin section with its pages (the separate area rail is gone); the control-plane status and
+  the portal's plan box sit at its foot. The theme is the shared `ws-theme` (your earlier choice carries over once).
+- **Icons are WorkSuite's** (Lucide through `@worksuite/react`); Heroicons are no longer used.
+- **The public site** (Product, Pricing, Templates…) uses the WorkSuite colours, type, logo and theme.
+- The panel's colour names (`--bg`, `--accent`…) now point at the WorkSuite design tokens.
+
+### Added
+- **Sign in with your WorkSuite account (OneAuth), off by default** (`ONEAUTH_SIGNIN_ENABLED=false`; PR_REF).
+  When turned on, the sign-in page offers "WorkSuite account" (OIDC authorization code + PKCE S256 against
+  `ONEAUTH_ISSUER`, default `https://auth.worksuitecloud.com/t/worksuite`, client `ONEAUTH_CLIENT_ID`, default
+  `cloudpanel-web`). It links your WorkSuite account to an existing panel account only when OneAuth vouches for the
+  same, verified e-mail address, then follows the OneAuth subject; it never creates an account, and an account linked
+  to another WorkSuite account is refused. You can turn it off for your account under Sign-in apps. Password,
+  passkey and the other sign-in apps keep working. Calls through the API gateway from a OneAuth user now also map to
+  the panel account linked this way. See `docs/api-manager.md`.
+- **`openapi/cloudpanel-v1.yaml`**: an OpenAPI 3.1 document of the routes the API gateway may serve, generated from the
+  route table by `openapi/generate.py`.
+- **`docs/api-manager.md`**: the registration data for WorkSuite API Manager and OneAuth (API key, audience, paths,
+  scopes, flags, OAuth clients, calls and events).
+
+### Removed
+- `@worksuite/admin-shell` and its tarball, the panel's own header (`Shell`), admin frame (`AdminShell`), app launcher,
+  command palette and theme toggle (`lib/theme`).
+
 ## [1.61.0] — 2026-12-01
 
 ### Changed

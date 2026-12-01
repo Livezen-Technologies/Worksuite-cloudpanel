@@ -7,6 +7,8 @@ import type { ReactNode } from 'react'
 import { isApiError } from './api/client'
 import { AuthProvider, useAuth } from './lib/auth'
 import { ToastProvider } from './components/Toasts'
+import { WorkSuiteApp } from '@worksuite/react'
+import { panelClient, SessionBridge } from './lib/panelClient'
 import { JobsProvider } from './api/jobs'
 import { ForgotPassword, InviteAccept, SsoCallback, Login, Register, ResetPassword, VerifyEmail } from './pages/auth/Auth'
 import { AdminLayout } from './pages/admin/AdminLayout'
@@ -76,7 +78,7 @@ export const queryClient = new QueryClient({
 function RequireAuth({ children }: { children: ReactNode }) {
   const { me, loading } = useAuth()
   const loc = useLocation()
-  if (loading) return <div className="p-8 text-muted">Loading…</div>
+  if (loading) return <div className="p-8 text-fg-muted">Loading…</div>
   if (!me) return <Navigate to="/login" replace state={{ from: loc.pathname + loc.search }} />
   return <>{children}</>
 }
@@ -202,7 +204,10 @@ export function App() {
       <ToastProvider>
         <JobsProvider>
           <BrowserRouter>
-            <AuthProvider><AppRoutes /></AuthProvider>
+            <AuthProvider>
+              {/* The shared WorkSuite root (theme, language, toasts, notifications) around the panel's own sign-in. */}
+              <SessionBridge><WorkSuiteApp client={panelClient}><AppRoutes /></WorkSuiteApp></SessionBridge>
+            </AuthProvider>
           </BrowserRouter>
         </JobsProvider>
       </ToastProvider>

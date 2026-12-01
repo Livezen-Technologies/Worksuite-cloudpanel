@@ -5,7 +5,7 @@ import { api, isApiError } from '../../api/client'
 import { homeFor, useAuth } from '../../lib/auth'
 import { passkeyError } from '../../lib/passkeys'
 import { claimSilentAttempt, rememberNext, safeNext, takeLauncherNext, takeNext, WSC_NOTICES } from '../../lib/wscAuto'
-import { useTheme } from '../../lib/theme'
+import { useTheme } from '@worksuite/react'
 import { Alert, AuthBrandPanel, AuthCard as KitCard, Button, DEFAULT_LEGAL, AuthFooter, Divider, Field, PasswordField, Small, WorkSuiteLogo, linkCls, type BrandPanelCopy } from '../../auth-kit'
 import { SecondFactorInput, secondFactorReady } from '../../components/TwoFactorSetup'
 import { Captcha, type CaptchaConfig, type CaptchaHandle } from '../../components/Captcha'
@@ -29,16 +29,15 @@ function panelFor(side: Side, host?: string): BrandPanelCopy {
 /**
  * The unified WorkSuite auth frame (F3, worksuite-cloud docs/UNIFIED-AUTH-AUDIT.md), drawn with the vendored auth kit
  * (src/auth-kit) so CloudPanel's sign-in looks like the WorkSuite ID pages: the navy brand panel from lg up,
- * the kit card, and the legal footer. The theme is the panel's own (`dmp.theme`, the header's toggle); `data-theme`
- * mirrors it for the kit's tokens and is removed when the page closes.
+ * the kit card, and the legal footer. The theme is the shared WorkSuite one (`ws-theme`, the
+ * ThemeProvider that also sets `data-theme`, which the kit's tokens read).
  */
 function AuthCard({ title, subtitle, children, footer, side = 'login' }: { title: string; subtitle: string; children: ReactNode; footer?: ReactNode; side?: Side }) {
   useDocumentTitle(title)
-  const { theme, toggle } = useTheme()
+  const { resolved: theme, setMode } = useTheme()
+  const toggle = () => setMode(theme === 'dark' ? 'light' : 'dark')
   const [host, setHost] = useState<string | undefined>(undefined)
   useEffect(() => setHost(window.location.host), [])
-  useEffect(() => { document.documentElement.setAttribute('data-theme', theme) }, [theme])
-  useEffect(() => () => document.documentElement.removeAttribute('data-theme'), [])
   const dark = theme === 'dark'
   return (
     <div className="ws-auth flex min-h-[100dvh] flex-col">

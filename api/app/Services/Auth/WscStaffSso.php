@@ -384,8 +384,11 @@ class WscStaffSso
         return $claims;
     }
 
-    /** The claims of an RS256 JWS signed by the JWKS of its `iss`, when that issuer is one of `$issuers`; else null. */
-    private function signed(string $jwt, array $issuers): ?array
+    /**
+     * The claims of an RS256 JWS signed by the JWKS of its `iss`, when that issuer is one of `$issuers`; else null.
+     * Public so the OneAuth (customer) sign-in verifies its id_tokens the same way (OneAuthSignIn).
+     */
+    public function signed(string $jwt, array $issuers): ?array
     {
         $parts = explode('.', $jwt);
         if (count($parts) !== 3) {

@@ -1,12 +1,24 @@
-import { Link, useLocation } from 'react-router'
-import { Shell, type NavItem, type RailItem } from '../../components/Shell'
+import { useState } from 'react'
+import { Link, useLocation, useNavigate } from 'react-router'
+import { AppShell, Icons, type NavSection } from '@worksuite/react'
 import { useOne } from '../../api/hooks'
+import { errorMessage } from '../../api/client'
 import { Meter } from '../../components/Card'
+import { ICONS } from '../../components/Icon'
+import { Modal } from '../../components/Overlay'
+import { PageBody } from '../../components/PageBody'
+import { useAuth } from '../../lib/auth'
+import { RouterLink } from '../../lib/panelClient'
 import { num, type R } from '../../lib/util'
 
-export interface PanelSection { id: string; label: string; icon: string; desc: string; items: NavItem[] }
+/**
+ * The customer portal ("My Cloud") inside the shared WorkSuite shell, the same header, launcher and sidebar as the
+ * admin area and every other WorkSuite app.
+ */
+export interface PanelPage { label: string; to: string; end?: boolean; icon?: string }
+export interface PanelSection { id: string; label: string; icon: string; desc: string; items: PanelPage[] }
 
-/** Same rail + section panel as the admin panel (design: User · Project overview). */
+/** The customer portal's sections, shown as headings in the shared sidebar. */
 export const PANEL_SECTIONS: PanelSection[] = [
   { id: 'dashboard', label: 'Dashboard', icon: 'grid', desc: 'Your account at a glance', items: [
     { label: 'Overview', icon: 'grid', to: '/app', end: true },
@@ -35,8 +47,19 @@ export const PANEL_SECTIONS: PanelSection[] = [
   ] },
 ]
 
-/** Flat list for the command palette and the mobile drawer. */
-export const PANEL_NAV: NavItem[] = PANEL_SECTIONS.flatMap((s) => s.items.map((it, i) => (i === 0 ? { ...it, group: s.label } : it)))
+export const PANEL_NAV: NavSection[] = PANEL_SECTIONS.map((s) => ({
+  id: s.id, label: s.label, items: s.items.map((i) => ({ id: i.to, label: i.label, href: i.to, icon: ICONS[i.icon ?? 'grid'] ?? Icons.LayoutGrid })),
+}))
+
+/** Longest matching page wins, so /app/apps/42 lights Apps; /app/new-site belongs to Host an app. */
+export function activePanelPage(pathname: string): string {
+  if (pathname.startsWith('/app/new-site')) return '/app/host'
+  let best = ''
+  PANEL_SECTIONS.forEach((s) => s.items.forEach((i) => {
+    if ((pathname === i.to || (!i.end && pathname.startsWith(i.to + '/'))) && i.to.length > best.length) best = i.to
+  }))
+  return best
+}
 
 export function usageOf(b: R | undefined, key: 'apps' | 'ram_mb' | 'storage_gb' | 'bandwidth_gb') {
   const used = num(b?.usage?.[key])
@@ -49,21 +72,75 @@ function PlanBox() {
   const apps = usageOf(b, 'apps'), ram = usageOf(b, 'ram_mb')
   const plan = typeof b?.plan === 'string' ? b.plan : b?.plan?.name
   return (
-    <div className="p-3.5 rounded-[10px] bg-head border border-line">
-      <div className="text-xs text-muted">Plan · {plan ?? '—'}</div>
-      <div className="text-[13px] font-semibold mt-1">{apps.used} of {apps.limit || '—'} apps · {(ram.used / 1024).toFixed(1)} / {(ram.limit / 1024).toFixed(0)} GB RAM</div>
+    <div className="rounded-lg border border-border bg-surface-sunken p-3">
+      <div className="text-xs text-fg-muted">Plan · {plan ?? '—'}</div>
+      <div className="mt-1 text-sm font-semibold text-fg">{apps.used} of {apps.limit || '—'} apps · {(ram.used / 1024).toFixed(1)} / {(ram.limit / 1024).toFixed(0)} GB RAM</div>
       <div className="mt-2.5"><Meter value={Math.max(apps.pct, ram.pct)} label="Plan usage" /></div>
-      <Link to="/app/billing" className="inline-flex items-center min-h-[44px] text-[13px] font-semibold">Upgrade plan</Link>
+      <Link to="/app/billing" className="inline-flex min-h-11 items-center text-sm font-semibold text-link">Upgrade plan</Link>
     </div>
+  )
+}
+
+/** Names a new organisation and moves the session into it. */
+function CreateOrgModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const { createOrg } = useAuth()
+  const [name, setName] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+  const nav = useNavigate()
+  const submit = async () => {
+    setBusy(true); setErr(null)
+    try {
+      await createOrg(name.trim())
+      onClose()
+      // The whole query cache was just dropped, so land somewhere that refetches.
+      nav('/app')
+    } catch (e) { setErr(errorMessage(e)) } finally { setBusy(false) }
+  }
+  return (
+    <Modal open={open} onClose={onClose} title="Create an organisation"
+      subtitle="A separate workspace with its own apps, domains and billing. You will be its owner, and this session switches to it."
+      footer={<>
+        <button type="button" className="btn" onClick={onClose} disabled={busy}>Cancel</button>
+        <button type="button" className="btn btn-primary" disabled={busy || name.trim().length < 2} onClick={submit}>{busy ? 'Creating…' : 'Create organisation'}</button>
+      </>}>
+      <label className="block text-sm font-medium" htmlFor="new-org-name">Organisation name</label>
+      <input id="new-org-name" className="input mt-1.5 w-full" value={name} autoFocus maxLength={120}
+        onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && name.trim().length >= 2 && !busy) submit() }} />
+      {err && <p className="mt-2 mb-0 text-sm text-danger">{err}</p>}
+    </Modal>
   )
 }
 
 export function PanelLayout() {
   const { pathname } = useLocation()
-  // Longest matching route wins, so /app/apps beats /app.
-  const active = PANEL_SECTIONS
-    .map((sec) => ({ sec, hit: Math.max(...sec.items.map((i) => (pathname === i.to || (!i.end && pathname.startsWith(i.to + '/'))) ? i.to.length : 0)) }))
-    .reduce((best, c) => (c.hit > best.hit ? c : best), { sec: pathname.startsWith('/app/new-site') ? PANEL_SECTIONS[1] : PANEL_SECTIONS[0], hit: 0 }).sec
-  const rail: RailItem[] = PANEL_SECTIONS.map((sec) => ({ label: sec.label, icon: sec.icon, to: sec.items[0].to, end: sec.items[0].end }))
-  return <Shell label={active.label} rail={rail} nav={active.items} sectionDesc={active.desc} brand={{ title: 'My Cloud', subtitle: active.label }} area="portal" touch sidebarFooter={<PlanBox />} />
+  const navigate = useNavigate()
+  const [newOrg, setNewOrg] = useState(false)
+  return (
+    <AppShell
+      appName="CloudPanel"
+      homeHref="/app"
+      navigation={PANEL_NAV}
+      activeNavId={activePanelPage(pathname)}
+      linkComponent={RouterLink}
+      search={{ onNavigate: (r) => navigate(r.url) }}
+      quickActions={[
+        { id: 'host', label: 'Host an app', icon: Icons.Rocket, onSelect: () => navigate('/app/host') },
+        { id: 'domain', label: 'Add a domain', icon: Icons.Globe, onSelect: () => navigate('/app/domains') },
+      ]}
+      helpLinks={[{ id: 'docs', label: 'Developer documentation', href: 'https://developer.worksuitecloud.com/' }]}
+      userMenuItems={[
+        { id: 'account', label: 'My Account', href: '/app/account', icon: Icons.KeyRound },
+        { id: 'billing', label: 'Billing', href: '/app/billing', icon: Icons.CreditCard },
+        { id: 'new-org', label: 'Create an organization', icon: Icons.Building2, onSelect: () => setNewOrg(true) },
+      ]}
+      sidebarFooter={<PlanBox />}
+    >
+      {/* Touch-sized controls in the customer portal, as before. */}
+      <div className="panel-touch flex min-w-0 flex-col gap-6">
+        <PageBody />
+      </div>
+      <CreateOrgModal open={newOrg} onClose={() => setNewOrg(false)} />
+    </AppShell>
+  )
 }

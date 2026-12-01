@@ -1,17 +1,20 @@
-import { Link, useLocation } from 'react-router'
-import type { ShellSection } from '@worksuite/admin-shell'
-import type { NavItem } from '../../components/Shell'
-import { AdminShell } from '../../components/AdminShell'
-import { Icon } from '../../components/Icon'
+import { useLocation, useNavigate } from 'react-router'
+import { AppShell, Icons, type NavSection } from '@worksuite/react'
+import { ICONS } from '../../components/Icon'
+import { PageBody } from '../../components/PageBody'
 import { useList } from '../../api/hooks'
 import type { R } from '../../lib/util'
+import { RouterLink } from '../../lib/panelClient'
 
 /**
- * Eight primary categories. The rail switches between them; the sidebar shows
- * only the items of the one in view, so a category's contents stay together
- * instead of competing with every other area for attention.
+ * CloudPanel's administration area inside the shared WorkSuite shell (@worksuite/react AppShell): the header with
+ * search, quick actions, notifications (active alerts), help, language, theme, organisation switcher and user menu,
+ * the universal app launcher and the sidebar all come from WorkSuite UI. The panel supplies only its navigation:
+ * nine sections, each with its pages.
  */
-export interface AdminSection { id: string; label: string; icon: string; desc: string; items: NavItem[] }
+/** A menu page: `end` pages only match exactly (an overview whose children are siblings). */
+export interface AdminPage { label: string; to: string; end?: boolean; icon?: string }
+export interface AdminSection { id: string; label: string; icon: string; desc: string; items: AdminPage[] }
 
 export const ADMIN_SECTIONS: AdminSection[] = [
   { id: 'dashboard', label: 'Dashboard', icon: 'grid', desc: 'Fleet health, alerts and quick actions', items: [
@@ -90,15 +93,9 @@ export const ADMIN_SECTIONS: AdminSection[] = [
   ] },
 ]
 
-/** Rail icons from the shared layout's set, per section id. */
-const SHELL_ICON: Record<string, string> = {
-  dashboard: 'dashboard', deploy: 'rocket', resources: 'server', hosting: 'globe', security: 'shield',
-  operations: 'activity', finance: 'card', customers: 'users', settings: 'settings',
-}
-
-/** ADMIN_SECTIONS as the shared layout's rail (label + icon) and section menus (title + pages). */
-export const SHELL_SECTIONS: ShellSection[] = ADMIN_SECTIONS.map((s) => ({
-  label: s.label, title: s.label, icon: SHELL_ICON[s.id] ?? 'dashboard', rows: s.items.map((i) => ({ href: i.to, label: i.label })),
+/** ADMIN_SECTIONS as the shared sidebar's sections (one heading per section, its pages under it). */
+export const SHELL_SECTIONS: NavSection[] = ADMIN_SECTIONS.map((s) => ({
+  id: s.id, label: s.label, items: s.items.map((i) => ({ id: i.to, label: i.label, href: i.to, icon: ICONS[i.icon ?? 'grid'] ?? Icons.LayoutGrid })),
 }))
 
 /** The menu link of the page in view: the longest matching item (an `end` item only matches exactly). */
@@ -116,28 +113,11 @@ export function currentItem(pathname: string): { section: number; to?: string } 
 }
 
 /** Flat list (all admin pages, each section's first item carrying its heading). */
-export const ADMIN_NAV: NavItem[] = ADMIN_SECTIONS.flatMap((s) =>
+export const ADMIN_NAV: (AdminPage & { group?: string })[] = ADMIN_SECTIONS.flatMap((s) =>
   s.items.map((it, i) => (i === 0 ? { ...it, group: s.label } : it)))
 
-function AlertsBell() {
-  const { rows } = useList<R>('/alerts', { status: 'active' }, { refetchInterval: 30000 })
-  const n = rows.filter((a) => !a.acknowledged_at && a.status !== 'resolved').length
-  return (
-    <Link to="/admin/monitoring" aria-label={n ? `Alerts, ${n} active` : 'Alerts'} title="Alerts" className="relative grid size-9 place-content-center rounded-full text-slate-300 no-underline hover:bg-white/10 hover:text-white">
-      <Icon name="bell" size={20} />
-      {n > 0 && (
-        <span aria-hidden="true" className="absolute right-0.5 top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-bold leading-none text-white ring-2 ring-[#111827]">
-          {n > 99 ? '99+' : n}
-        </span>
-      )}
-    </Link>
-  )
-}
-
-export function AdminLayout() {
-  const { pathname } = useLocation()
-  // A status light that cannot show a problem is worse than none, so derive it
-  // from the newest heartbeat rather than hard-coding green.
+/** A status light that cannot show a problem is worse than none, so it is derived from the newest heartbeat. */
+function ControlPlane() {
   const { rows: servers } = useList<R>('/servers', undefined, { refetchInterval: 30000 })
   const newest = servers.reduce<number>((max, s) => {
     const t = s.last_heartbeat_at ? Date.parse(String(s.last_heartbeat_at)) : 0
@@ -145,10 +125,49 @@ export function AdminLayout() {
   }, 0)
   const ageSec = newest ? (Date.now() - newest) / 1000 : Infinity
   const status = servers.length === 0
-    ? { label: 'No agents', tone: 'y' as const }
-    : ageSec < 90 ? { label: 'Live', tone: 'g' as const }
-    : ageSec < 600 ? { label: 'Delayed', tone: 'y' as const }
-    : { label: 'Stale', tone: 'r' as const }
+    ? { label: 'No agents connected', tone: 'bg-warning' }
+    : ageSec < 90 ? { label: 'Agents live', tone: 'bg-success' }
+    : ageSec < 600 ? { label: 'Agent heartbeats delayed', tone: 'bg-warning' }
+    : { label: 'Agent heartbeats stale', tone: 'bg-danger' }
+  return (
+    <div className="rounded-lg border border-border bg-surface-sunken p-3">
+      <div className="text-xs text-fg-muted">Control plane</div>
+      <div className="mt-1.5 flex items-center gap-2 text-sm font-semibold text-fg">
+        <span aria-hidden="true" className={`h-2 w-2 rounded-full ${status.tone}`} />{status.label}
+      </div>
+    </div>
+  )
+}
+
+export function AdminLayout() {
+  const { pathname } = useLocation()
+  const navigate = useNavigate()
   const cur = currentItem(pathname)
-  return <AdminShell sections={SHELL_SECTIONS} active={cur.section} current={cur.to} status={status} actions={<AlertsBell />} />
+  return (
+    <AppShell
+      appName="CloudPanel"
+      homeHref="/admin"
+      navigation={SHELL_SECTIONS}
+      activeNavId={cur.to ?? ''}
+      linkComponent={RouterLink}
+      search={{ onNavigate: (r) => navigate(r.url) }}
+      quickActions={[
+        { id: 'install', label: 'Install an application', icon: Icons.Store, onSelect: () => navigate('/admin/catalog') },
+        { id: 'server', label: 'Add a server', icon: Icons.Server, onSelect: () => navigate('/admin/servers?add=1') },
+        { id: 'project', label: 'New project', icon: Icons.Layers, onSelect: () => navigate('/admin/projects') },
+      ]}
+      helpLinks={[{ id: 'docs', label: 'Developer documentation', href: 'https://developer.worksuitecloud.com/' }]}
+      userMenuItems={[
+        { id: 'account', label: 'Panel account & API tokens', href: '/admin/account', icon: Icons.KeyRound },
+        { id: 'users', label: 'Users & Teams', href: '/admin/users', icon: Icons.Users },
+        { id: 'settings', label: 'Panel settings', href: '/admin/settings', icon: Icons.Settings },
+      ]}
+      notificationSettingsUrl="/admin/settings"
+      sidebarFooter={<ControlPlane />}
+    >
+      <div className="flex min-w-0 flex-col gap-6">
+        <PageBody />
+      </div>
+    </AppShell>
+  )
 }
