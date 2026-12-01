@@ -32,16 +32,20 @@ describe('CloudPanel on the shared WorkSuite shell', () => {
   it('the customer portal: shared header with the launcher, the portal sections and the page', async () => {
     at('/app/domains', <PanelLayout />)
     expect(await screen.findByText('page body')).toBeInTheDocument()
-    expect(screen.getByText('CloudPanel')).toBeInTheDocument()
+    expect(screen.getByText('CLOUDPANEL')).toBeInTheDocument() // product tag on the console bar
+    expect(screen.getByText('Console')).toBeInTheDocument() // customer portal badge
     expect(screen.getByRole('link', { name: /Domains & DNS/ })).toHaveAttribute('aria-current', 'page')
-    expect(screen.getByRole('link', { name: /Billing/ })).toHaveAttribute('href', '/app/billing')
+    // The other sections are rail entries; Billing is in Account's menu and the plan box links to it.
+    for (const r of ['Dashboard', 'Manage', 'Operate', 'Account']) expect(screen.getByRole('link', { name: r })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /Upgrade plan/ })).toHaveAttribute('href', '/app/billing')
     // No admin pages in the portal.
     expect(document.querySelector('a[href^="/admin"]')).toBeNull()
   })
 
-  it('the admin area: every section heading in the sidebar and the longest match lit', async () => {
+  it('the admin area: every section on the rail and the longest match lit', async () => {
     at('/admin/applications/42', <AdminLayout />)
     expect(await screen.findByText('page body')).toBeInTheDocument()
+    expect(screen.getByText('Admin')).toBeInTheDocument() // staff console badge
     for (const h of ['Dashboard', 'Deploy', 'Resources', 'Hosting', 'Security', 'Operations', 'Finance', 'Customers', 'Settings']) expect(screen.getAllByText(h).length).toBeGreaterThan(0)
     expect(screen.getByRole('link', { name: 'Applications' })).toHaveAttribute('aria-current', 'page')
   })

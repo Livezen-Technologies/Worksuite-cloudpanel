@@ -18,7 +18,7 @@ import { num, type R } from '../../lib/util'
 export interface PanelPage { label: string; to: string; end?: boolean; icon?: string }
 export interface PanelSection { id: string; label: string; icon: string; desc: string; items: PanelPage[] }
 
-/** The customer portal's sections, shown as headings in the shared sidebar. */
+/** The customer portal's sections: the shell's rail entries, each with its pages. */
 export const PANEL_SECTIONS: PanelSection[] = [
   { id: 'dashboard', label: 'Dashboard', icon: 'grid', desc: 'Your account at a glance', items: [
     { label: 'Overview', icon: 'grid', to: '/app', end: true },
@@ -47,9 +47,14 @@ export const PANEL_SECTIONS: PanelSection[] = [
   ] },
 ]
 
-export const PANEL_NAV: NavSection[] = PANEL_SECTIONS.map((s) => ({
-  id: s.id, label: s.label, items: s.items.map((i) => ({ id: i.to, label: i.label, href: i.to, icon: ICONS[i.icon ?? 'grid'] ?? Icons.LayoutGrid })),
-}))
+/** The portal sections as the shell's navigation: one rail entry each, its pages in the section menu beside it. */
+export const PANEL_NAV: NavSection[] = [{
+  id: 'portal',
+  items: PANEL_SECTIONS.map((s) => ({
+    id: s.id, label: s.label, icon: ICONS[s.icon] ?? Icons.LayoutGrid,
+    children: s.items.map((i) => ({ id: i.to, label: i.label, href: i.to, icon: ICONS[i.icon ?? 'grid'] ?? Icons.LayoutGrid })),
+  })),
+}]
 
 /** Longest matching page wins, so /app/apps/42 lights Apps; /app/new-site belongs to Host an app. */
 export function activePanelPage(pathname: string): string {

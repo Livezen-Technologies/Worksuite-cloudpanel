@@ -93,10 +93,17 @@ export const ADMIN_SECTIONS: AdminSection[] = [
   ] },
 ]
 
-/** ADMIN_SECTIONS as the shared sidebar's sections (one heading per section, its pages under it). */
-export const SHELL_SECTIONS: NavSection[] = ADMIN_SECTIONS.map((s) => ({
-  id: s.id, label: s.label, items: s.items.map((i) => ({ id: i.to, label: i.label, href: i.to, icon: ICONS[i.icon ?? 'grid'] ?? Icons.LayoutGrid })),
-}))
+/**
+ * ADMIN_SECTIONS as the shell's navigation: each section is one entry of the labelled rail, its pages the section
+ * menu beside it ("settings" sits at the bottom of the rail).
+ */
+export const SHELL_SECTIONS: NavSection[] = [{
+  id: 'admin',
+  items: ADMIN_SECTIONS.map((s) => ({
+    id: s.id, label: s.label, icon: ICONS[s.icon] ?? Icons.LayoutGrid,
+    children: s.items.map((i) => ({ id: i.to, label: i.label, href: i.to, icon: ICONS[i.icon ?? 'grid'] ?? Icons.LayoutGrid })),
+  })),
+}]
 
 /** The menu link of the page in view: the longest matching item (an `end` item only matches exactly). */
 export function currentItem(pathname: string): { section: number; to?: string } {
@@ -146,9 +153,11 @@ export function AdminLayout() {
   return (
     <AppShell
       appName="CloudPanel"
+      badge="admin"
       homeHref="/admin"
       navigation={SHELL_SECTIONS}
-      activeNavId={cur.to ?? ''}
+      // A page outside the menu (e.g. one customer) still lights its section's rail entry.
+      isNavActive={(item) => (cur.to ? item.id === cur.to : item.id === ADMIN_SECTIONS[cur.section]?.id)}
       linkComponent={RouterLink}
       search={{ onNavigate: (r) => navigate(r.url) }}
       quickActions={[

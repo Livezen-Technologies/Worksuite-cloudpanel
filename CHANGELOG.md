@@ -9,6 +9,19 @@ Dates are the dates the work landed on `main`.
 
 ## [Unreleased]
 
+## [1.62.1] — 2026-12-01
+
+### Changed
+- **The console look of the WorkSuite shell** (WorkSuite UI 7dcfea6; #269): a dark top bar with the **Admin** badge
+  in /admin (**Console** in the customer portal) and the CLOUDPANEL tag, "Go to a screen…" search, and a labelled icon
+  rail on the left: one entry per section (Dashboard, Deploy, Resources, Hosting, Security, Operations, Finance,
+  Customers, with Settings at the bottom; Dashboard, Manage, Operate and Account in the portal), its pages listed
+  beside it. "Show menu" / "Hide menu" folds the page list away. A page outside the menu (one customer) still lights
+  its section.
+
+### Fixed
+- The text on the shell's dark top bar (product tag, your name, search) is readable in the light theme (#269).
+
 ## [1.62.0] — 2026-12-01
 
 ### Changed

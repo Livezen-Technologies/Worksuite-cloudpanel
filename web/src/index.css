@@ -73,7 +73,8 @@
   --color-side: var(--side);
   --color-card: var(--card);
   --color-head: var(--head);
-  --color-fg: var(--text);
+  /* No --color-fg / --color-danger here: WorkSuite's tokens define them (same colours), and an override would
+     resolve once at the root, so the shell's console bar (tokens re-scoped to dark) would get the page's text colour. */
   --color-muted: var(--muted);
   --color-line: var(--line);
   --color-track: var(--track);
@@ -91,7 +92,6 @@
   --color-b-fg: var(--b-fg);
   --color-n-bg: var(--n-bg);
   --color-n-fg: var(--n-fg);
-  --color-danger: var(--danger);
   --color-danger-line: var(--danger-line);
   --color-code: var(--code-bg);
   --color-code-fg: var(--code-fg);
