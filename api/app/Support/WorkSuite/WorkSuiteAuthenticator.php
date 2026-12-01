@@ -11,6 +11,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
+use Symfony\Component\HttpFoundation\IpUtils;
 use Throwable;
 
 /**
@@ -34,6 +35,10 @@ class WorkSuiteAuthenticator
     {
         $auth = (string) $request->header('Authorization', '');
         if (preg_match('/^WS-API-Gateway\s+(\S+)$/', $auth, $m)) {
+            $trusted = config('worksuite.gateway.trusted_networks', []);
+            if ($trusted !== [] && ! IpUtils::checkIp((string) $request->ip(), $trusted)) {
+                throw new ApiException('unauthenticated', 'Gateway assertions are accepted only from the gateway network.', 401);
+            }
             $principal = $this->gateway->verify($m[1], $request->getMethod(), $request->getPathInfo());
         } elseif (preg_match('/^Bearer\s+([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)$/', $auth, $m) && config('worksuite.oneauth.enabled')) {
             $principal = $this->oneAuth->verify($m[1]);

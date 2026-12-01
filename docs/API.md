@@ -24,7 +24,7 @@ the organisation linked to the token's `tenant_id` (or the assertion's `org`). S
 `GET /jobs/{id}` → `{ id, type, status: queued|running|succeeded|failed|cancelled, progress 0-100, stages: [{name,status,started_at,finished_at,message}], result, error, created_at }`
 
 ## Auth
-- `GET /auth/methods` → {oneauth: bool, local_login: bool} (public; which sign-in the web app offers)
+- `GET /auth/methods` → {oneauth: bool, local_login: bool, oneauth_client: {issuer, client_id, audience} | null} (public; which sign-in the web app offers and the OneAuth client it signs in with)
 - With `LOCAL_LOGIN_ENABLED=false` the register, login and passkey-login endpoints answer 403 `forbidden` (sign in with OneAuth).
 - `POST /auth/register` {name,email,password,organization} → {token,user}
 - `POST /auth/login` {email,password,otp?,passkey?{challenge_id,credential}} → {token,user} (otp **or** a passkey assertion required when MFA on;

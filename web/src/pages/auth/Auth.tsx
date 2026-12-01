@@ -3,7 +3,7 @@ import { Link, Navigate, useLocation, useNavigate } from 'react-router'
 import { api, isApiError } from '../../api/client'
 import { homeFor, useAuth } from '../../lib/auth'
 import { passkeyError } from '../../lib/passkeys'
-import { localPath, oneAuth, oneAuthToken } from '../../lib/worksuite'
+import { configureOneAuth, localPath, oneAuth, oneAuthToken, type OneAuthConfig } from '../../lib/worksuite'
 import { unwrap } from '../../lib/format'
 import { Field } from '../../components/Card'
 
@@ -11,15 +11,19 @@ const NO_ACCESS = 'Your WorkSuite account is signed in but has no access to Clou
 
 /** Which sign-in methods the API offers (GET /auth/methods). Local sign-in is the break-glass path. */
 function useSignInMethods() {
-  const [m, setM] = useState<{ oneauth: boolean; local_login: boolean } | null>(null)
+  const [m, setM] = useState<{ oneauth: boolean; local_login: boolean; oneauth_client?: OneAuthConfig | null } | null>(null)
   useEffect(() => {
     let live = true
-    api.get('/auth/methods').then((r) => { if (live) setM(unwrap(r)) }).catch(() => { if (live) setM({ oneauth: false, local_login: true }) })
+    api.get('/auth/methods').then((r) => {
+      const v = unwrap<{ oneauth: boolean; local_login: boolean; oneauth_client?: OneAuthConfig | null }>(r)
+      // The issuer, client and audience the browser signs in with come from the API's configuration.
+      configureOneAuth(v.oneauth ? v.oneauth_client : null)
+      if (live) setM(v)
+    }).catch(() => { if (live) setM({ oneauth: false, local_login: true }) })
     return () => { live = false }
   }, [])
-  // Offer WorkSuite sign-in only when the bundle is loaded and the API accepts OneAuth tokens (ONEAUTH_ENABLED).
-  const ws = !!oneAuth()
-  return { ready: m !== null, oneauth: ws && (m?.oneauth ?? false), local: m?.local_login ?? true }
+  // Offer WorkSuite sign-in only when the API accepts OneAuth tokens (ONEAUTH_ENABLED) and names its client.
+  return { ready: m !== null, oneauth: !!(m?.oneauth && m.oneauth_client), local: m?.local_login ?? true }
 }
 
 function WorkSuiteButton({ label, onClick, disabled }: { label: string; onClick: () => void; disabled?: boolean }) {

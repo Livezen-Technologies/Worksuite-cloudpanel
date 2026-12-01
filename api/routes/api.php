@@ -20,6 +20,12 @@ Route::pattern('id', $uuid);
 Route::get('auth/methods', fn () => response()->json(['data' => [
     'oneauth' => (bool) config('worksuite.oneauth.enabled'),
     'local_login' => (bool) config('worksuite.local_login'),
+    // The OneAuth client the browser signs in with (code + PKCE); the audience makes the token's `aud` this API's.
+    'oneauth_client' => config('worksuite.oneauth.enabled') && config('worksuite.oneauth.browser.client_id') ? [
+        'issuer' => rtrim((string) config('worksuite.oneauth.browser.issuer'), '/'),
+        'client_id' => config('worksuite.oneauth.browser.client_id'),
+        'audience' => config('worksuite.oneauth.audience'),
+    ] : null,
 ]]))->middleware('throttle:api')->name('auth.methods');
 
 Route::middleware(['throttle:auth', \App\Http\Middleware\LocalLoginEnabled::class])->group(function () {

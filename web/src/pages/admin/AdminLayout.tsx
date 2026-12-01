@@ -1,61 +1,59 @@
-import { Shell, type NavItem } from '../../components/Shell'
+import { useNavigate } from 'react-router'
+import { AlertBell, Shell, type NavSection } from '../../components/Shell'
 import { useList } from '../../api/hooks'
+import { ago } from '../../lib/format'
 import type { R } from '../../lib/util'
 
 /**
- * Six primary categories, shown as the sections of WorkSuite UI's shared
- * sidebar. `icon` is the panel's own name (mobile drawer, command palette);
- * `wsIcon` is the navIcons name the shared sidebar draws.
+ * Six primary categories: the rail entries of the WorkSuite admin shell, each opening its section menu.
+ * `icon` is an @worksuite/admin-shell icon name.
  */
-export interface AdminSection { id: string; label: string; icon: string; desc: string; items: NavItem[] }
+export interface AdminSection extends NavSection { desc: string }
 
 export const ADMIN_SECTIONS: AdminSection[] = [
-  { id: 'dashboard', label: 'Dashboard', icon: 'grid', desc: 'Fleet health, alerts and quick actions', items: [
-    { label: 'Overview', to: '/admin', end: true, icon: 'grid', wsIcon: 'LayoutDashboard' },
-    { label: 'Monitoring', to: '/admin/monitoring', icon: 'pulse', wsIcon: 'Activity' },
+  { id: 'dashboard', label: 'Home', title: 'Dashboard', icon: 'dashboard', desc: 'Fleet health, alerts and quick actions', items: [
+    { label: 'Overview', to: '/admin', end: true },
+    { label: 'Monitoring', to: '/admin/monitoring' },
   ] },
   { id: 'deploy', label: 'Deploy', icon: 'rocket', desc: 'Applications, stacks, containers and images', items: [
-    { label: 'Applications', to: '/admin/applications', icon: 'rocket', wsIcon: 'Boxes' },
-    { label: 'App Catalogue', to: '/admin/catalog', icon: 'store', wsIcon: 'Store' },
-    { label: 'Compose Stacks', to: '/admin/compose', icon: 'layers', wsIcon: 'ListTree' },
-    { label: 'Containers', to: '/admin/containers', icon: 'box', wsIcon: 'Package' },
-    { label: 'Images & Registry', to: '/admin/images', icon: 'image', wsIcon: 'Files' },
+    { label: 'Applications', to: '/admin/applications' },
+    { label: 'App Catalogue', to: '/admin/catalog' },
+    { label: 'Compose Stacks', to: '/admin/compose' },
+    { label: 'Containers', to: '/admin/containers' },
+    { label: 'Images & Registry', to: '/admin/images' },
   ] },
   { id: 'resources', label: 'Resources', icon: 'server', desc: 'Servers, databases, storage and networks', items: [
-    { label: 'Servers', to: '/admin/servers', icon: 'server', wsIcon: 'Server' },
-    { label: 'Databases', to: '/admin/databases', icon: 'db', wsIcon: 'Database' },
-    { label: 'Volumes & Storage', to: '/admin/volumes', icon: 'disk', wsIcon: 'HardDrive' },
-    { label: 'Networks', to: '/admin/networks', icon: 'share', wsIcon: 'Plug' },
+    { label: 'Servers', to: '/admin/servers' },
+    { label: 'Databases', to: '/admin/databases' },
+    { label: 'Volumes & Storage', to: '/admin/volumes' },
+    { label: 'Networks', to: '/admin/networks' },
   ] },
   { id: 'hosting', label: 'Hosting', icon: 'globe', desc: 'Domains, packages and hosting customers', items: [
-    { label: 'Domains & SSL', to: '/admin/domains', icon: 'globe', wsIcon: 'Globe' },
-    { label: 'Firewall', to: '/admin/firewall', icon: 'shield', wsIcon: 'ShieldCheck' },
-    { label: 'Packages', to: '/admin/packages', icon: 'tag', wsIcon: 'Tag' },
-    { label: 'Hosting Customers', to: '/admin/customers', icon: 'users', wsIcon: 'Handshake' },
+    { label: 'Domains & SSL', to: '/admin/domains' },
+    { label: 'Firewall', to: '/admin/firewall' },
+    { label: 'Packages', to: '/admin/packages' },
+    { label: 'Hosting Customers', to: '/admin/customers' },
   ] },
-  { id: 'operations', label: 'Operations', icon: 'pulse', desc: 'Backups, logs and scheduled work', items: [
-    { label: 'Backups', to: '/admin/backups', icon: 'archive', wsIcon: 'Archive' },
-    { label: 'Logs & Terminal', to: '/admin/logs', icon: 'file', wsIcon: 'FileText' },
-    { label: 'Automation', to: '/admin/automation', icon: 'clock', wsIcon: 'Clock' },
+  { id: 'operations', label: 'Operations', icon: 'activity', desc: 'Backups, logs and scheduled work', items: [
+    { label: 'Backups', to: '/admin/backups' },
+    { label: 'Logs & Terminal', to: '/admin/logs' },
+    { label: 'Automation', to: '/admin/automation' },
   ] },
-  { id: 'settings', label: 'Settings', icon: 'gear', desc: 'Users, permissions and configuration', items: [
-    { label: 'Users & Teams', to: '/admin/users', icon: 'users', wsIcon: 'Users' },
-    { label: 'Settings', to: '/admin/settings', icon: 'gear', wsIcon: 'Settings' },
-    { label: 'Account', to: '/admin/account', icon: 'user', wsIcon: 'User' },
+  { id: 'settings', label: 'Settings', icon: 'settings', desc: 'Users, permissions and configuration', items: [
+    { label: 'Users & Teams', to: '/admin/users' },
+    { label: 'Settings', to: '/admin/settings' },
+    { label: 'Account', to: '/admin/account' },
   ] },
 ]
 
-/** Flat list, still used by the command palette and the mobile drawer. */
-export const ADMIN_NAV: NavItem[] = ADMIN_SECTIONS.flatMap((s) =>
-  s.items.map((it, i) => (i === 0 ? { ...it, group: s.label } : it)))
-
-/** Active, unacknowledged alerts: shown as the Monitoring badge in the shared sidebar. */
+/** Active, unacknowledged alerts: the Monitoring badge and the shell's bell. */
 function useActiveAlerts() {
   const { rows } = useList<R>('/alerts', { status: 'active' }, { refetchInterval: 30000 })
-  return rows.filter((a) => !a.acknowledged_at && a.status !== 'resolved').length
+  return rows.filter((a) => !a.acknowledged_at && a.status !== 'resolved')
 }
 
 export function AdminLayout() {
+  const navigate = useNavigate()
   // A status light that cannot show a problem is worse than none, so derive it
   // from the newest heartbeat rather than hard-coding green.
   const { rows: servers } = useList<R>('/servers', undefined, { refetchInterval: 30000 })
@@ -71,14 +69,23 @@ export function AdminLayout() {
     : ageSec < 600 ? { label: 'Delayed', tone: 'y' as const }
     : { label: 'Stale', tone: 'r' as const }
   const sections = ADMIN_SECTIONS.map((sec) => ({
-    id: sec.id, label: sec.label,
-    items: sec.items.map((it) => (it.to === '/admin/monitoring' && alerts ? { ...it, badge: alerts > 9 ? '9+' : alerts } : it)),
+    ...sec,
+    items: sec.items.map((it) => (it.to === '/admin/monitoring' && alerts.length ? { ...it, badge: alerts.length } : it)),
   }))
 
   return (
-    <Shell sections={sections} label="CloudPanel" home="/admin"
-      quickActions={[{ id: '/admin/catalog', label: 'Install an application' }, { id: '/admin/servers', label: 'Add a server' }, { id: 'search', label: 'Search CloudPanel (Ctrl K)' }]}
-      sidebarFooter={
+    <Shell sections={sections} badge="Admin" homeLabel="WorkSuite CloudPanel Admin home" home="/admin"
+      railLabel="CloudPanel sections" collapseKey="cloudpanel-admin-menu-collapsed"
+      bell={<AlertBell
+        alerts={alerts.map((a) => ({
+          id: String(a.id), read: false,
+          title: String(a.title ?? a.rule_name ?? a.name ?? 'Alert'),
+          body: a.detail ?? a.message ?? null,
+          time: a.triggered_at ?? a.created_at ? ago(a.triggered_at ?? a.created_at) : undefined,
+        }))}
+        onOpen={() => navigate('/admin/monitoring')} />}
+      profile={{ settings: { href: '/admin/settings' }, organization: { href: '/admin/users' } }}
+      menuHeader={
         <div className="p-3 rounded-[10px] bg-head border border-line">
           <div className="text-xs text-muted">Control plane</div>
           <div className="flex items-center gap-2 mt-1 text-[13px] font-semibold">

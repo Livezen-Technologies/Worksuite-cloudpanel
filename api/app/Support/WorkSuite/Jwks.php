@@ -19,6 +19,11 @@ class Jwks
     public static function keys(string $url, int $ttl, bool $refresh = false): array
     {
         $cacheKey = 'ws_jwks_'.sha1($url);
+        // A refetch for an unknown `kid` happens at most once a minute per key set, so tokens with made-up
+        // key ids cannot make every request call the issuer.
+        if ($refresh && ! Cache::add($cacheKey.'_refetch', 1, 60)) {
+            $refresh = false;
+        }
         $set = $refresh ? null : Cache::get($cacheKey);
         if (! is_array($set)) {
             $set = self::fetch($url);

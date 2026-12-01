@@ -1,16 +1,19 @@
 import { Link } from 'react-router'
-import { Shell, type NavItem } from '../../components/Shell'
+import { Shell, type NavSection } from '../../components/Shell'
 import { useOne } from '../../api/hooks'
 import { Meter } from '../../components/Card'
 import { num, type R } from '../../lib/util'
 
-export const PANEL_NAV: NavItem[] = [
-  { label: 'My apps', to: '/app', end: true, icon: 'box', wsIcon: 'Boxes' },
-  { label: 'Host an app', to: '/app/host', icon: 'rocket', wsIcon: 'Upload' },
-  { label: 'Domains', to: '/app/domains', icon: 'globe', wsIcon: 'Globe' },
-  { label: 'Backups', to: '/app/backups', icon: 'archive', wsIcon: 'Archive' },
-  { label: 'Billing', to: '/app/billing', icon: 'tag', wsIcon: 'CreditCard' },
-  { label: 'Account', to: '/app/account', icon: 'user', wsIcon: 'User' },
+/** The customer panel's rail: one entry per area; "Apps" opens a menu with its two pages. */
+export const PANEL_SECTIONS: NavSection[] = [
+  { id: 'apps', label: 'Apps', icon: 'package', title: 'My apps', items: [
+    { label: 'My apps', to: '/app', end: true },
+    { label: 'Host an app', to: '/app/host' },
+  ] },
+  { id: 'domains', label: 'Domains', icon: 'globe', items: [{ label: 'Domains', to: '/app/domains' }] },
+  { id: 'backups', label: 'Backups', icon: 'download', items: [{ label: 'Backups', to: '/app/backups' }] },
+  { id: 'billing', label: 'Billing', icon: 'card', items: [{ label: 'Billing', to: '/app/billing' }] },
+  { id: 'account', label: 'Account', icon: 'user', items: [{ label: 'Account', to: '/app/account' }] },
 ]
 
 export function usageOf(b: R | undefined, key: 'apps' | 'ram_mb' | 'storage_gb' | 'bandwidth_gb') {
@@ -34,6 +37,7 @@ function PlanBox() {
 }
 
 export function PanelLayout() {
-  return <Shell sections={[{ id: 'panel', items: PANEL_NAV }]} label="My Cloud" home="/app" touch
-    quickActions={[{ id: '/app/host', label: 'Host an app' }, { id: '/app/new-site', label: 'New site' }]} sidebarFooter={<PlanBox />} />
+  return <Shell sections={PANEL_SECTIONS} badge="Console" homeLabel="WorkSuite CloudPanel Console home" home="/app"
+    railLabel="My Cloud" collapseKey="cloudpanel-console-menu-collapsed" touch menuHeader={<PlanBox />}
+    profile={{ settings: { href: '/app/account' }, billing: { href: '/app/billing' } }} />
 }

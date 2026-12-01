@@ -1,44 +1,46 @@
 # WorkSuite integration
 
-CloudPanel (registry app id `cloudpanel`) follows the WorkSuite integration standard: the shared WorkSuite UI shell,
-sign-in through WorkSuite OneAuth, and an API that accepts OneAuth access tokens and WorkSuite API Manager identity
-assertions.
+CloudPanel (launcher id `panel`) follows the WorkSuite integration standard: the WorkSuite admin layout
+(`@worksuite/admin-shell`), sign-in through WorkSuite OneAuth, and an API that accepts OneAuth access tokens and WorkSuite
+API Manager identity assertions.
 
-## Shared UI (WorkSuite UI)
+## Layout (@worksuite/admin-shell 0.1.11)
 
-WorkSuite UI is not on a package registry yet, so the web app vendors its standalone bundle:
+The web app depends on `"@worksuite/admin-shell": "file:vendor/worksuite-admin-shell-0.1.11.tgz"` (the package's
+vendored-tarball install: no GitHub credentials needed where `npm ci` runs). To upgrade, replace the `.tgz` in
+`web/vendor/` with the new release's, change the path in `web/package.json` and run `npm install`.
 
-| File | Purpose |
-| --- | --- |
-| `web/public/worksuite-ui/worksuite-ui.iife.js`, `worksuite-ui.css` | Custom elements `<ws-app-header>`, `<ws-app-sidebar>`, `<ws-app-launcher>` and the OneAuth client (`window.WorkSuiteUI.client`) |
-| `web/public/worksuite-ui/WORKSUITE_UI_VERSION` | The Worksuite-UI commit the files were built from |
-| `web/scripts/sync-worksuite-ui.sh` | Update in one command, from a Worksuite-UI checkout next to this repository (`WORKSUITE_UI_DIR`, `WORKSUITE_UI_REF`) |
+`web/src/components/Shell.tsx` (the root layout of `/admin` and `/app`) renders the package's `ShellFrame`, as WorkSuite
+Domain and every WorkSuite admin do: the dark top bar (`#111827`) with the WorkSuite wordmark, the badge and the product
+tag `CLOUDPANEL`, "Go to a screen…" (`JumpSearch`), the 9-dot `AppLauncher` (tiles from OneAuth's shared feed via
+`fetchLauncherApps({ selfId: 'panel' })`, with the package's fallback list), `ThemeButton` and `UserProfileMenu` (the
+signed-in user, role and organisation; sign-out ends the panel session and then the OneAuth session); the labelled icon
+rail ("Show menu", then one entry per section), the section menu and the phone drawer.
 
-`web/index.html` configures it:
+| Area | Badge | Rail sections |
+| --- | --- | --- |
+| `/admin` (staff) | Admin | Home (Overview, Monitoring), Deploy, Resources, Hosting, Operations, Settings; the alert count is the Monitoring badge and the bell; the control-plane status sits above the section menu |
+| `/app` (hosting customers) | Console | Apps (My apps, Host an app), Domains, Backups, Billing, Account; plan usage sits above the section menu |
 
-```html
-<meta name="worksuite-config" content='{"appId":"cloudpanel","issuer":"https://auth.worksuitecloud.com","clientId":"cloudpanel-web"}'>
-<link rel="stylesheet" href="/worksuite-ui/worksuite-ui.css">
-<script src="/worksuite-ui/worksuite-ui.iife.js" data-no-auth defer></script>
-```
-
-`web/src/components/Shell.tsx` (the root layout of `/admin` and `/app`) renders `<ws-app-header app-name="CloudPanel">` and
-`<ws-app-sidebar nav='[…]'>`: the app launcher, global search, organisation switcher, notifications, help, theme and user
-menu are WorkSuite's, the same in every app. Sidebar icons are `navIcons` names from `@worksuite/icons`
-(`wsIcon` in `AdminLayout.tsx` / `PanelLayout.tsx`); the panel's own icons are Lucide too. Panel colours (`--bg`, `--card`,
-`--text`, `--muted`, `--line`, `--accent`…) resolve to WorkSuite UI tokens when the bundle is loaded. The panel keeps its
-own Ctrl/⌘K command palette (panel search), the mobile drawer and the sidebar footer (plan usage, agent status, sign-out).
-
-`data-no-auth` keeps the bundle from redirecting by itself: the panel decides, because it still has a break-glass local
-sign-in (below).
+Wiring: `web/src/index.css` imports `@worksuite/admin-shell/shell.css` and has `@source` on the package's `src` so the
+app's Tailwind v4 build generates its classes; dark mode is the `.dark` class (`classThemeAdapter('dmp.theme')`, applied
+before first paint in `index.html`). Links go through react-router (`ShellRouterProvider`). The favicon is the launcher
+tile (`assets/app-icons/panel.svg`). The panel keeps its own Ctrl/⌘K command palette, which also searches servers,
+containers and applications through the API.
 
 ## Sign-in (OneAuth)
 
-- Register an OAuth client `cloudpanel-web` (public, PKCE) in OneAuth with redirect URI `https://<panel>/auth/callback`
-  and post-logout URI `https://<panel>/login`, allowed to request the `cloudpanel` API audience.
-- "Sign in with WorkSuite" runs authorization code + PKCE (S256) through WorkSuite UI's client; `/auth/callback` completes
-  it. Tokens stay in the tab's session storage and are refreshed by the client. Sign-out of a OneAuth session is global
-  (OneAuth RP-initiated logout).
+- Register an OAuth client `cloudpanel-web` (public, PKCE) in OneAuth's `worksuite` tenant with redirect URI
+  `https://<panel>/auth/callback` and post-logout URI `https://<panel>/login`, allowed to request the `cloudpanel` API
+  audience (an API registered in the tenant with identifier `cloudpanel`).
+- `GET /api/v1/auth/methods` tells the web app the client to use: `oneauth_client: {issuer, client_id, audience}` from
+  `ONEAUTH_BROWSER_ISSUER` (default `https://auth.worksuitecloud.com/t/worksuite`, the per-tenant issuer of the central
+  realm), `ONEAUTH_CLIENT_ID` (default `cloudpanel-web`) and `ONEAUTH_AUDIENCE`.
+- "Sign in with WorkSuite" (`web/src/lib/worksuite.ts`) runs authorization code + PKCE (S256): discovery at
+  `<issuer>/.well-known/openid-configuration`, `audience=cloudpanel` on the authorize request (OneAuth puts it in the access
+  token's `aud`; without it the API would refuse the token), `state`, `nonce`, the RFC 9207 `iss` check on the way back, and
+  the code exchange at `/auth/callback`. Tokens are kept in local storage and refreshed with the refresh token (OneAuth
+  rotates it). Signing out of a OneAuth session goes through OneAuth's RP-initiated logout (`/oauth/logout`).
 - "Create an account" opens OneAuth registration (`prompt=create`).
 
 ### Break-glass / local accounts
@@ -51,7 +53,7 @@ the sign-in page goes straight to OneAuth. Existing panel API tokens (Sanctum) k
 
 With `ONEAUTH_ENABLED=true`, `Authorization: Bearer <jwt>` is verified per OneAuth's contract (`worksuite_auth`
 `docs/api-contract.md` §1): header `typ: at+jwt`, RS256/ES256 signature from `<iss>/oauth/jwks` (cached 1 h, refetched once
-on an unknown `kid`), `iss` one of `ONEAUTH_ISSUERS` (default `https://auth.worksuitecloud.com/t/*`, every per-tenant
+on an unknown `kid`, at most once a minute per key set), `iss` one of `ONEAUTH_ISSUERS` (default `https://auth.worksuitecloud.com/t/*`, every per-tenant
 issuer), `aud` containing `ONEAUTH_AUDIENCE` (default `cloudpanel`), `exp`/`nbf` (30 s leeway), `sub` and `tenant_id`.
 Anything else that is not a JWT falls through to Sanctum.
 
@@ -95,8 +97,9 @@ Then: `org` → the linked organisation; `sub` → `users.oneauth_subject` (a On
 service accounts and certificates: link a service user with `php artisan worksuite:link-user <email> cred:<id>`);
 `scopes` → abilities as above; CloudPanel's role checks still apply. Anonymous assertions are refused.
 
-Only expose the upstream to the gateway over its trusted path (private network or mTLS): the contract requires it, and the
-panel does not check the network itself.
+The contract also requires that the assertion came over the trusted path (private network or mTLS). Expose the upstream
+to the gateway only that way, and set `APIM_GATEWAY_TRUSTED_NETWORKS` (CIDRs) so the API itself refuses assertions from any
+other address (the client address as Laravel sees it: configure trusted proxies when a load balancer sits in front).
 
 ## Environment
 
@@ -107,14 +110,18 @@ panel does not check the network itself.
 | `ONEAUTH_AUDIENCE` | `cloudpanel` | Required `aud` |
 | `ONEAUTH_JWKS_URL` | `<iss>/oauth/jwks` | Fixed JWKS URL |
 | `ONEAUTH_FIRST_PARTY_CLIENTS` | `cloudpanel-web` | Clients whose user tokens get the full role |
+| `ONEAUTH_BROWSER_ISSUER`, `ONEAUTH_CLIENT_ID` | `https://auth.worksuitecloud.com/t/worksuite`, `cloudpanel-web` | The web app's sign-in (reported by `GET /auth/methods`) |
 | `ONEAUTH_LINK_BY_EMAIL`, `ONEAUTH_PROVISION`, `ONEAUTH_PROVISION_ROLE` | `true`, `false`, `viewer` | First sign-in linking / provisioning |
 | `APIM_GATEWAY_ASSERTIONS` | `false` | Accept API Manager assertions |
 | `APIM_GATEWAY_ISSUER`, `APIM_GATEWAY_AUDIENCE`, `APIM_GATEWAY_JWKS_URL` | `https://api.worksuitecloud.com`, `cloudpanel`, issuer JWKS | Assertion checks |
+| `APIM_GATEWAY_TRUSTED_NETWORKS` | empty | CIDRs the gateway connects from; assertions from elsewhere are refused |
 | `LOCAL_LOGIN_ENABLED` | `true` | Password / passkey / self-registration (break-glass) |
 
 ## Known gaps
 
-- The vendored WorkSuite UI bundle is a build artifact (commit in `WORKSUITE_UI_VERSION`) until WorkSuite UI is published.
-- The shared header's search covers WorkSuite's global search; panel-specific search is the Ctrl/⌘K palette.
-- Panel alerts are not yet published to WorkSuite notifications (no notification-publish API in the contracts).
+- The launcher tiles come from OneAuth's public feed (`https://account.worksuitecloud.com`): a CSP on the panel needs
+  `connect-src` and `img-src` for it. CloudPanel's tile (`panel`) is in the feed and in the package's fallback list.
+- Panel alerts show in the shell's bell but are not yet published to WorkSuite notifications (no notification-publish API
+  in the contracts).
+- `@worksuite/admin-shell` 0.1.12 exists (it only adds the Accounting tile); the panel pins 0.1.11.
 - The agent (`agent/`) is a headless Go daemon with its own mTLS/HMAC protocol; it has no UI and is unaffected.

@@ -27,6 +27,12 @@ return [
         // Create a local user (role below) on first sign-in when the tenant is linked but the user is not.
         'provision' => (bool) env('ONEAUTH_PROVISION', false),
         'provision_role' => env('ONEAUTH_PROVISION_ROLE', 'viewer'),
+        // The web app's sign-in (reported by GET /auth/methods): the per-tenant issuer it sends people to
+        // (the WorkSuite central realm is the tenant `worksuite`) and its public PKCE client.
+        'browser' => [
+            'issuer' => env('ONEAUTH_BROWSER_ISSUER', 'https://auth.worksuitecloud.com/t/worksuite'),
+            'client_id' => env('ONEAUTH_CLIENT_ID', 'cloudpanel-web'),
+        ],
     ],
 
     'gateway' => [
@@ -37,6 +43,9 @@ return [
         'audience' => env('APIM_GATEWAY_AUDIENCE', 'cloudpanel'),
         // Default: <issuer>/.well-known/apim-gateway-jwks.json
         'jwks_url' => env('APIM_GATEWAY_JWKS_URL', ''),
+        // Networks the gateway reaches this API from (CIDRs, comma separated). When set, an assertion from any other
+        // address is refused (§8: "the request came over its trusted network path"). Empty: enforce it in the network.
+        'trusted_networks' => $csv('APIM_GATEWAY_TRUSTED_NETWORKS'),
     ],
 
     // Password, passkey and self-registration endpoints (break-glass / demo). Set false once OneAuth is live.

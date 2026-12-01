@@ -273,4 +273,33 @@ class WorkSuiteAuthTest extends TestCase
         $this->api($token)->getJson('/api/v1/me')->assertOk();
         $this->assertInstanceOf(Organization::class, Organization::first());
     }
+
+    public function test_auth_methods_names_the_browser_client_and_audience(): void
+    {
+        $this->getJson('/api/v1/auth/methods')->assertOk()
+            ->assertJsonPath('data.oneauth_client.issuer', 'https://auth.worksuitecloud.com/t/worksuite')
+            ->assertJsonPath('data.oneauth_client.client_id', 'cloudpanel-web')
+            ->assertJsonPath('data.oneauth_client.audience', 'cloudpanel');
+        config(['worksuite.oneauth.enabled' => false]);
+        $this->getJson('/api/v1/auth/methods')->assertOk()->assertJsonPath('data.oneauth', false)->assertJsonPath('data.oneauth_client', null);
+    }
+
+    public function test_unknown_kids_refetch_at_most_once_a_minute(): void
+    {
+        $this->linked();
+        $this->as('Bearer '.$this->accessToken())->getJson('/api/v1/me')->assertOk();
+        $before = $this->fetches;
+        $this->as('Bearer '.$this->accessToken([], ['kid' => 'made-up-1']))->getJson('/api/v1/me')->assertStatus(401);
+        $this->as('Bearer '.$this->accessToken([], ['kid' => 'made-up-2']))->getJson('/api/v1/me')->assertStatus(401);
+        $this->assertSame($before + 1, $this->fetches);
+    }
+
+    public function test_gateway_assertions_only_from_trusted_networks_when_configured(): void
+    {
+        $this->linked();
+        config(['worksuite.gateway.trusted_networks' => ['10.20.0.0/16']]);
+        $this->as('WS-API-Gateway '.$this->assertion('GET', '/api/v1/servers'))->getJson('/api/v1/servers')->assertStatus(401);
+        $this->withServerVariables(['REMOTE_ADDR' => '10.20.3.4']);
+        $this->as('WS-API-Gateway '.$this->assertion('GET', '/api/v1/servers'))->getJson('/api/v1/servers')->assertOk();
+    }
 }

@@ -1,5 +1,7 @@
 node_modules/
 vendor/
+# The web app commits its vendored npm tarballs (@worksuite/admin-shell).
+!/web/vendor/
 dist/
 /agent/bin/
 .env

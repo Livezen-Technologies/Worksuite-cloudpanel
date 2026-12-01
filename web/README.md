@@ -20,12 +20,13 @@ npm test         # vitest + Testing Library
 - `src/components/` — StatTile, Badge (always a word), Card, DataTable, Drawer/Modal/ConfirmDialog (typed confirmation), Toasts, Tabs, StepWizard, CommandPalette (Ctrl/⌘K → `/search`), SVG charts, LogView, Terminal, CodeEditor.
 - `src/pages/admin/*`, `src/pages/app/*`, `src/pages/auth/*`.
 
-## WorkSuite UI
-The header (app launcher, search, organisation switcher, notifications, theme, user menu) and sidebar are WorkSuite UI's
-`<ws-app-header>` / `<ws-app-sidebar>`, from the bundle vendored in `public/worksuite-ui/` (update: `scripts/sync-worksuite-ui.sh`).
-Sign-in goes through WorkSuite OneAuth (code + PKCE, `/auth/callback`); local sign-in is the break-glass path.
-See `../docs/worksuite-integration.md`.
+## Layout
+The root layouts of `/admin` and `/app` are the WorkSuite admin layout, `@worksuite/admin-shell` 0.1.11 (`ShellFrame`, from
+the tarball in `vendor/`): dark top bar with the launcher, "Go to a screen…", theme and user menu; labelled icon rail,
+section menu and phone drawer. See `../docs/worksuite-integration.md`.
+Sign-in goes through WorkSuite OneAuth (code + PKCE, `/auth/callback`, `src/lib/worksuite.ts`); local sign-in is the
+break-glass path.
 
-Themes: CSS variables on `:root` / `.dark` mapped to Tailwind tokens, resolved to WorkSuite UI tokens; the theme is
-WorkSuite's central preference (header theme menu).
+Themes: CSS variables on `:root` / `.dark` mapped to Tailwind tokens; the shell's theme button toggles `.dark`
+(stored in localStorage `dmp.theme`).
 Role routing: `owner|developer|billing` land on `/app`, others on `/admin`.

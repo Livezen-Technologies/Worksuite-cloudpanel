@@ -1,50 +1,55 @@
 import {
-  Activity, Archive, Box, Check, ChevronRight, CircleUser, Clock, Copy, Database, FileText, Globe, HardDrive,
-  Image, Layers, LayoutDashboard, LogOut, Menu, Moon, Rocket, Search, Bell, Server, Settings, Share2,
-  ShieldCheck, Store, Sun, Tag, Users, X,
-} from 'lucide-react'
+  ArchiveBoxIcon, ArrowRightStartOnRectangleIcon, Bars3Icon, BellIcon, BoltIcon, BuildingStorefrontIcon,
+  CheckIcon, ChevronRightIcon, CircleStackIcon, ClockIcon, CloudIcon, Cog6ToothIcon, CubeIcon,
+  DocumentDuplicateIcon, DocumentTextIcon, GlobeAltIcon, MagnifyingGlassIcon, MoonIcon, PhotoIcon,
+  RocketLaunchIcon, ServerStackIcon, ShareIcon, ShieldCheckIcon, Squares2X2Icon, SunIcon,
+  TagIcon, UserCircleIcon, UserGroupIcon, XMarkIcon,
+} from '@heroicons/react/24/outline'
 import type { ComponentType, SVGProps } from 'react'
 
-type IconComponent = ComponentType<SVGProps<SVGSVGElement> & { size?: number | string; strokeWidth?: number | string }>
+type IconComponent = ComponentType<SVGProps<SVGSVGElement>>
 
 /**
- * Named icons for navigation and buttons, drawn from Lucide: the icon set of
- * WorkSuite UI (@worksuite/icons), so the panel and the shared header,
- * launcher and sidebar speak one icon language. The name keys and the
- * component's props are unchanged, so call sites are untouched.
+ * Named icons for navigation and buttons.
+ *
+ * These were hand-drawn paths, which meant every new name had to be drawn by
+ * hand and the set drifted in weight and detail. They now map onto Heroicons,
+ * which Tailwind Plus is drawn against, so the panel and any component taken
+ * from that kit share one icon language. The name keys and the component's
+ * props are unchanged, so call sites are untouched.
  */
 const ICONS: Record<string, IconComponent> = {
-  logo: Box,
-  search: Search,
-  bell: Bell,
-  menu: Menu,
-  close: X,
-  sun: Sun,
-  moon: Moon,
-  copy: Copy,
-  check: Check,
-  chevron: ChevronRight,
-  logout: LogOut,
-  grid: LayoutDashboard,
-  server: Server,
-  box: Box,
-  rocket: Rocket,
-  store: Store,
-  layers: Layers,
-  image: Image,
-  share: Share2,
-  disk: HardDrive,
-  globe: Globe,
-  shield: ShieldCheck,
-  db: Database,
-  archive: Archive,
-  pulse: Activity,
-  file: FileText,
-  clock: Clock,
-  users: Users,
-  tag: Tag,
-  gear: Settings,
-  user: CircleUser,
+  logo: CubeIcon,
+  search: MagnifyingGlassIcon,
+  bell: BellIcon,
+  menu: Bars3Icon,
+  close: XMarkIcon,
+  sun: SunIcon,
+  moon: MoonIcon,
+  copy: DocumentDuplicateIcon,
+  check: CheckIcon,
+  chevron: ChevronRightIcon,
+  logout: ArrowRightStartOnRectangleIcon,
+  grid: Squares2X2Icon,
+  server: ServerStackIcon,
+  box: CubeIcon,
+  rocket: RocketLaunchIcon,
+  store: BuildingStorefrontIcon,
+  layers: Squares2X2Icon,
+  image: PhotoIcon,
+  share: ShareIcon,
+  disk: CloudIcon,
+  globe: GlobeAltIcon,
+  shield: ShieldCheckIcon,
+  db: CircleStackIcon,
+  archive: ArchiveBoxIcon,
+  pulse: BoltIcon,
+  file: DocumentTextIcon,
+  clock: ClockIcon,
+  users: UserGroupIcon,
+  tag: TagIcon,
+  gear: Cog6ToothIcon,
+  user: UserCircleIcon,
 }
 
 export function Icon({ name, size = 18, className }: { name: keyof typeof ICONS | string; size?: number; className?: string }) {
