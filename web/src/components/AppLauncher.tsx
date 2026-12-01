@@ -4,7 +4,7 @@ import type { Me } from '../api/types'
 
 /**
  * Staff SSO: the shared WorkSuite Cloud launcher feed, read with @worksuite/admin-shell's reader (feed URL, parser
- * and the 13-tile fallback, Meet included since 0.1.10, are shared by every WorkSuite admin). Sections as decided on 2026-12-01 (D2: Staff tools /
+ * and the built-in fallback, 13 tiles with Meet as of 0.1.11, are shared by every WorkSuite admin). Sections as decided on 2026-12-01 (D2: Staff tools /
  * Products); a `group` sent by the feed wins.
  */
 export const LAUNCHER_FEED = SHARED_FEED

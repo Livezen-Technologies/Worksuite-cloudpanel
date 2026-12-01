@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { FALLBACK_APPS as SHELL_FALLBACK_APPS } from '@worksuite/admin-shell'
 import { AppLauncher, FALLBACK_APPS, LAUNCHER_FEED, isStaff, resetLauncherCache } from '../components/AppLauncher'
 import type { Me } from '../api/types'
 
@@ -33,8 +34,10 @@ describe('AppLauncher (staff SSO)', () => {
     render(<AppLauncher />)
     await userEvent.click(screen.getByRole('button', { name: 'Apps' }))
     expect((await screen.findAllByRole('link')).length).toBe(FALLBACK_APPS.length)
-    // admin-shell 0.1.10: the 12 staff tiles plus Meet, which sits under "Customer apps".
-    expect(FALLBACK_APPS).toHaveLength(13)
+    // The shell's built-in list (admin-shell 0.1.11: the 12 staff tiles plus Meet, under "Customer apps"). CloudPanel
+    // is in it, so selfId adds no EXTRA_APPS tile.
+    expect(FALLBACK_APPS).toHaveLength(SHELL_FALLBACK_APPS.length)
+    expect(FALLBACK_APPS.map((a) => a.id)).toEqual(SHELL_FALLBACK_APPS.map((a) => a.id))
     expect(FALLBACK_APPS.find((a) => a.id === 'meet')).toMatchObject({ url: 'https://meet.worksuitecloud.com/', group: 'Customer apps' })
     expect(screen.getByRole('link', { name: /Meet/ })).toBeTruthy()
     expect(screen.getByText('Products')).toBeTruthy()

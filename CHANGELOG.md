@@ -44,6 +44,11 @@ Dates are the dates the work landed on `main`.
 - With both set up, the staff SSO button reads "WorkSuite Cloud staff sign-in". The staff SSO itself (`WSC_*`,
   provisioning, launcher sign-in, its back-channel logout) is unchanged; it now shares the token checks
   (`OidcTokens`) with Sign in with WorkSuite.
+- **`@worksuite/admin-shell` 0.1.11** (`web/vendor/worksuite-admin-shell-0.1.11.tgz`, replacing the 0.1.10 build
+  vendored in 1.62.0), the shared library's released version (#268). It adds `UserProfilePanel`, `subtitle` and
+  `buttonName` on the profile menu, a static build for apps without React and the WorkSuite Domain tiles (only for an
+  app that names itself, so CloudPanel's launcher keeps its 13 built-in tiles). Nothing changes on screen; the
+  launcher test now counts the tiles from the shell's own list.
 
 ## [1.62.0] — 2026-12-01
 
