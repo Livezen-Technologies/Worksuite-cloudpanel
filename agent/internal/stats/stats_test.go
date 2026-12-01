@@ -62,3 +62,151 @@ func TestInventory(t *testing.T) {
 		t.Fatalf("%+v", inv)
 	}
 }
+
+// A host whose data lives on a second array must report both filesystems, and
+// report each array once: before per-mount reporting the panel showed only the
+// root figure, so a node with 2.2 TB looked like it had 498 GB.
+func TestDisksReportsEveryArrayOnce(t *testing.T) {
+	d := t.TempDir()
+	root := filepath.Join(d, "root")
+	data := filepath.Join(d, "data")
+	bind := filepath.Join(d, "bind")
+	dkr := filepath.Join(d, "dockervol")
+	for _, p := range []string{root, data, bind, dkr} {
+		if err := os.MkdirAll(p, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mounts := "proc /proc proc rw 0 0\n" +
+		"tmpfs /run tmpfs rw 0 0\n" +
+		"/dev/loop0 /snap/core squashfs ro 0 0\n" +
+		"overlay /var/lib/docker/overlay2/abc/merged overlay rw 0 0\n" +
+		"/dev/md3 " + root + " ext4 rw 0 0\n" +
+		"/dev/md10 " + data + " ext4 rw 0 0\n" +
+		"/dev/md3 " + bind + " ext4 rw 0 0\n" +
+		"/dev/sdz /var/lib/docker/volumes ext4 rw 0 0\n"
+	os.WriteFile(filepath.Join(d, "mounts"), []byte(mounts), 0o644)
+
+	got := (&Sampler{ProcRoot: d}).Disks()
+	if len(got) != 2 {
+		t.Fatalf("want 2 filesystems, got %d: %+v", len(got), got)
+	}
+	devs := map[string]string{}
+	for _, x := range got {
+		if devs[x.Device] != "" {
+			t.Fatalf("device %s reported twice", x.Device)
+		}
+		devs[x.Device] = x.Mount
+		if x.SizeMB <= 0 || x.UsedPct < 0 || x.UsedPct > 100 {
+			t.Fatalf("implausible %+v", x)
+		}
+		if x.FSType != "ext4" {
+			t.Fatalf("fstype %q", x.FSType)
+		}
+	}
+	if devs["/dev/md3"] == "" || devs["/dev/md10"] == "" {
+		t.Fatalf("both arrays expected, got %v", devs)
+	}
+	if devs["/dev/md3"] == bind {
+		t.Fatalf("the bind mount won over the real mount point")
+	}
+	// Largest first, so the panel can show the biggest array at a glance.
+	if got[0].SizeMB < got[1].SizeMB {
+		t.Fatalf("not sorted by size: %+v", got)
+	}
+}
+
+func TestSampleCarriesDisks(t *testing.T) {
+	d := t.TempDir()
+	os.MkdirAll(filepath.Join(d, "net"), 0o755)
+	os.WriteFile(filepath.Join(d, "meminfo"), []byte("MemTotal: 1000 kB\nMemAvailable: 250 kB\n"), 0o644)
+	os.WriteFile(filepath.Join(d, "net/dev"), []byte(""), 0o644)
+	os.WriteFile(filepath.Join(d, "stat"), []byte("cpu  100 0 100 800 0 0 0 0 0 0\n"), 0o644)
+	os.WriteFile(filepath.Join(d, "mounts"), []byte("/dev/md3 "+d+" ext4 rw 0 0\n"), 0o644)
+	if st := (&Sampler{ProcRoot: d, DiskPath: d}).Sample(); len(st.Disks) != 1 {
+		t.Fatalf("disks not sampled: %+v", st.Disks)
+	}
+}
+
+func TestUnescapeMount(t *testing.T) {
+	if got := unescapeMount(`/mnt/my\040disk`); got != "/mnt/my disk" {
+		t.Fatalf("got %q", got)
+	}
+	if got := unescapeMount("/mnt/plain"); got != "/mnt/plain" {
+		t.Fatalf("got %q", got)
+	}
+}
+
+// A one-shot stats answer has no precpu_stats: CPU comes from the previous
+// sample this agent kept, and the first sample reads 0.
+func TestCPUSinceUsesThePreviousSample(t *testing.T) {
+	s := &docker.StatsSample{}
+	s.CPUStats.CPUUsage.TotalUsage, s.CPUStats.SystemUsage, s.CPUStats.OnlineCPUs = 100, 1000, 1
+	if got := cpuSince("x1", s); got != 0 {
+		t.Fatalf("first sample %v", got)
+	}
+	s.CPUStats.CPUUsage.TotalUsage, s.CPUStats.SystemUsage = 300, 2000
+	if got := round(cpuSince("x1", s)); got != 20 {
+		t.Fatalf("second sample %v", got)
+	}
+}
+
+// Stats are asked for one-shot, and a list Docker cannot answer goes out as
+// null (the panel keeps the last one), never as an empty list.
+func TestInventoryOneShotAndUnknownLists(t *testing.T) {
+	mux := http.NewServeMux()
+	oneShot := ""
+	mux.HandleFunc("GET /containers/json", func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode([]map[string]any{{"Id": "c9", "Names": []string{"/web"}, "Image": "nginx", "State": "running", "Created": 1700000000}})
+	})
+	mux.HandleFunc("GET /containers/c9/json", func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(map[string]any{"Id": "c9", "State": map[string]any{}})
+	})
+	mux.HandleFunc("GET /containers/c9/stats", func(w http.ResponseWriter, r *http.Request) {
+		oneShot = r.URL.Query().Get("one-shot")
+		json.NewEncoder(w).Encode(map[string]any{"memory_stats": map[string]any{"usage": 1 << 20}})
+	})
+	mux.HandleFunc("GET /images/json", func(w http.ResponseWriter, r *http.Request) { http.Error(w, "busy", 500) })
+	mux.HandleFunc("GET /networks", func(w http.ResponseWriter, r *http.Request) { json.NewEncoder(w).Encode([]map[string]any{}) })
+	mux.HandleFunc("GET /volumes", func(w http.ResponseWriter, r *http.Request) { http.Error(w, "busy", 500) })
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	dc := &docker.Client{HTTP: srv.Client(), Base: srv.URL}
+	inv, err := CollectInventory(context.Background(), dc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if oneShot != "true" {
+		t.Fatalf("one-shot=%q", oneShot)
+	}
+	if inv.Images != nil || inv.Volumes != nil || inv.Networks == nil {
+		t.Fatalf("images %v volumes %v networks %v", inv.Images, inv.Volumes, inv.Networks)
+	}
+}
+
+// DEVOPS 1c: a restart loop and an OOM kill are visible to the panel (restart count, exit code, OOMKilled).
+func TestInventoryReportsRestartsExitCodeAndOOM(t *testing.T) {
+	mux := http.NewServeMux()
+	j := func(v any) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) { json.NewEncoder(w).Encode(v) }
+	}
+	mux.Handle("GET /containers/json", j([]map[string]any{{"Id": "db1", "Names": []string{"/db-ent-pmm-db"}, "Image": "mariadb:11", "State": "restarting", "Created": 1700000000}}))
+	mux.Handle("GET /containers/db1/json", j(map[string]any{"Id": "db1", "RestartCount": 7,
+		"State": map[string]any{"Status": "restarting", "ExitCode": 137, "OOMKilled": true, "StartedAt": "2026-11-29T18:59:01.123456789Z", "FinishedAt": "0001-01-01T00:00:00Z"}}))
+	mux.Handle("GET /images/json", j([]map[string]any{}))
+	mux.Handle("GET /networks", j([]map[string]any{}))
+	mux.Handle("GET /volumes", j(map[string]any{"Volumes": []map[string]any{}}))
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	inv, err := CollectInventory(context.Background(), &docker.Client{HTTP: srv.Client(), Base: srv.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := inv.Containers[0]
+	if c.RestartCount == nil || *c.RestartCount != 7 || c.ExitCode == nil || *c.ExitCode != 137 || c.OOMKilled == nil || !*c.OOMKilled {
+		t.Fatalf("%+v", c)
+	}
+	if c.StartedAt != "2026-11-29T18:59:01Z" || c.FinishedAt != "" {
+		t.Fatalf("times %q %q", c.StartedAt, c.FinishedAt)
+	}
+}

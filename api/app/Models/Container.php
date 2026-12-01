@@ -26,11 +26,15 @@ class Container extends Model
             'docker_created_at' => 'datetime',
             'logs_fetched_at' => 'datetime',
             'last_auto_restart_at' => 'datetime',
+            'oom_killed' => 'boolean',
+            'finished_at' => 'datetime',
         ];
     }
 
     public function server() { return $this->belongsTo(Server::class)->withoutGlobalScope('organization'); }
     public function application() { return $this->belongsTo(Application::class); }
+
+    public function project() { return $this->belongsTo(Project::class)->withoutGlobalScope('organization'); }
 
     public function getUptimeSecondsAttribute(): ?int
     {

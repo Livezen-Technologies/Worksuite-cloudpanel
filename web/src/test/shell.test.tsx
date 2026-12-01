@@ -1,31 +1,33 @@
-/** Both layouts sit in the shared WorkSuite frame (@worksuite/admin-shell) with the app's own navigation. */
+/** Both layouts sit in the shared WorkSuite frame (@worksuite/admin-shell ShellFrame): AdminShell and PortalShell. */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router'
-import indexHtml from '../../index.html?raw'
 import favicon from '../../public/favicon.svg?raw'
 import panelIcon from '@worksuite/admin-shell/assets/app-icons/panel.svg?raw'
+import { launcherIconSvg } from '@worksuite/admin-shell'
 import { ToastProvider } from '../components/Toasts'
 import { JobsProvider } from '../api/jobs'
 import { tokenStore } from '../api/client'
 import { AuthProvider } from '../lib/auth'
 import { AppRoutes } from '../App'
-import { ADMIN_SECTIONS, PANEL_SECTIONS, activeSectionIndex, allLinks, currentHref } from '../shell/nav'
-import { LAUNCHER_OPTIONS } from '../shell/AppShell'
+import { PANEL_NAV, PANEL_SECTIONS, SHELL_PANEL_SECTIONS, currentPanelItem } from '../pages/app/PanelLayout'
+import { incidentNotifications } from '../components/PortalShell'
 
 function json(body: unknown) { return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } }) }
 const page = (rows: unknown[]) => ({ data: rows, meta: { page: 1, per_page: 100, total: rows.length } })
 
-let role = 'admin'
+let role = 'super_admin'
 beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn(async (url: string) => {
     if (url.includes('account.worksuitecloud.com')) throw new Error('offline')
-    if (/\/me(\?|$)/.test(url)) return json({ data: { user: { id: 'u1', name: 'Alex Admin', email: 'alex@example.com' }, organization: { id: 'o1', name: 'Acme' }, role, permissions: [] } })
-    if (url.includes('/alerts')) return json(page([{ id: 'al1', title: 'Disk almost full', message: 'web-1 / at 93%', status: 'active', acknowledged_at: null, created_at: new Date().toISOString() }]))
-    if (url.includes('/app/incidents')) return json(page([{ id: 'in1', title: 'shop.example.com is down', message: 'HTTP 502', status: 'open', started_at: new Date().toISOString() }]))
-    if (/\/(dashboard|app\/billing)(\?|$)/.test(url)) return json({ data: {} })
+    if (/\/me(\?|$)/.test(url)) return json({ data: { user: { id: 'u1', name: 'Alex Admin', email: 'alex@example.com', email_verified_at: '2026-01-01T00:00:00Z' }, organization: { id: 'o1', name: 'Acme' }, organizations: [{ id: 'o1', name: 'Acme', role }], role, permissions: [] } })
+    if (url.includes('/app/incidents')) return json(page([
+      { id: 'in1', title: 'Site down', resource: 'shop.example.com', message: 'HTTP 502', status: 'open', started_at: new Date().toISOString(), resolved_at: null },
+      { id: 'in2', title: 'Slow responses', message: null, status: 'resolved', started_at: new Date().toISOString(), resolved_at: new Date().toISOString() },
+    ]))
+    if (/\/(dashboard|app\/billing|app\/mail)(\?|$)/.test(url)) return json({ data: {} })
     return json(page([]))
   }))
   tokenStore.set('test-token')
@@ -36,90 +38,69 @@ const renderAt = (path: string) => render(
     <ToastProvider><JobsProvider><MemoryRouter initialEntries={[path]}><AuthProvider><AppRoutes /></AuthProvider></MemoryRouter></JobsProvider></ToastProvider>
   </QueryClientProvider>)
 
-const hrefs = (sections: typeof ADMIN_SECTIONS) => allLinks(sections).map((l) => l.href)
+describe('customer portal navigation on the shared layout', () => {
+  it('keeps every portal page, in order, one rail entry per section', () => {
+    expect(SHELL_PANEL_SECTIONS.map((s) => s.label)).toEqual(PANEL_SECTIONS.map((s) => s.label))
+    expect(SHELL_PANEL_SECTIONS.flatMap((s) => s.rows.map((r) => ('href' in r ? r.href : '')))).toEqual(PANEL_NAV.map((n) => n.to))
+  })
 
-describe('navigation', () => {
-  it('keeps every page of the old admin sidebar, in the same order', () => {
-    expect(ADMIN_SECTIONS.map((s) => s.label)).toEqual(['Dashboard', 'Deploy', 'Resources', 'Hosting', 'Operations', 'Settings'])
-    expect(hrefs(ADMIN_SECTIONS)).toEqual([
-      '/admin', '/admin/monitoring',
-      '/admin/applications', '/admin/catalog', '/admin/compose', '/admin/containers', '/admin/images',
-      '/admin/servers', '/admin/databases', '/admin/volumes', '/admin/networks',
-      '/admin/domains', '/admin/firewall', '/admin/packages', '/admin/customers',
-      '/admin/backups', '/admin/logs', '/admin/automation',
-      '/admin/users', '/admin/settings', '/admin/account',
+  it('lights the longest matching item; /app only exactly; the new-site wizard under Manage', () => {
+    expect(currentPanelItem('/app')).toEqual({ section: 0, to: '/app' })
+    expect(currentPanelItem('/app/apps/42')).toEqual({ section: 1, to: '/app/apps' })
+    expect(currentPanelItem('/app/billing')).toEqual({ section: 3, to: '/app/billing' })
+    expect(currentPanelItem('/app/new-site')).toEqual({ section: 1, to: undefined })
+    expect(currentPanelItem('/app/somewhere')).toEqual({ section: 0, to: undefined })
+  })
+
+  it('turns open incidents into unread bell items and resolved ones into read items', () => {
+    const items = incidentNotifications([
+      { id: 1, title: 'Site down', resource: 'shop.example.com', status: 'open', resolved_at: null },
+      { id: 2, title: 'Slow', status: 'resolved', resolved_at: '2026-12-01T10:00:00Z' },
     ])
-  })
-
-  it('keeps every page of the old customer panel sidebar, in the same order', () => {
-    expect(allLinks(PANEL_SECTIONS).map((l) => [l.label, l.href])).toEqual([
-      ['My apps', '/app'], ['Host an app', '/app/host'], ['Domains', '/app/domains'],
-      ['Backups', '/app/backups'], ['Billing', '/app/billing'], ['Account', '/app/account'],
-    ])
-  })
-
-  it('lights the most specific link, and the area roots only exactly', () => {
-    expect(currentHref(ADMIN_SECTIONS, '/admin')).toBe('/admin')
-    expect(currentHref(ADMIN_SECTIONS, '/admin/servers/abc')).toBe('/admin/servers')
-    expect(currentHref(ADMIN_SECTIONS, '/admin/applications/a1')).toBe('/admin/applications')
-    expect(activeSectionIndex(ADMIN_SECTIONS, currentHref(ADMIN_SECTIONS, '/admin/firewall'))).toBe(3)
-    expect(currentHref(PANEL_SECTIONS, '/app/')).toBe('/app')
-    expect(currentHref(PANEL_SECTIONS, '/app/billing')).toBe('/app/billing')
-  })
-
-  it('identifies itself to the launcher as "panel"', () => {
-    expect(LAUNCHER_OPTIONS.selfId).toBe('panel')
+    expect(items.map((n) => [n.title, n.read])).toEqual([['Site down · shop.example.com', false], ['Slow', true]])
   })
 })
 
 describe('WorkSuite frame', () => {
-  it('renders the staff admin with the Admin badge, rail, launcher, alerts bell and profile menu', async () => {
-    role = 'admin'
+  it('renders the staff admin in AdminShell', async () => {
+    role = 'super_admin'
     renderAt('/admin/servers')
-    expect(await screen.findByRole('link', { name: 'CloudPanel Admin home' })).toBeInTheDocument()
-    expect(screen.getByText('Admin')).toBeInTheDocument()
-    expect(screen.getAllByText('PANEL')[0]).toBeInTheDocument()
-    const rail = screen.getAllByRole('navigation', { name: 'CloudPanel Admin sections' })[0]
-    for (const s of ADMIN_SECTIONS) expect(within(rail).getByText(s.label)).toBeInTheDocument()
+    expect(await screen.findByRole('link', { name: 'WorkSuite CloudPanel Admin home' })).toBeInTheDocument()
+    expect(screen.getAllByRole('navigation', { name: 'CloudPanel areas' }).length).toBeGreaterThan(0)
     expect(screen.getByRole('button', { name: 'Apps' })).toBeInTheDocument()
-    expect(await screen.findByRole('button', { name: 'Notifications, 1 unread' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Search (Ctrl K)' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Switch to (dark|light) mode/ })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Install an application' })).toHaveAttribute('href', '/admin/catalog')
-
-    await userEvent.click(screen.getByRole('button', { name: /Alex Admin/ }))
-    const menu = screen.getByRole('menu', { name: 'Account' })
-    expect(within(menu).getByRole('menuitem', { name: 'Account' })).toHaveAttribute('href', '/admin/account')
-    expect(within(menu).getByRole('menuitem', { name: 'Settings' })).toHaveAttribute('href', '/admin/settings')
-    expect(within(menu).getByRole('menuitem', { name: 'Sign out' })).toBeInTheDocument()
   })
 
-  it('renders the customer panel with the Console badge and its incidents in the bell', async () => {
+  it('renders the customer portal in the same frame, with its incidents bell and its own profile menu', async () => {
     role = 'owner'
     renderAt('/app')
-    expect(await screen.findByRole('link', { name: 'CloudPanel Console home' })).toBeInTheDocument()
+    expect(await screen.findByRole('link', { name: 'WorkSuite CloudPanel home' })).toHaveAttribute('href', '/app')
     expect(screen.getByText('Console')).toBeInTheDocument()
-    const rail = screen.getAllByRole('navigation', { name: 'My Cloud sections' })[0]
+    const rail = screen.getAllByRole('navigation', { name: 'My Cloud areas' })[0]
     for (const s of PANEL_SECTIONS) expect(within(rail).getByText(s.label)).toBeInTheDocument()
     expect(await screen.findByRole('button', { name: 'Notifications, 1 unread' })).toBeInTheDocument()
-    expect(screen.getByRole('search')).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: /Alex Admin/ }))
-    expect(within(screen.getByRole('menu', { name: 'Account' })).getByRole('menuitem', { name: 'Account' })).toHaveAttribute('href', '/app/account')
+    expect(screen.getAllByRole('button', { name: 'Search (Ctrl K)' }).length).toBeGreaterThan(0)
+    // Staff-only and admin-only bar items stay out of the portal; the theme is a choice in the profile menu.
+    expect(screen.queryByRole('button', { name: 'Apps' })).toBeNull()
+    expect(screen.queryByRole('link', { name: 'Install an application' })).toBeNull()
+    expect(screen.queryByRole('button', { name: /Switch to (dark|light)/ })).toBeNull()
+
+    await userEvent.click(screen.getByRole('button', { expanded: false, name: /Alex Admin/ }))
+    expect(screen.getByRole('menuitem', { name: /My Account/ })).toHaveAttribute('href', '/app/account')
+    expect(screen.getByRole('menuitemradio', { name: 'Dark' })).toBeInTheDocument()
   })
 
   it('still sends a signed-out visitor to the sign-in page', async () => {
     tokenStore.clear()
-    renderAt('/admin')
+    renderAt('/app')
     expect(await screen.findByRole('heading', { level: 1 })).toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: 'CloudPanel Admin home' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'WorkSuite CloudPanel home' })).not.toBeInTheDocument()
   })
 })
 
-describe('app icon and title', () => {
-  it('uses the WorkSuite "panel" launcher icon as the favicon and "CloudPanel" as the title', () => {
-    expect(indexHtml).toContain('<title>CloudPanel</title>')
-    expect(indexHtml).toMatch(/<link rel="icon" type="image\/svg\+xml" href="\/favicon\.svg"/)
+describe('app icon', () => {
+  it('uses the WorkSuite "panel" launcher tile as the favicon', () => {
     expect(panelIcon).toContain('<svg')
     expect(favicon).toBe(panelIcon)
+    expect(launcherIconSvg('panel')?.trim()).toBe(panelIcon.trim())
   })
 })

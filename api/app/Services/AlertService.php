@@ -72,12 +72,28 @@ class AlertService
             case 'backup_failed':
                 foreach (BackupJob::where('created_at', '>=', now()->subDay())->get()->groupBy(fn ($j) => $j->backup_policy_id ?? $j->target_id) as $jobs) {
                     $last = $jobs->sortBy('created_at')->last();
-                    $results[$last->id] = [$last->status === 'failed', 'Backup of '.$last->target_type.' failed', null, 'BackupJob', $last->id];
+                    $name = $last->backup_policy_id ? \App\Models\BackupPolicy::whereKey($last->backup_policy_id)->value('name') : null;
+                    $results[$last->id] = [$last->status === 'failed', $name ? "Backup {$name} failed" : 'Backup of '.$last->target_type.' failed', null, 'BackupJob', $last->id];
+                }
+                break;
+            case 'backup_overdue':
+                // A policy whose last two scheduled runs both passed without a successful backup:
+                // the scheduler, the agent or the destination has silently stopped. Value: hours since the last success.
+                foreach (\App\Models\BackupPolicy::where('enabled', true)->get() as $p) {
+                    ['overdue' => $overdue, 'last_success_at' => $lastAt] = \App\Services\BackupService::overdue($p);
+                    if ($overdue === null) {
+                        continue;   // paused, invalid schedule or too new to have missed two runs
+                    }
+                    $hours = $lastAt ? round($lastAt->diffInMinutes(now()) / 60, 1) : null;
+                    $results[$p->id] = [$overdue && $cmp($hours ?? 1e6), "Backup policy {$p->name} has not completed since ".($lastAt ? $lastAt->toDayDateTimeString() : 'it was created'), $hours, 'BackupPolicy', $p->id];
                 }
                 break;
             case 'ssl_expiry':
-                foreach (Domain::with('certificate')->get() as $d) {
-                    $days = $d->certificate?->expires_at ? (float) now()->diffInDays($d->certificate->expires_at, false) : null;
+                // The certificate serving traffic, not a newer failed attempt (which has no expiry).
+                $active = \App\Models\Certificate::where('status', 'active')->whereNotNull('expires_at')->orderBy('expires_at')->get()->groupBy('domain_id')->map->last();
+                foreach (Domain::all() as $d) {
+                    $expires = $active->get($d->id)?->expires_at;
+                    $days = $expires ? (float) now()->diffInDays($expires, false) : null;
                     if ($days !== null) {
                         $results[$d->id] = [$cmp($days), "Certificate for {$d->name} expires in ".(int) $days.' days', $days, 'Domain', $d->id];
                     }

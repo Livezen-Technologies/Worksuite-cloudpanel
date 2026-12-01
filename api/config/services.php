@@ -35,4 +35,23 @@ return [
         ],
     ],
 
+    // Staff SSO: "Sign in with WorkSuite Cloud" for panel staff (OneAuth, staff audience). Hidden while unset.
+    'wsc_oidc' => [
+        'issuer' => env('WSC_OIDC_ISSUER'),
+        'client_id' => env('WSC_OIDC_CLIENT_ID'),
+        'client_secret' => env('WSC_OIDC_CLIENT_SECRET'),
+        'redirect_uri' => env('WSC_OIDC_REDIRECT_URI'),
+        // Part 2: the organisation staff accounts are created in (defaults to the oldest super admin's).
+        'staff_organization_id' => env('WSC_STAFF_ORGANIZATION_ID'),
+        // SSO Phase B (docs/sso-phase-b.md). Issuers accepted on provisioning events and back-channel logout
+        // tokens (comma list). Unset: both WorkSuite issuers when the configured issuer is one of them.
+        'accepted_issuers' => env('WSC_OIDC_ACCEPTED_ISSUERS'),
+        // local | oneauth_optional (default, today) | oneauth_preferred | oneauth_required
+        'policy' => env('WSC_SSO_POLICY', 'oneauth_optional'),
+        // Comma list of emails that keep password sign-in under oneauth_required.
+        'breakglass' => env('WSC_SSO_BREAKGLASS', ''),
+        // always (default, today) | when_idp_lacks_mfa: skip the panel's own code when the id_token shows MFA.
+        'local_2fa' => env('APP_LOCAL_2FA', 'always'),
+    ],
+
 ];

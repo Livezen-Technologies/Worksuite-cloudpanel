@@ -12,6 +12,14 @@ entryPoints:
     address: ":443"
     http:
       tls: {}
+    # CF-PROXY (optional, host change, restart Traefik): for domains a customer proxies through
+    # Cloudflare, the TCP peer is a Cloudflare edge. Trusting Cloudflare's ranges here keeps
+    # Cloudflare's X-Forwarded-For, so the access log (what CrowdSec parses) and rate limits that
+    # use ipStrategy can see the visitor. Use the same list as the panel's config('platform.cloudflare')
+    # (https://www.cloudflare.com/ips/). The panel's CrowdSec bouncer needs only
+    # CROWDSEC_TRUST_CLOUDFLARE=true, which reads CF-Connecting-IP from those ranges.
+    # forwardedHeaders:
+    #   trustedIPs: ["173.245.48.0/20", "103.21.244.0/22", "...", "2400:cb00::/32", "..."]
   metrics:
     address: ":8082"            # Prometheus scrape target (keep it off the public interface)
 
@@ -51,6 +59,12 @@ certificatesResolvers:
       email: hasarinda@livezentech.com
       storage: /etc/dockermgr/traefik/acme.json
       dnsChallenge: { provider: hetzner }
+  # PowerDNS zones connected under DNS zones (DNS-013); the panel writes the PDNS_* secrets.
+  le-dns-pdns:
+    acme:
+      email: hasarinda@livezentech.com
+      storage: /etc/dockermgr/traefik/acme.json
+      dnsChallenge: { provider: pdns }
   le-dns-route53:
     acme:
       email: hasarinda@livezentech.com
@@ -68,3 +82,16 @@ accessLog:
 
 api:
   dashboard: false
+
+# FW-001: CrowdSec bouncer, used by the dmp-crowdsec-* middlewares the panel renders when
+# CROWDSEC_ENABLED=true (see ../crowdsec/README.md). Static config: restart Traefik after changing.
+experimental:
+  plugins:
+    bouncer:
+      moduleName: github.com/maxlerebourg/crowdsec-bouncer-traefik-plugin
+      version: v1.8.1
+    # AV-9 web application firewall: OWASP Core Rule Set through Coraza (WASM). Set WAF_ENABLED=true on
+    # the panel once this is loaded; each domain then chooses Off, Detect only or Block.
+    coraza:
+      moduleName: github.com/jcchavezs/coraza-http-wasm-traefik
+      version: v0.3.0
