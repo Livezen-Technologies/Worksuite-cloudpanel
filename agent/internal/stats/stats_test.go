@@ -183,3 +183,30 @@ func TestInventoryOneShotAndUnknownLists(t *testing.T) {
 		t.Fatalf("images %v volumes %v networks %v", inv.Images, inv.Volumes, inv.Networks)
 	}
 }
+
+// DEVOPS 1c: a restart loop and an OOM kill are visible to the panel (restart count, exit code, OOMKilled).
+func TestInventoryReportsRestartsExitCodeAndOOM(t *testing.T) {
+	mux := http.NewServeMux()
+	j := func(v any) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) { json.NewEncoder(w).Encode(v) }
+	}
+	mux.Handle("GET /containers/json", j([]map[string]any{{"Id": "db1", "Names": []string{"/db-ent-pmm-db"}, "Image": "mariadb:11", "State": "restarting", "Created": 1700000000}}))
+	mux.Handle("GET /containers/db1/json", j(map[string]any{"Id": "db1", "RestartCount": 7,
+		"State": map[string]any{"Status": "restarting", "ExitCode": 137, "OOMKilled": true, "StartedAt": "2026-11-29T18:59:01.123456789Z", "FinishedAt": "0001-01-01T00:00:00Z"}}))
+	mux.Handle("GET /images/json", j([]map[string]any{}))
+	mux.Handle("GET /networks", j([]map[string]any{}))
+	mux.Handle("GET /volumes", j(map[string]any{"Volumes": []map[string]any{}}))
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	inv, err := CollectInventory(context.Background(), &docker.Client{HTTP: srv.Client(), Base: srv.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := inv.Containers[0]
+	if c.RestartCount == nil || *c.RestartCount != 7 || c.ExitCode == nil || *c.ExitCode != 137 || c.OOMKilled == nil || !*c.OOMKilled {
+		t.Fatalf("%+v", c)
+	}
+	if c.StartedAt != "2026-11-29T18:59:01Z" || c.FinishedAt != "" {
+		t.Fatalf("times %q %q", c.StartedAt, c.FinishedAt)
+	}
+}

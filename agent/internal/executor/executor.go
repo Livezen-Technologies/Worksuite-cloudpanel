@@ -51,6 +51,8 @@ var Types = map[string]bool{
 	"crowdsec.apply": true, "crowdsec.alerts": true, "crowdsec.decisions": true, "fim.baseline": true, "fim.check": true, "egress.apply": true, "wp.cli": true, "wp.inventory": true, "wp.copy_tables": true, "wp.drop_tables": true, "cron.exec": true, "cron.stop": true, "cron.schedule": true, "mail.import": true, "mail.certs": true, "migrate.fetch": true, "migrate.inspect": true, "migrate.extract": true, "migrate.import_db": true, "migrate.cleanup": true, "av.realtime": true, "av.events": true,
 	"svc.list": true, "svc.action": true, "svc.install": true, "svc.create": true, "svc.delete": true, "svc.logs": true,
 	"av.scan": true, "av.quarantine": true, "av.restore": true, "av.delete": true,
+	// DEVOPS phase 1c: read only (devops.go).
+	"host.disk_usage": true, "app.probe": true,
 }
 
 // Reporter sends a command result to the panel.

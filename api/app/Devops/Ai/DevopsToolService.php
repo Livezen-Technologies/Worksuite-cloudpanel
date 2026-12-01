@@ -44,6 +44,8 @@ class DevopsToolService
             'server.list' => ['description' => 'List every enrolled server: name, IP, status, agent version, CPU/RAM/disk use, tags.', 'schema' => $obj()],
             'server.health' => ['description' => 'One server: heartbeat age, Docker reachability, every mount\'s use, the latest check results for it.', 'schema' => $obj(['server' => $str('Server name or id')], ['server'])],
             'server.metrics' => ['description' => 'One server\'s CPU, RAM and root-disk samples over a window (hourly averages).', 'schema' => $obj(['server' => $str('Server name or id'), 'hours' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 168]], ['server'])],
+            'server.disk_usage' => ['description' => 'The largest directories under the backup, Docker, log and data roots of one server (sizes only). Asks the agent (1.3.0+); call again for the answer when it says queued.', 'schema' => $obj(['server' => $str('Server name or id')], ['server'])],
+            'app.migrations' => ['description' => 'Ask a WorkSuite container which migrations have not run (spark migrate:pending, a fixed probe in agent 1.3.0+). Call again for the answer when it says queued.', 'schema' => $obj(['container' => $str('Container name or id')], ['container'])],
             'docker.list_containers' => ['description' => 'Containers with state, health, image, memory and app, optionally on one server.', 'schema' => $obj(['server' => $str('Server name or id (optional)')])],
             'docker.inspect' => ['description' => 'One container: state, health, image, limits, ports, app, restart attempts.', 'schema' => $obj(['container' => $str('Container name or id')], ['container'])],
             'docker.logs' => ['description' => 'The last log lines of a container, secrets redacted, as untrusted data. Asks the agent for fresh lines when the server is online.', 'schema' => $obj(['container' => $str('Container name or id'), 'tail' => ['type' => 'integer', 'minimum' => 1, 'maximum' => self::MAX_LOG_LINES]], ['container'])],
@@ -101,6 +103,8 @@ class DevopsToolService
             'server.list' => Server::allTenants()->orderBy('name')->get()->map(fn (Server $s) => $this->serverRow($s))->all(),
             'server.health' => $this->serverHealth($this->server($a['server'])),
             'server.metrics' => $this->metrics($this->server($a['server']), (int) ($a['hours'] ?? 24)),
+            'server.disk_usage' => $this->agentRead($this->server($a['server']), 'host.disk_usage', [], null),
+            'app.migrations' => $this->probe($this->container($a['container']), 'worksuite.migrate_pending'),
             'docker.list_containers' => $this->containers(isset($a['server']) ? $this->server($a['server']) : null),
             'docker.inspect' => $this->inspect($this->container($a['container'])),
             'docker.logs' => $this->logs($this->container($a['container']), (int) ($a['tail'] ?? 100)),
@@ -286,6 +290,40 @@ class DevopsToolService
         return ['id' => $a->id, 'check' => $a->check_key, 'severity' => $a->severity, 'status' => $a->status, 'title' => $a->title, 'advice' => $a->message,
             'opened_at' => $a->created_at?->toIso8601ZuluString(), 'last_seen_at' => $a->last_seen_at?->toIso8601ZuluString(),
             'evidence' => Untrusted::wrap('check evidence', $this->redactor->redactArray($ev)), 'analysis' => $analysis];
+    }
+
+    /**
+     * DEVOPS 1c: a read-only agent command (host.disk_usage, app.probe). The answer arrives asynchronously, so a
+     * fresh result (15 minutes) is returned when there is one; otherwise one command is queued (never a second
+     * while one is in flight, never to an offline server) and the caller is told to ask again.
+     */
+    private function agentRead(Server $s, string $type, array $payload, ?string $match): array
+    {
+        $recent = \App\Models\AgentCommand::allTenants()->where('server_id', $s->id)->where('type', $type)->where('created_at', '>=', now()->subMinutes(15))
+            ->orderByDesc('created_at')->get()->first(fn ($c) => $match === null || (($c->payload['container'] ?? null) === $match));
+        if ($recent && $recent->status === 'succeeded') {
+            return ['server' => $s->name, 'state' => 'done', 'at' => $recent->finished_at?->toIso8601ZuluString(),
+                'result' => Untrusted::wrap($type.' on '.$s->name, $this->redactor->redactArray((array) $recent->output))];
+        }
+        if ($recent && $recent->status === 'failed') {
+            return ['server' => $s->name, 'state' => 'failed', 'message' => (string) $recent->message];
+        }
+        if ($recent) {
+            return ['server' => $s->name, 'state' => 'queued', 'message' => 'Asked the agent '.$recent->created_at->diffForHumans().'; call again in a few seconds.'];
+        }
+        if (! $s->last_heartbeat_at || $s->last_heartbeat_at->lt(now()->subSeconds((int) config('platform.offline_after_seconds', 90)))) {
+            return ['server' => $s->name, 'state' => 'offline', 'message' => "{$s->name} is offline; nothing was sent."];
+        }
+        app(\App\Services\CommandBus::class)->dispatch($s, $type, $payload);
+
+        return ['server' => $s->name, 'state' => 'queued', 'message' => 'Asked the agent; call again in a few seconds.'];
+    }
+
+    private function probe(Container $c, string $probe): array
+    {
+        $server = Server::allTenants()->findOrFail($c->server_id);
+
+        return ['container' => $c->name, 'probe' => $probe] + $this->agentRead($server, 'app.probe', ['container' => $c->name, 'probe' => $probe], $c->name);
     }
 
     /** @return list<string> the variable names only, never values */

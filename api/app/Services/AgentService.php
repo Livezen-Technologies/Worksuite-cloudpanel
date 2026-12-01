@@ -171,6 +171,17 @@ class AgentService
             if ($state === 'running' && ($row->getOriginal('state') !== 'running' || ! $row->started_at)) {
                 $row->started_at = $now;
             }
+            // DEVOPS 1c (agent 1.3.0+): restarts, exit code and OOM kills, so a restart loop or an OOM kill is
+            // visible to the checks. Older agents omit them, which keeps the last known value.
+            if (array_key_exists('restart_count', $c)) {
+                $row->restart_count = max(0, (int) $c['restart_count']);
+                $row->exit_code = isset($c['exit_code']) ? (int) $c['exit_code'] : null;
+                $row->oom_killed = (bool) ($c['oom_killed'] ?? false);
+                $row->finished_at = ! empty($c['finished_at']) ? $this->time($c['finished_at']) : null;
+                if (! empty($c['started_at'])) {
+                    $row->started_at = $this->time($c['started_at']);
+                }
+            }
             if (! $row->application_id && str_starts_with($name, 'app-')) {
                 $row->application_id = \App\Models\Application::allTenants()->where('organization_id', $server->organization_id)->where('name', substr($name, 4))->value('id');
             }

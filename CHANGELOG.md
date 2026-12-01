@@ -9,6 +9,27 @@ Dates are the dates the work landed on `main`.
 
 ## [Unreleased]
 
+## [1.59.0] — 2026-12-01
+
+### Added
+- **AI DevOps, phase 1c: agent DevOps reads and signed agent releases** (docs/devops-agent/AGENT-SIGNING.md; owner
+  decision D11). Agent build planned as "1.3.0"; build it as 1.59.0 or newer, because frontdoor-01 already reports
+  1.49.1 and a lower number would look older to the panel's outdated check.
+  - The heartbeat reports each container's **restart count, last exit code, OOM kill**, start and stop times; the panel
+    stores them (one migration on `containers`) and `container.state` names an OOM kill and a restart loop. Older
+    agents omit them and nothing is read as zero.
+  - Agent command **`host.disk_usage`**: the largest directories under a fixed list of roots, sizes only. DevOps MCP
+    tool `server.disk_usage`.
+  - Agent command **`app.probe`**: one probe from a catalogue compiled into the agent, with a fixed argv and user
+    (`worksuite.migrate_pending`, `worksuite.enterprise_status`, `php.version`); the payload carries a container
+    and a probe name only. DevOps MCP tool `app.migrations`. Both tools queue one command at a time, never to an
+    offline server, and answer on the next call.
+  - **Signed releases**: `agent/cmd/release-sign` creates the ed25519 release key on the owner's machine, signs the
+    built binaries into `release.json` and verifies them. `agent:publish` now checks every signature (with
+    `AGENT_UPDATE_PUBLIC_KEY`) and sha256 before copying anything, keeps the previous binary, and refuses unsigned
+    binaries unless `--allow-unsigned`. Once the fleet has a keyed build, Servers → Update agent works instead of an
+    SSH binary swap. The key itself is an owner step: nothing secret was generated.
+
 ## [1.58.0] — 2026-12-01
 
 ### Added

@@ -69,6 +69,8 @@ return [
     'release_history' => 20,
     'agent_binary_dir' => storage_path('app/agent'),
     'agent_install_script' => env('AGENT_INSTALL_SCRIPT', base_path('../agent/packaging/install.sh')),
+    // DEVOPS 1c: the release key's public half (base64). agent:publish refuses a release.json it does not verify.
+    'agent_update_public_key' => env('AGENT_UPDATE_PUBLIC_KEY'),
     'agent_latest_version' => env('AGENT_LATEST_VERSION', '1.0.0'),
 
     // Driver selection; real drivers need credentials (see README).

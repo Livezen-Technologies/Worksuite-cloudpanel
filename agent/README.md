@@ -39,6 +39,8 @@ It detects the arch, downloads `<url>/agent/v1/download/dockermgr-agent-linux-<a
 | `agent rollback [--binary P]` | Restore `<binary>.old` after an update. |
 | `agent version` | Print version. |
 
+Signed releases: `go run ./cmd/release-sign keygen|sign|verify` on the operator's own machine (docs/devops-agent/AGENT-SIGNING.md). The heartbeat inventory also carries `restart_count`, `exit_code`, `oom_killed`, `started_at`, `finished_at` per container (1c).
+
 Config path: `--config`, else `$DOCKERMGR_AGENT_CONFIG`, else `/etc/dockermgr/agent.json`.
 Fields: `panel_url, server_id, agent_secret, hmac_key, heartbeat_interval, ca_file,
 state_dir (/var/lib/dockermgr), policy_path (/etc/dockermgr/policy.json), docker_socket,
@@ -122,6 +124,8 @@ environment, never argv (mongodump is the exception: `--password=`).
 | `image.build` | `{repo, ref? (main), dockerfile_path? (Dockerfile), context? (.), build_args?{}, labels?{}, git_auth?{token, username?}, image_tag, push?{registry, username, password}}` → output `{image, image_id, digest, repo_digest?, commit, log[]}` |
 | `image.scan` | `{image}` → output `{image, scanner: "trivy", total, counts{critical,high,…}, vulnerabilities[{id, package, installed, fixed?, severity, title?, target}] (≤1000, worst first)}` |
 | `container.healthcheck` | `{container_id, port?, path? (/), timeout_s? (60, ≤900), interval_s? (2), log_lines? (50)}` → output `{healthy, method: docker\|http\|running, url?, status?}`; on failure `{healthy:false, reason, logs}` |
+| `host.disk_usage` | `{roots? (subset of /var/backups, /var/lib/docker, /var/log, /opt, /srv, /var/www, /home, /tmp), depth? (1–3, 2), top? (≤50, 15)}` → output `{roots[{root, total_mb, largest[{path, size_mb}], entries, truncated}]}`. DEVOPS 1c, read only: sizes only, one filesystem, no symlinks, ≤2 min and 2 million entries per call |
+| `app.probe` | `{container, probe}` (strict: no other field) → `docker exec -u <fixed user> -w <fixed dir> <container> <fixed argv>` from the compiled-in catalogue (`worksuite.migrate_pending`, `worksuite.enterprise_status`, `php.version`); output `{probe, exit_code, output (last 64 KB), duration_ms, timed_out?}`. DEVOPS 1c, read only |
 
 ### Builds, scans and health checks
 

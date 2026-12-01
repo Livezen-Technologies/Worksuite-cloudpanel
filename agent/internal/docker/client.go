@@ -149,14 +149,18 @@ func (c *Client) ListContainers(ctx context.Context) ([]ContainerSummary, error)
 }
 
 type ContainerInspect struct {
-	ID      string `json:"Id"`
-	Name    string `json:"Name"`
-	LogPath string `json:"LogPath"`
-	State   struct {
-		Status   string `json:"Status"`
-		Running  bool   `json:"Running"`
-		ExitCode int    `json:"ExitCode"`
-		Health   *struct {
+	ID           string `json:"Id"`
+	Name         string `json:"Name"`
+	LogPath      string `json:"LogPath"`
+	RestartCount int    `json:"RestartCount"`
+	State        struct {
+		Status     string `json:"Status"`
+		Running    bool   `json:"Running"`
+		ExitCode   int    `json:"ExitCode"`
+		OOMKilled  bool   `json:"OOMKilled"`
+		StartedAt  string `json:"StartedAt"`
+		FinishedAt string `json:"FinishedAt"`
+		Health     *struct {
 			Status string `json:"Status"`
 		} `json:"Health"`
 	} `json:"State"`

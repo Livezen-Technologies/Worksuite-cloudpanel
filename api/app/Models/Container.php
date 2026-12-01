@@ -26,6 +26,8 @@ class Container extends Model
             'docker_created_at' => 'datetime',
             'logs_fetched_at' => 'datetime',
             'last_auto_restart_at' => 'datetime',
+            'oom_killed' => 'boolean',
+            'finished_at' => 'datetime',
         ];
     }
 
