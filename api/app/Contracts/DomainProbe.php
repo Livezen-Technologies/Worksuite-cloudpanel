@@ -33,4 +33,11 @@ interface DomainProbe
      * @return array{ok: bool, status?: int, location?: ?string, server?: ?string, cf_ray?: ?string, body?: string, error?: string}
      */
     public function fetch(string $url): array;
+
+    /**
+     * DEVOPS: follows $url's redirects one hop at a time (fetch() for each), up to $maxHops.
+     *
+     * @return array{outcome: string, hops: list<array{url: string, status: ?int, location: ?string}>, final_status: ?int, error?: string}
+     */
+    public function redirects(string $url, int $maxHops = 10): array;
 }

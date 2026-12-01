@@ -25,6 +25,9 @@ class Alert extends Model
             'escalated_at' => 'datetime',
             'suppressed' => 'boolean',
             'snoozed_until' => 'datetime',
+            'evidence' => 'array',
+            'last_seen_at' => 'datetime',
+            'occurrences' => 'integer',
         ];
     }
 

@@ -9,6 +9,35 @@ Dates are the dates the work landed on `main`.
 
 ## [Unreleased]
 
+## [1.57.0] — 2026-12-01
+
+### Added
+- **AI DevOps, phase 1a: read-only checks and incidents** (docs/devops-agent/PLAN.md; owner, 2026-12-01: "DevOps plan as
+  recommended"). Admin → Dashboard → **AI DevOps** lists what eleven deterministic checks found across the fleet, with the
+  evidence each saw and what to do. Recommendation mode: nothing here changes a server, dispatches an agent command or
+  calls a model.
+  - Checks, every 2 minutes (`devops:check fast`): agent heartbeat and Docker reachability; containers restarting,
+    stopped while their app should run, or unhealthy; databases near their memory limit (the PMM OOM kill of
+    2026-11-29); each app's latest deployment failed, rolled back or stuck; enterprise updates failed or stuck; live
+    domains failing DNS inside the 1.56.0 grace (critical in its last two hours) or behind a faulty Cloudflare.
+  - Every 15 minutes (`devops:check slow`): disk use per mount and the root disk's **time to full** from the last day of
+    samples (the Download Center disk of 2026-11-22); **WorkSuite migrations not applied** (the three-day stuck
+    migrations of 2026-12-01), from `enterprise:status --json` on enterprise servers and from the signed
+    `/api/health?detail=migrations` on servers listed in `DEVOPS_MONITOR_TARGETS` (worksuite Core 1.97.0; an older
+    release is reported as unknown, never as a failure); **redirect loops** over http and https (onesource.pmm.lk);
+    certificates missing or close to expiry; backups overdue, failed, or with a failed or missing restore test.
+  - A failing check opens one incident per target (an alert with `source = devops`) in the staff organisation,
+    updates it while it lasts, raises it from warning to critical when it gets worse, and resolves it when the check
+    passes or the target is gone. Customers never see these incidents, and the reminder/escalation job leaves them
+    alone. Notifications to the staff channels are off until `DEVOPS_NOTIFY=true`.
+  - `DomainProbe::redirects()` follows a URL one hop at a time and reports `ok`, `loop`, `too_many` or `error`.
+  - API (platform staff only): `GET /devops/overview`, `/devops/incidents`, `/devops/incidents/{id}`, `/devops/checks`,
+    `POST /devops/checks/run` (one read-only check now). One migration: `alerts` gain source, check, fingerprint,
+    evidence, occurrences and last seen; new `devops_check_results`.
+  - Settings: `DEVOPS_CHECKS_ENABLED` (default on), `DEVOPS_NOTIFY` (default off), `DEVOPS_ORGANIZATION_ID`,
+    `DEVOPS_MONITOR_TARGETS` (`name=https://host,…`) and `DEVOPS_MONITOR_SECRET` (the same value as `monitor.secret`
+    in each target's `.env`).
+
 ## [1.56.0] — 2026-12-01
 
 ### Added

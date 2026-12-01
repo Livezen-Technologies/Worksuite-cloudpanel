@@ -592,6 +592,9 @@ Schedule::call(fn () => app(\App\Services\FileShareService::class)->prune())->ho
 Schedule::command('scheduled-jobs:run-due')->everyMinute()->withoutOverlapping();
 Schedule::command('backups:run-due')->everyMinute()->withoutOverlapping();
 Schedule::command('alerts:evaluate')->everyMinute()->withoutOverlapping();
+// DEVOPS phase 1a: read-only checks into incidents (docs/devops-agent/PLAN.md). DEVOPS_CHECKS_ENABLED=false stops them.
+Schedule::command('devops:check fast')->everyTwoMinutes()->withoutOverlapping()->when(fn () => (bool) config('devops.enabled'));
+Schedule::command('devops:check slow')->everyFifteenMinutes()->withoutOverlapping()->when(fn () => (bool) config('devops.enabled'));
 Schedule::command('servers:check-heartbeats')->everyMinute();
 Schedule::command('deployments:resume')->everyFiveMinutes()->withoutOverlapping();
 Schedule::command('certificates:renew')->dailyAt('02:40')->withoutOverlapping();
@@ -732,3 +735,26 @@ Artisan::command('apim:gateway-partner {partner : partner client name or key id}
     app(\App\Services\AuditLogger::class)->log('partner.client.gateway', 'PartnerClient', $client->id, ['gateway_credential_id' => $client->gateway_credential_id], null, null, 'cli');
     $this->info($cred === 'none' ? 'Unbound.' : 'Bound. Gateway calls with that credential now act as partner client '.$client->name.'.');
 })->purpose('Bind (or unbind) an API console credential to a partner client for /partner/v1 calls through the gateway');
+
+Artisan::command('devops:check {group? : fast|slow; empty runs every check} {--check= : run one check by key}', function (\App\Devops\CheckRunner $runner) {
+    $group = $this->argument('group');
+    if ($group !== null && ! in_array($group, ['fast', 'slow'], true)) {
+        $this->error('The group is fast or slow.');
+
+        return 1;
+    }
+    $only = $this->option('check') ?: null;
+    if ($only !== null && ! isset(\App\Devops\CheckRunner::registry()[$only])) {
+        $this->error("No check {$only}. Known: ".implode(', ', array_keys(\App\Devops\CheckRunner::registry())));
+
+        return 1;
+    }
+    $s = $runner->run($group, $only);
+    $this->info("{$s['checks']} checks: {$s['ok']} ok, {$s['warn']} warn, {$s['fail']} fail, {$s['unknown']} unknown; {$s['opened']} incidents opened, {$s['resolved']} resolved");
+    foreach ($s['errors'] as $e) {
+        $this->warn($e);
+    }
+
+    return $s['errors'] && ! $s['checks'] ? 1 : 0;
+})->purpose('DEVOPS: run the read-only checks and open or resolve incidents (never changes the fleet)');
+
