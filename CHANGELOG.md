@@ -13,7 +13,7 @@ Dates are the dates the work landed on `main`.
 
 ### Changed
 - **The shared WorkSuite shell everywhere you are signed in** (WorkSuite UI `@worksuite/react`, vendored in
-  `web/vendor/worksuite-ui/`; PR_REF). /admin and the customer portal (/app) now use the same header, app launcher and
+  `web/vendor/worksuite-ui/`; #269). /admin and the customer portal (/app) now use the same header, app launcher and
   sidebar as every other WorkSuite app: search (⌘K: servers, containers and apps from `/search`), quick actions (+),
   notifications (active, unacknowledged alerts for staff), help, language, light / dark / system theme, organisation
   switcher and the user menu (panel account, users, settings, billing, Create an organization in the portal).
@@ -24,7 +24,7 @@ Dates are the dates the work landed on `main`.
 - The panel's colour names (`--bg`, `--accent`…) now point at the WorkSuite design tokens.
 
 ### Added
-- **Sign in with your WorkSuite account (OneAuth), off by default** (`ONEAUTH_SIGNIN_ENABLED=false`; PR_REF).
+- **Sign in with your WorkSuite account (OneAuth), off by default** (`ONEAUTH_SIGNIN_ENABLED=false`; #269).
   When turned on, the sign-in page offers "WorkSuite account" (OIDC authorization code + PKCE S256 against
   `ONEAUTH_ISSUER`, default `https://auth.worksuitecloud.com/t/worksuite`, client `ONEAUTH_CLIENT_ID`, default
   `cloudpanel-web`). It links your WorkSuite account to an existing panel account only when OneAuth vouches for the
