@@ -18,6 +18,7 @@ export const ADMIN_SECTIONS: AdminSection[] = [
     { label: 'Overview', to: '/admin', end: true, icon: 'grid' },
     { label: 'Monitoring', to: '/admin/monitoring', icon: 'pulse' },
     { label: 'Uptime', to: '/admin/uptime', icon: 'clock' },
+    { label: 'AI DevOps', to: '/admin/devops', icon: 'pulse' },
   ] },
   { id: 'deploy', label: 'Deploy', icon: 'rocket', desc: 'Applications, stacks, containers and images', items: [
     { label: 'Applications', to: '/admin/applications', icon: 'rocket' },

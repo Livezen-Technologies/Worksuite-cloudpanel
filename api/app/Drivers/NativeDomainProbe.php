@@ -8,6 +8,8 @@ use Illuminate\Support\Facades\Http;
 /** PDNS: DNS-over-HTTPS for propagation, a TLS handshake for the certificate, a GET for routing. */
 class NativeDomainProbe implements DomainProbe
 {
+    use \App\Drivers\Concerns\TracesRedirects;
+
     private const TYPES = ['A' => 1, 'CNAME' => 5, 'TXT' => 16, 'AAAA' => 28];
 
     public function propagation(string $name, string $type): array

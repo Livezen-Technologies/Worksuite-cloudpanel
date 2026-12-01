@@ -43,6 +43,7 @@ import UserAi from './pages/app/Ai'
 import UserVps from './pages/app/Vps'
 import GitSources from './pages/admin/GitSources'
 import AiAdmin from './pages/admin/AiAdmin'
+import DevOps from './pages/admin/DevOps'
 import Cluster from './pages/admin/Cluster'
 import Kubernetes from './pages/admin/Kubernetes'
 import OAuthConsent from './pages/auth/OAuthConsent'
@@ -125,6 +126,7 @@ export function AppRoutes() {
         <Route path="projects/:id" element={<ProjectDetail />} />
         <Route path="git" element={<GitSources />} />
         <Route path="ai" element={<AiAdmin />} />
+        <Route path="devops" element={<DevOps />} />
         <Route path="cluster" element={<Cluster />} />
         <Route path="kubernetes" element={<Kubernetes />} />
         <Route path="leads" element={<SalesLeads />} />

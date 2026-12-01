@@ -113,7 +113,8 @@ class UptimeService
     {
         $renotified = $escalated = 0;
 
-        foreach (Alert::allTenants()->where('status', 'open')->get() as $alert) {
+        // DEVOPS incidents notify through their own runner (config devops.notify), never through these reminders.
+        foreach (Alert::allTenants()->where('status', 'open')->where(fn ($q) => $q->whereNull('source')->orWhere('source', '<>', 'devops'))->get() as $alert) {
             if ($alert->snoozed_until && $alert->snoozed_until->isFuture()) {
                 continue;   // snoozed: no reminders and no escalation until it wakes
             }

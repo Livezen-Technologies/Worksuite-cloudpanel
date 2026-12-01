@@ -31,7 +31,8 @@ class IncidentController extends Controller
         $containers = Container::pluck('name', 'id');
 
         return response()->json(Lists::paginate(
-            Alert::query()->orderByRaw("case status when 'open' then 0 when 'acknowledged' then 1 else 2 end")->orderByDesc('created_at'),
+            // DEVOPS incidents are the platform's own infrastructure findings: staff see them under Admin → AI DevOps.
+            Alert::query()->where(fn ($q) => $q->whereNull('source')->orWhere('source', '<>', 'devops'))->orderByRaw("case status when 'open' then 0 when 'acknowledged' then 1 else 2 end")->orderByDesc('created_at'),
             $request,
             ['title', 'message'],
             ['created_at', 'severity', 'status'],
