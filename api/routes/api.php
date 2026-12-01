@@ -52,6 +52,10 @@ Route::match(['get', 'post'], 'hooks/wake', [HookController::class, 'wake'])->mi
 Route::get('hooks/maintenance/{app}', [\App\Http\Controllers\MaintenancePageController::class, 'show'])->whereUuid('app')->name('hooks.maintenance');
 // The app's own in-app notice of a scheduled window (CORS for the app's verified domains); cached 60 s.
 Route::get('hooks/maintenance-notice/{app}', [\App\Http\Controllers\MaintenanceNoticeController::class, 'show'])->whereUuid('app')->name('hooks.maintenance-notice');
+// CF-PROXY: the edges route https://<proxied domain>/.well-known/livezen-check/<nonce> here; the HMAC
+// of the nonce proves the request went through the customer's Cloudflare to us. Stateless, no data.
+Route::get('hooks/livezen-check/{nonce}', fn (string $nonce) => response(\App\Services\CloudflareProxyCheck::answer($nonce), 200, ['Content-Type' => 'text/plain', 'Cache-Control' => 'no-store']))
+    ->where('nonce', '[A-Za-z0-9]{16,64}')->middleware('throttle:120,1')->name('hooks.livezen-check');
 Route::post('hooks/scheduled-jobs/{id}/{token}', [HookController::class, 'scheduledJob'])->middleware('throttle:api')->name('hooks.scheduled-job');
 Route::get('backup-download/{id}', [\App\Http\Controllers\SignedFileController::class, 'backupDownload'])->middleware('signed')->name('backup.download');
 Route::match(['get', 'post'], 'shares/{token}', [\App\Http\Controllers\ShareController::class, 'show'])->middleware('throttle:api')->where('token', '[A-Za-z0-9]{40}')->name('files.share-public');

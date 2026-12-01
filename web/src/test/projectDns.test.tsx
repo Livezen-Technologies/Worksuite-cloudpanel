@@ -103,4 +103,38 @@ describe('Project DNS & Domains', () => {
     await userEvent.click(screen.getAllByRole('button', { name: 'Revoke all' }).at(-1)!)
     await waitFor(() => expect(calls.some((c) => c.method === 'DELETE' && c.url.endsWith('/dns/permissions/u2'))).toBe(true))
   })
+
+  it('says a domain is proxied through Cloudflare, asks for Full (strict) and flags Flexible', async () => {
+    const proxied = { ...domain, dns_status: 'verified', ownership_verified: true, status: 'active', dns_mode: 'proxied',
+      proxy_check: { status: 'flexible', message: 'Choose Full (strict).' },
+      records: [{ type: 'A', name: 'shop.example.com', value: '51.254.220.203', purpose: 'routing', status: 'proxied' }] }
+    const orig = globalThis.fetch as unknown as (u: string, i?: RequestInit) => Promise<Response>
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.endsWith('/app/projects/p1/dns') && (init?.method ?? 'GET') === 'GET') return json(200, { data: {
+        counts: { total: 1, verified: 1, pending: 0, ssl_active: 1 }, domains: [proxied], apps: [], ingress: { hostname: null, ips: [] }, permissions: ['view'], is_owner: false, permission_labels: {} } })
+      return orig(url, init)
+    }))
+    renderIt()
+    expect(await screen.findByText('Cloudflare proxy')).toBeInTheDocument()
+    expect(screen.getByText('Flexible SSL: redirect loop')).toBeInTheDocument()
+    expect(screen.getByText('Proxied through Cloudflare')).toBeInTheDocument()
+    expect(screen.getByText(/Flexible causes a redirect loop/)).toBeInTheDocument()
+    expect(screen.getByText('proxied (Cloudflare)')).toBeInTheDocument()
+    expect(screen.getByText('Cloudflare is set to Flexible.')).toBeInTheDocument()
+  })
+
+  it('warns while a live domain is kept online through a failing DNS check', async () => {
+    const graced = { ...domain, dns_status: 'verified', ownership_verified: true, status: 'DNS failing (kept online)', dns_mode: 'direct',
+      dns_grace: { failing_since: '2026-12-01T03:00:00Z', until: '2026-12-02T03:00:00Z', failures: 2 } }
+    const orig = globalThis.fetch as unknown as (u: string, i?: RequestInit) => Promise<Response>
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.endsWith('/app/projects/p1/dns') && (init?.method ?? 'GET') === 'GET') return json(200, { data: {
+        counts: { total: 1, verified: 1, pending: 0, ssl_active: 1 }, domains: [graced], apps: [], ingress: { hostname: null, ips: [] }, permissions: ['view'], is_owner: false, permission_labels: {} } })
+      return orig(url, init)
+    }))
+    renderIt()
+    expect(await screen.findByText('DNS failing')).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent('2 failed checks so far')
+    expect(screen.queryByText('Proxied through Cloudflare')).not.toBeInTheDocument()
+  })
 })

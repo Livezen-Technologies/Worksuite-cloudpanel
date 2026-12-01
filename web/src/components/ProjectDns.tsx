@@ -25,8 +25,44 @@ interface Check { key: string; label: string; status: 'pass' | 'warn' | 'fail' |
 
 const PURPOSE: Record<string, string> = { routing: 'Routes traffic to the ingress', ownership: 'Proves you own the domain', www: 'www redirect', certificate: 'Certificate challenge' }
 
-/** verified | missing | unchecked, from the domain's last DNS check (records outside a validation run). */
-const RECORD_STATE: Record<string, string> = { verified: 'verified', missing: 'missing', unchecked: 'not checked' }
+/** verified | proxied | missing | unchecked, from the domain's last DNS check (records outside a validation run). */
+const RECORD_STATE: Record<string, string> = { verified: 'verified', proxied: 'proxied (Cloudflare)', missing: 'missing', unchecked: 'not checked' }
+
+/**
+ * CF-PROXY / DNS-GRACE: what the customer needs to know when the domain is behind their own
+ * Cloudflare proxy, or when its DNS check is failing but the domain is kept online for now.
+ */
+export function ProxyNotice({ domain }: { domain: R }) {
+  const pc = domain.proxy_check as R | null | undefined
+  const grace = domain.dns_grace as R | null | undefined
+  const proxied = domain.dns_mode === 'proxied'
+  if (!proxied && !grace) return null
+  const flexible = pc?.status === 'flexible'
+  const problem = pc && pc.status !== 'ok' && !flexible
+  return (
+    <div className="flex flex-col gap-2" data-testid="proxy-notice">
+      {grace && (
+        <div role="alert" className="rounded-lg p-3 text-sm" style={{ background: 'var(--y-bg)', color: 'var(--y-fg)' }}>
+          <strong>DNS check failing since {new Date(String(grace.failing_since)).toUTCString()}.</strong>{' '}
+          The domain stays online until {new Date(String(grace.until)).toUTCString()} ({String(grace.failures)} failed check{Number(grace.failures) === 1 ? '' : 's'} so far), then it is taken offline if the records are still wrong. Fix them and run Validate DNS.
+        </div>
+      )}
+      {proxied && (
+        <div className="rounded-lg border border-line p-3 text-sm flex flex-col gap-1">
+          <div className="flex items-center gap-2"><Badge tone="b">Proxied through Cloudflare</Badge>{pc?.status === 'ok' && <Badge tone="g">reaches the platform</Badge>}</div>
+          <p className="m-0">The records resolve to Cloudflare, so ownership is proven by the TXT record{domain.acme_delegation ? ' and certificates by the _acme-challenge CNAME' : ''}. Keep both in place.</p>
+          <p className="m-0">In Cloudflare set <strong>SSL/TLS → Full (strict)</strong>. <strong>Flexible causes a redirect loop</strong> (ERR_TOO_MANY_REDIRECTS).</p>
+        </div>
+      )}
+      {flexible && (
+        <div role="alert" className="rounded-lg p-3 text-sm" style={{ background: 'var(--r-bg)', color: 'var(--r-fg)' }}>
+          <strong>Cloudflare is set to Flexible.</strong> {String(pc?.message ?? '')}
+        </div>
+      )}
+      {problem && <p className="m-0 text-sm text-muted">Last check through Cloudflare: {String(pc?.message ?? '')}</p>}
+    </div>
+  )
+}
 
 export function RecordsTable({ records, showActual = false }: { records: Rec[]; showActual?: boolean }) {
   const showState = !showActual && records.some((r) => r.status && RECORD_STATE[r.status])
@@ -39,8 +75,8 @@ export function RecordsTable({ records, showActual = false }: { records: Rec[]; 
             <td className="p-2.5 font-mono font-semibold">{r.type}</td>
             <td className="p-2.5 font-mono break-all">{r.name}</td>
             <td className="p-2.5 font-mono break-all">{r.value}</td>
-            {showActual && <td className="p-2.5 font-mono break-all">{r.actual?.length ? r.actual.join(', ') : <span className="text-muted">nothing</span>} {r.status && <StatusBadge status={r.status === 'pass' ? 'verified' : 'missing'} />}</td>}
-            {showState && <td className="p-2.5">{r.status && RECORD_STATE[r.status] ? <StatusBadge status={RECORD_STATE[r.status]} /> : null}</td>}
+            {showActual && <td className="p-2.5 font-mono break-all">{r.actual?.length ? r.actual.join(', ') : <span className="text-muted">nothing</span>} {r.status && (r.status === 'proxied' ? <Badge tone="b">proxied (Cloudflare)</Badge> : <StatusBadge status={r.status === 'pass' ? 'verified' : 'missing'} />)}</td>}
+            {showState && <td className="p-2.5">{r.status && RECORD_STATE[r.status] ? (r.status === 'proxied' ? <Badge tone="b">{RECORD_STATE.proxied}</Badge> : <StatusBadge status={RECORD_STATE[r.status]} />) : null}</td>}
             <td className="p-2.5 text-xs text-muted">{PURPOSE[r.purpose ?? ''] ?? ''}</td>
             <td className="p-2.5"><CopyButton value={r.value} label="Copy" /></td>
           </tr>
@@ -109,7 +145,7 @@ function Connected({ data, perms, onManage, onAdd, base }: { data: R; perms: Set
               {domains.map((x) => (
                 <Fragment key={String(x.id)}>
                 <tr className="border-t border-line">
-                  <td className="py-3 px-5 font-mono font-semibold">{String(x.name)} {x.is_primary ? <Badge tone="b">Primary</Badge> : null}{x.platform_subdomain ? <Badge tone="n">Livezen</Badge> : null}</td>
+                  <td className="py-3 px-5 font-mono font-semibold">{String(x.name)} {x.is_primary ? <Badge tone="b">Primary</Badge> : null}{x.platform_subdomain ? <Badge tone="n">Livezen</Badge> : null}{x.dns_mode === 'proxied' ? <Badge tone="b">Cloudflare proxy</Badge> : null}{(x.proxy_check as R | null)?.status === 'flexible' ? <Badge tone="r">Flexible SSL: redirect loop</Badge> : null}{x.dns_grace ? <Badge tone="y">DNS failing</Badge> : null}</td>
                   <td className="p-2.5">{String(x.app_name ?? '—')}</td>
                   <td className="p-2.5"><StatusBadge status={x.ownership_verified ? String(x.dns_status) : 'awaiting ownership'} /></td>
                   <td className="p-2.5"><StatusBadge status={String(x.https_status ?? 'pending')} /></td>
@@ -122,7 +158,7 @@ function Connected({ data, perms, onManage, onAdd, base }: { data: R; perms: Set
                 </tr>
                 {/* Every record the customer must create, with its last-checked state. */}
                 {!x.platform_subdomain && ((x.records as Rec[]) ?? []).length > 0 && (
-                  <tr><td colSpan={6} className="px-5 pb-3 pt-0"><RecordsTable records={x.records as Rec[]} /></td></tr>
+                  <tr><td colSpan={6} className="px-5 pb-3 pt-0"><div className="flex flex-col gap-2"><ProxyNotice domain={x} /><RecordsTable records={x.records as Rec[]} /></div></td></tr>
                 )}
                 </Fragment>
               ))}
@@ -209,7 +245,7 @@ function Records({ domain, base, canPublish }: { domain: R; base: string; canPub
   return (
     <Card title={`DNS records for ${String(domain.name)}${domain.platform_subdomain ? '' : domain.subdomain ? ' (subdomain: CNAME)' : ' (apex domain: A/AAAA)'}`} subtitle={domain.platform_subdomain ? 'Managed by Livezen Cloud.' : 'Create these at your DNS provider. Leave your other records (MX, SPF, DKIM, DMARC) as they are.'}
       actions={canPublish && domain.dns_zone ? <button type="button" className="btn btn-sm" disabled={busy} onClick={() => run<R>({ path: `${base}/domains/${domain.id}/publish`, label: 'Write records to provider' }).then((r) => setOut((unwrap<R>(r).records as R[]) ?? [])).catch(() => {})}>Write missing records to {String((domain.dns_zone as R).provider ?? 'provider')}</button> : undefined}>
-      <RecordsTable records={(domain.records as Rec[]) ?? []} />
+      <div className="flex flex-col gap-3"><ProxyNotice domain={domain} /><RecordsTable records={(domain.records as Rec[]) ?? []} /></div>
       {out && <ul className="text-sm mb-0">{out.map((p) => <li key={String(p.type) + String(p.name)}><span className="font-mono">{String(p.type)} {String(p.name)}</span>: <StatusBadge status={String(p.status)} /> {p.message ? <span className="text-muted">{String(p.message)}</span> : null}</li>)}</ul>}
     </Card>
   )

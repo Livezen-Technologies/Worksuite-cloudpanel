@@ -273,7 +273,10 @@ Artisan::command('domains:check-dns', function (DomainService $domains, \App\Ser
     // Pending domains every run; live project domains every 30 minutes too, so one that breaks
     // again is noticed (PDNS-2). Each change of state notifies the project once.
     $due = Domain::allTenants()->where('platform_subdomain', false)->where(fn ($q) => $q->where('dns_status', '!=', 'verified')->orWhere('https_status', '!=', 'active')
-        ->orWhere(fn ($q) => $q->whereNotNull('project_id')->where(fn ($q) => $q->whereNull('dns_checked_at')->orWhere('dns_checked_at', '<', now()->subMinutes(30)))));
+        ->orWhere(fn ($q) => $q->whereNotNull('project_id')->where(fn ($q) => $q->whereNull('dns_checked_at')->orWhere('dns_checked_at', '<', now()->subMinutes(30))))
+        // DNS-GRACE: a live domain failing inside its grace is re-checked every run, so it recovers
+        // (or runs out) on time.
+        ->orWhereNotNull('dns_failing_since'));
     foreach ($due->get() as $domain) {
         app(Tenant::class)->as($domain->organization_id, function () use ($domain, $domains, $notifier) {
             $notifier->baseline($domain);
@@ -325,6 +328,50 @@ Artisan::command('dns:refresh-psl', function () {
     \App\Support\DomainName::forget();
     $this->info('Public Suffix List updated ('.strlen($body).' bytes).');
 })->purpose('Refresh the Public Suffix List used for apex/subdomain detection (PDNS-2)');
+
+Artisan::command('enterprise:app-url-drift {--fix : set each drifted app\'s APP_URL to the web app\'s and redeploy it}', function (\App\Services\EnterpriseProvisioningService $svc) {
+    // "Make primary" used to move only the web app's APP_URL; the worker kept the old host, so queued
+    // e-mails linked there. Lists every deployment whose other apps disagree with the web app.
+    $rows = $svc->appUrlDrift();
+    if (! $rows) {
+        $this->info('Every deployment\'s apps agree on APP_URL.');
+
+        return 0;
+    }
+    foreach ($rows as $r) {
+        foreach ($r['drift'] as $a) {
+            $this->line("{$r['slug']}: {$a['name']} has ".($a['app_url'] ?? '(none)')."; web app has ".($r['app_url'] ?? '(none)'));
+        }
+        if ($this->option('fix')) {
+            $n = $svc->fixAppUrlDrift(\App\Models\EnterpriseDeployment::findOrFail($r['deployment']));
+            $this->line("  aligned {$n} app(s) and redeployed them");
+        }
+    }
+
+    return 0;
+})->purpose('List (or with --fix align) Enterprise apps whose APP_URL differs from the web app\'s');
+
+Artisan::command('dns:refresh-cloudflare-ips', function () {
+    // CF-PROXY: Cloudflare's current edge ranges into storage; the bundled list stays the fallback.
+    // A download that is not a sane list never replaces the one in use.
+    $get = fn (string $u) => array_values(array_filter(array_map('trim', preg_split('/\s+/', \Illuminate\Support\Facades\Http::timeout(30)->get($u)->throw()->body()))));
+    $list = ['ipv4' => $get('https://www.cloudflare.com/ips-v4'), 'ipv6' => $get('https://www.cloudflare.com/ips-v6')];
+    if (! \App\Support\CloudflareIps::valid($list)) {
+        $this->error('The downloaded ranges do not look like Cloudflare\'s list; kept the current one.');
+
+        return 1;
+    }
+    $current = \App\Support\CloudflareIps::ranges();
+    if (count($list['ipv4']) + count($list['ipv6']) < (count($current['ipv4']) + count($current['ipv6'])) / 2) {
+        $this->error('The downloaded list is less than half the current one; kept the current one.');
+
+        return 1;
+    }
+    @mkdir(dirname(\App\Support\CloudflareIps::path()), 0755, true);
+    file_put_contents(\App\Support\CloudflareIps::path(), json_encode($list + ['fetched_at' => now()->toIso8601ZuluString()], JSON_PRETTY_PRINT));
+    \App\Support\CloudflareIps::forget();
+    $this->info('Cloudflare ranges updated ('.count($list['ipv4']).' IPv4, '.count($list['ipv6']).' IPv6).');
+})->purpose('Refresh the Cloudflare edge ranges used to recognise proxied custom domains (CF-PROXY)');
 
 Artisan::command('networks:reconcile', function (\App\Services\NetworkService $networks) {
     // PRJ-NET: make sure every environment that has running apps owns a Docker
@@ -550,6 +597,7 @@ Schedule::command('deployments:resume')->everyFiveMinutes()->withoutOverlapping(
 Schedule::command('certificates:renew')->dailyAt('02:40')->withoutOverlapping();
 Schedule::command('migrations:cleanup')->dailyAt('04:40')->withoutOverlapping();
 Schedule::command('domains:check-dns')->everyTwoMinutes()->withoutOverlapping();
+Schedule::command('dns:refresh-cloudflare-ips')->weeklyOn(1, '04:40')->withoutOverlapping();
 Schedule::command('dns:refresh-psl')->monthly()->withoutOverlapping();
 Schedule::command('networks:reconcile')->everyFifteenMinutes()->withoutOverlapping();
 Schedule::command('backups:pool-check')->hourly()->withoutOverlapping();

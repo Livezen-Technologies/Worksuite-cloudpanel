@@ -21,13 +21,17 @@ class DnsValidationService
     public function validate(Domain $domain): array
     {
         // The status update and certificate issuance the 2-minute re-check would do, now.
-        $statuses = rescue(fn () => $this->domains->verify($domain), [], report: false);
+        $statuses = rescue(fn () => $this->domains->verify($domain, probe: true), [], report: false);
         $domain->refresh();
         $name = ltrim($domain->name, '*.');
         $expected = $this->domains->expectedRecords($domain);
-        $records = array_map(function ($r) {
+        $records = array_map(function ($r) use ($domain) {
             $found = array_map(fn ($v) => rtrim($v, '.'), $this->lookup(ltrim($r['name'], '*.'), $r['type']));
             $ok = in_array(rtrim($r['value'], '.'), $found, true);
+            // CF-PROXY: a routing record behind the customer's Cloudflare shows Cloudflare's addresses.
+            if (! $ok && $domain->dns_mode === 'proxied' && in_array($r['type'], ['A', 'AAAA'], true) && ($r['purpose'] ?? 'routing') === 'routing' && \App\Support\CloudflareIps::allProxied($found)) {
+                return $r + ['actual' => $found, 'status' => 'proxied'];
+            }
 
             return $r + ['actual' => $found, 'status' => $ok ? 'pass' : 'fail'];
         }, $expected);
@@ -51,13 +55,19 @@ class DnsValidationService
         $checks[] = $platform ? $this->skip('resolution', 'DNS resolution', 'Served by the platform zone.')
             : $this->check('resolution', 'DNS resolution (A / AAAA / CNAME)', (bool) ($a || $aaaa || $cname), 'A, AAAA or CNAME record',
                 $this->describe(['A' => $a, 'AAAA' => $aaaa, 'CNAME' => $cname]), 'The name does not resolve yet. Create the records below at your DNS provider.');
-        $checks[] = $platform ? $this->skip('ingress_ip', 'Points at the cluster ingress', 'Served by the platform zone.') : $this->ingressCheck($a, $ingressIps, $app);
+        $proxied = ! $platform && \App\Support\CloudflareIps::allProxied(array_merge($a, $aaaa));
+        $checks[] = $platform ? $this->skip('ingress_ip', 'Points at the cluster ingress', 'Served by the platform zone.')
+            : ($proxied ? $this->proxiedIngress($domain, $a, $ingressIps) : $this->ingressCheck($a, $ingressIps, $app));
         $checks[] = $routing && $routing['type'] === 'CNAME'
             ? $this->check('cname_target', 'CNAME target', in_array(rtrim($routing['value'], '.'), $cname, true), $routing['value'], $cname ? implode(', ', $cname) : 'no CNAME',
                 $cname ? 'The CNAME points somewhere else. Change it to '.$routing['value'].'.' : 'No CNAME record yet.')
             : $this->skip('cname_target', 'CNAME target', 'This domain uses A records, not a CNAME.');
         $checks[] = $edges ? $this->skip('ingress_endpoint', 'Ingress endpoint', 'Enterprise domains point at the edge servers directly.') : $this->ingressEndpoint($host, $ingressIps);
-        $checks[] = $platform || ! $routing ? $this->skip('propagation', 'Propagation across public resolvers', 'Nothing to propagate.') : $this->propagation($routing);
+        $checks[] = $platform || ! $routing ? $this->skip('propagation', 'Propagation across public resolvers', 'Nothing to propagate.')
+            : ($proxied ? $this->skip('propagation', 'Propagation across public resolvers', 'Proxied through Cloudflare: resolvers see Cloudflare\'s addresses, not ours.') : $this->propagation($routing));
+        if ($proxied) {
+            $checks[] = $this->cloudflare($domain);
+        }
         if (AcmeDelegation::zoneFor($domain)) {
             $checks[] = $this->delegation($domain);
         }
@@ -109,6 +119,44 @@ class DnsValidationService
 
         return $this->check('acme_delegation', 'Certificate delegation (CNAME)', in_array($target, $cname, true), "{$name} CNAME {$target}",
             $cname ? implode(', ', $cname) : ($txt ? 'TXT '.implode(', ', $txt) : 'no CNAME'), $message);
+    }
+
+    /**
+     * CF-PROXY: the name resolves to Cloudflare. That passes once the domain verified as proxied
+     * (ownership proven); until then it says what is missing.
+     */
+    private function proxiedIngress(Domain $domain, array $a, array $ingressIps): array
+    {
+        $accepted = $domain->dns_mode === 'proxied' && $domain->dns_status === 'verified';
+        $why = match (true) {
+            $accepted => null,
+            $domain->ownership_token && ! in_array($this->domains->ownershipValue($domain), $this->lookup($this->domains->ownershipName($domain), 'TXT'), true)
+                => 'Proxied through Cloudflare, so the address cannot prove the domain points at us. Add the ownership TXT record shown and it verifies.',
+            ! $domain->ownership_token && ! AcmeDelegation::zoneFor($domain)
+                => 'Proxied through Cloudflare, and this domain has no ownership record to prove control. Switch the record to DNS only (grey cloud) to verify it.',
+            $domain->challenge !== 'dns-01' && $domain->https_status !== 'active'
+                => 'Proxied through Cloudflare before the first certificate was issued. Switch the record to DNS only (grey cloud) until HTTPS shows active here, then turn the proxy back on with SSL/TLS on Full (strict).',
+            default => 'Proxied through Cloudflare. It verifies once the records below are in place.',
+        };
+
+        return ['key' => 'ingress_ip', 'label' => 'Points at the cluster ingress', 'status' => $accepted ? 'pass' : 'fail',
+            'expected' => implode(', ', $ingressIps).' (or proxied through Cloudflare)', 'actual' => 'Cloudflare '.implode(', ', $a), 'message' => $why];
+    }
+
+    /** CF-PROXY: what the request through Cloudflare found (CloudflareProxyCheck). */
+    private function cloudflare(Domain $domain): array
+    {
+        $c = $domain->proxy_check;
+        $label = 'Cloudflare proxy (SSL/TLS mode)';
+        if (! $c) {
+            return ['key' => 'cloudflare', 'label' => $label, 'status' => 'warn', 'expected' => 'SSL/TLS mode Full (strict)', 'actual' => 'not checked yet',
+                'message' => 'In Cloudflare set SSL/TLS to Full (strict). Flexible causes a redirect loop.'];
+        }
+        $status = match ($c['status'] ?? null) { 'ok' => 'pass', 'not_routed', 'unreachable' => 'warn', default => 'fail' };
+
+        return ['key' => 'cloudflare', 'label' => $label, 'status' => $status, 'expected' => 'SSL/TLS mode Full (strict), forwarding to the platform',
+            'actual' => match ($c['status'] ?? null) { 'ok' => 'reaches the platform', 'flexible' => 'Flexible (redirect loop)', default => ($c['http_status'] ?? null) ? 'HTTP '.$c['http_status'] : 'no answer' },
+            'message' => $c['message'] ?? null];
     }
 
     private function ingressCheck(array $a, array $ingressIps, ?Application $app): array

@@ -61,8 +61,17 @@ class CrowdSecConfigService
             // Branded pages from Public pages (bot check), pushed with proxy.config.
             'banHTMLFilePath' => rtrim((string) config('platform.crowdsec.pages_dir'), '/').'/dmp-ban.html',
         ];
-        if (config('platform.crowdsec.trusted_proxies')) {
-            $bouncer['forwardedHeadersTrustedIPs'] = array_values(config('platform.crowdsec.trusted_proxies'));
+        $trusted = array_values((array) config('platform.crowdsec.trusted_proxies'));
+        if (config('platform.crowdsec.trust_cloudflare')) {
+            // CF-PROXY: behind a customer's Cloudflare proxy the TCP peer is a Cloudflare edge, so a
+            // ban would hit a whole Cloudflare PoP and a real attacker never. Take the visitor from
+            // CF-Connecting-IP, but only when the peer is inside Cloudflare's published ranges: from
+            // anyone else the header is ignored, so it cannot be forged to dodge a ban.
+            $trusted = array_values(array_unique(array_merge($trusted, \App\Support\CloudflareIps::all())));
+            $bouncer['forwardedHeadersCustomName'] = 'CF-Connecting-IP';
+        }
+        if ($trusted) {
+            $bouncer['forwardedHeadersTrustedIPs'] = $trusted;
         }
         $secret = $this->captchaSecret($fw);
         if (($fw['site_key'] ?? '') !== '' && $secret) {

@@ -183,11 +183,31 @@ class EnterprisePartETest extends TestCase
         $this->assertCount(2, $res->json('data.domains'));
         $dep = EnterpriseDeployment::find($id);
         $this->assertSame('https://erp.acme.test', EnvVar::where('application_id', $dep->app_application_id)->where('key', 'APP_URL')->value('value'));
+        $this->assertSame('https://erp.acme.test', EnvVar::allTenants()->where('application_id', $dep->worker_application_id)->where('key', 'APP_URL')->value('value'),
+            'the queue worker builds e-mail links from its own APP_URL, so it moves too');
+        $this->assertSame(1, \App\Models\Deployment::allTenants()->where('application_id', $dep->worker_application_id)->where('source', 'redeploy')->count(), 'and is redeployed');
 
         $this->api($token)->deleteJson("/api/v1/enterprise/deployments/{$id}/domains/acme.worksuite.lk")->assertStatus(409);
         $this->api($token)->deleteJson("/api/v1/enterprise/deployments/{$id}/domains/erp.acme.test")->assertOk()->assertJsonPath('data.custom_domain', null);
         $this->assertSame('https://acme.worksuite.lk', EnvVar::where('application_id', $dep->app_application_id)->where('key', 'APP_URL')->value('value'));
+        $this->assertSame('https://acme.worksuite.lk', EnvVar::allTenants()->where('application_id', $dep->worker_application_id)->where('key', 'APP_URL')->value('value'));
         $this->api($token)->withHeader('Idempotency-Key', 'd5')->postJson("/api/v1/enterprise/deployments/{$id}/domains/nope.test/verify")->assertNotFound();
+    }
+
+    public function test_app_url_drift_is_listed_and_fixed_on_request(): void
+    {
+        [$id] = $this->ready();
+        $dep = EnterpriseDeployment::find($id);
+        $this->artisan('enterprise:app-url-drift')->expectsOutputToContain('agree on APP_URL')->assertSuccessful();
+
+        // A worker left behind by the old "Make primary".
+        EnvVar::allTenants()->where('application_id', $dep->app_application_id)->where('key', 'APP_URL')->get()->each->update(['value' => 'https://erp.acme.test']);
+        $this->artisan('enterprise:app-url-drift')->expectsOutputToContain('has https://acme.worksuite.lk; web app has https://erp.acme.test')->assertSuccessful();
+        $this->assertSame('https://acme.worksuite.lk', EnvVar::allTenants()->where('application_id', $dep->worker_application_id)->where('key', 'APP_URL')->value('value'), 'listing changes nothing');
+
+        $this->artisan('enterprise:app-url-drift', ['--fix' => true])->expectsOutputToContain('aligned 1 app(s)')->assertSuccessful();
+        $this->assertSame('https://erp.acme.test', EnvVar::allTenants()->where('application_id', $dep->worker_application_id)->where('key', 'APP_URL')->value('value'));
+        $this->artisan('enterprise:app-url-drift')->expectsOutputToContain('agree on APP_URL')->assertSuccessful();
     }
 
     public function test_licence_refresh_runs_in_the_web_container(): void

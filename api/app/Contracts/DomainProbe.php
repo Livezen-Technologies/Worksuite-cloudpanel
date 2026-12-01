@@ -26,4 +26,11 @@ interface DomainProbe
      * @return array{ok: bool, status?: int, server?: ?string, error?: string}
      */
     public function https(string $host): array;
+
+    /**
+     * CF-PROXY: GET $url without following redirects; the body is cut to a few hundred bytes.
+     *
+     * @return array{ok: bool, status?: int, location?: ?string, server?: ?string, cf_ray?: ?string, body?: string, error?: string}
+     */
+    public function fetch(string $url): array;
 }
