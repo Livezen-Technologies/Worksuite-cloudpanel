@@ -9,6 +9,22 @@ Dates are the dates the work landed on `main`.
 
 ## [Unreleased]
 
+## [1.60.0] — 2026-12-01
+
+### Changed
+- **Admin on `@worksuite/admin-shell` 0.1.8: shared launcher list and sections** (owner, 2026-12-01: "do the per-app
+  header updates"; launcher decision D2). The vendored shell goes 0.1.5 → 0.1.8 (`web/vendor/worksuite-admin-shell-0.1.8.tgz`;
+  `web/vendor/` must survive the deploy rsync, as before).
+- **Rail polish** (owner, 2026-12-01: "Polish the sidebar icons and standardize their size, style, spacing, and
+  alignment"): the /admin rail is the shell's, and 0.1.8 gives every admin the same rail — Heroicons outline icons
+  at stroke 1.5 (the rocket, globe and shield no longer read heavier or lighter), a 20 px icon centred in a fixed
+  40 × 32 box (was 24 px), 11 px medium labels clamped to two lines, a tighter pitch (6 px padding, 2 px gap), the same
+  hover / active state for "Hide menu" and the sections, and a visible keyboard focus ring. Launcher tiles show their
+  embedded icons. `components/AppLauncher.tsx` now uses the
+  shell's `fetchLauncherApps` / `parseLauncherFeed` (feed URL, parser and the 12-tile fallback shared by every WorkSuite
+  admin; this file's 6-tile copy is gone) and shows the tiles under "Staff tools" / "Products". Icons now come through
+  from the feed; each tile's url is followed as given (the launcher sign-in link when OneAuth's switch is on).
+
 ## [1.59.0] — 2026-12-01
 
 ### Added
