@@ -41,6 +41,10 @@ Dates are the dates the work landed on `main`.
 - `@worksuite/admin-shell` and its tarball, the panel's own header (`Shell`), admin frame (`AdminShell`), app launcher,
   command palette and theme toggle (`lib/theme`).
 
+### Fixed
+
+- `php artisan apim:gateway-link` no longer fails on PostgreSQL when the service user is given by e-mail address ([#269](https://github.com/Livezen-Technologies/Worksuite-cloudpanel/pull/269)).
+
 ## [1.61.0] — 2026-12-01
 
 ### Changed
