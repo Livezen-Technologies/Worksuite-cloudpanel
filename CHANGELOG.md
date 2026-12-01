@@ -13,7 +13,7 @@ Dates are the dates the work landed on `main`.
 
 ### Added
 - **Custom domains proxied through the customer's own Cloudflare (orange cloud) now verify** (owner, 2026-12-01: "fix
-  the panel's proxied custom domain handling"; found on onesource.pmm.lk) (#PR).
+  the panel's proxied custom domain handling"; found on onesource.pmm.lk) (#261).
   - When a domain's A/AAAA records resolve only into Cloudflare's published ranges, the address no longer has to be
     ours. Control is proven in the same check by the ownership TXT `_livezen-verify.<name>`, or by the ACME
     delegation CNAME for a domain added before ownership checks. The domain is then verified with
