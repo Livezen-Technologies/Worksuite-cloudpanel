@@ -114,6 +114,12 @@ class TraefikConfigService implements HandlesCommandResults
     /** EDGE-SCAN: above every other router, IP blocks (900000) and page takeovers (100000+) included. */
     public const SCANNER_PRIORITY = 990000;
 
+    /** CF-PROXY: the proxy check path's router sits above every other one, the scanner block included. */
+    public const PROXY_CHECK_PRIORITY = 995000;
+
+    /** CF-PROXY: rewrites /.well-known/livezen-check/<nonce> to the panel's hook. */
+    public const PROXY_CHECK_REWRITE = 'dmp-livezen-check';
+
     /** EDGE-SCAN: an ipAllowList nobody passes (the edges see the TCP peer), so Traefik answers 403. */
     public const SCANNER_DENY = 'dmp-edge-scanner-deny';
 
@@ -177,7 +183,12 @@ class TraefikConfigService implements HandlesCommandResults
         return $app && ! empty($app->source['enterprise_deployment_id']);
     }
 
-    /** Domains served through the server's Traefik (all tenants: the ingress is shared). */
+    /**
+     * Domains served through the server's Traefik (all tenants: the ingress is shared). Verified
+     * means routed: that includes a domain proxied by the customer's Cloudflare (dns_mode proxied,
+     * CF-PROXY) and a live domain whose DNS check is failing inside its grace (DNS-GRACE), which
+     * DomainService keeps verified until the grace runs out.
+     */
     private function domainsFor(Server $server, bool $dedicated): Collection
     {
         // XNODE-2: with enterprise edges present, edges serve enterprise domains only and the
@@ -336,6 +347,26 @@ class TraefikConfigService implements HandlesCommandResults
                     'entryPoints' => $routers[$name]['entryPoints'] ?? [config('platform.traefik.entrypoint')],
                     'service' => $routers[$name]['service'], 'priority' => self::SCANNER_PRIORITY,
                     'middlewares' => [self::SCANNER_DENY], 'tls' => $routers[$name]['tls'] ?? null,
+                ]);
+            }
+        }
+        // CF-PROXY: a domain proxied by the customer's Cloudflare gets a router for the panel's
+        // check path, above everything else (the scanner block included), so the panel can prove a
+        // request goes through Cloudflare to us and spot a Flexible redirect loop. Only that one
+        // path, rewritten to the panel hook, which answers an HMAC and nothing else.
+        if (config('platform.domains.proxy_probe', true)) {
+            foreach ($this->domainsFor($server, $dedicated) as $domain) {
+                $name = self::routerName($domain);
+                if ($domain->dns_mode !== 'proxied' || ! isset($routers[$name]['service'], $routers[$name]['rule'])) {
+                    continue;
+                }
+                $middlewares[self::PROXY_CHECK_REWRITE] ??= ['replacePathRegex' => ['regex' => '^/\\.well-known/livezen-check/([A-Za-z0-9]{16,64})$', 'replacement' => '/api/v1/hooks/livezen-check/${1}']];
+                $bouncer = collect($routers[$name]['middlewares'] ?? [])->first(fn ($m) => str_starts_with($m, 'dmp-crowdsec-'));
+                $routers[$name.'-livezen-check'] = array_filter([
+                    'rule' => '('.$routers[$name]['rule'].') && PathPrefix(`/.well-known/livezen-check/`)',
+                    'entryPoints' => $routers[$name]['entryPoints'] ?? [config('platform.traefik.entrypoint')],
+                    'service' => FirewallConfigService::PANEL_PAGES_SERVICE, 'priority' => self::PROXY_CHECK_PRIORITY,
+                    'middlewares' => array_values(array_filter([$bouncer, self::PROXY_CHECK_REWRITE])), 'tls' => $routers[$name]['tls'] ?? null,
                 ]);
             }
         }

@@ -131,6 +131,9 @@ class ProjectDomainService
         if ($domain->dns_status !== 'verified') {
             return 'awaiting DNS';
         }
+        if ($domain->dns_failing_since) {
+            return 'DNS failing (kept online)';
+        }
 
         return match ($domain->https_status) { 'active' => 'active', 'failed' => 'SSL failed', default => 'issuing SSL' };
     }

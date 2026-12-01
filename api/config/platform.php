@@ -26,6 +26,34 @@ return [
     // manages (its token goes to the edges' Traefik); empty turns delegation off.
     'acme_delegation_zone' => env('ACME_DELEGATION_ZONE', env('ENTERPRISE_DOMAIN', 'worksuite.lk')),
     'acme_delegation_subdomain' => env('ACME_DELEGATION_SUBDOMAIN', 'acme'),
+    // CF-PROXY: Cloudflare's published edge ranges (https://www.cloudflare.com/ips/, as of
+    // 2026-12-01). A custom domain whose A/AAAA records resolve only into these is proxied by the
+    // customer's Cloudflare; it verifies when its ownership TXT (or ACME delegation CNAME) proves
+    // control. `php artisan dns:refresh-cloudflare-ips` (weekly) stores a newer copy in storage.
+    'cloudflare' => [
+        'ipv4' => [
+            '173.245.48.0/20', '103.21.244.0/22', '103.22.200.0/22', '103.31.4.0/22', '141.101.64.0/18',
+            '108.162.192.0/18', '190.93.240.0/20', '188.114.96.0/20', '197.234.240.0/22', '198.41.128.0/17',
+            '162.158.0.0/15', '104.16.0.0/13', '104.24.0.0/14', '172.64.0.0/13', '131.0.72.0/22',
+        ],
+        'ipv6' => [
+            '2400:cb00::/32', '2606:4700::/32', '2803:f800::/32', '2405:b500::/32', '2405:8100::/32',
+            '2a06:98c0::/29', '2c0f:f248::/32',
+        ],
+    ],
+    // CF-PROXY / DNS-GRACE: how custom domains are re-checked once live.
+    'domains' => [
+        // A verified domain with an active certificate keeps its router through DNS failures until
+        // both hold: this many hours since the first failed check, and this many failed checks in a
+        // row. 0 hours turns the grace off (the old behaviour: one failed check drops the router).
+        'dns_grace_hours' => (float) env('DOMAIN_DNS_GRACE_HOURS', 24),
+        'dns_grace_min_failures' => (int) env('DOMAIN_DNS_GRACE_MIN_FAILURES', 3),
+        // A proxied domain is confirmed by fetching https://<domain>/.well-known/livezen-check/<nonce>
+        // through Cloudflare (the edges route that path to the panel). It reports, never gates:
+        // it is how a Flexible SSL redirect loop is detected.
+        'proxy_probe' => (bool) env('DOMAIN_PROXY_PROBE', true),
+        'proxy_probe_minutes' => (int) env('DOMAIN_PROXY_PROBE_MINUTES', 30),
+    ],
     'panel_url' => env('PANEL_URL', env('APP_URL', 'http://localhost')),
     // The release, from the repository's VERSION file (one source of truth; see CHANGELOG.md).
     'version' => trim((string) @file_get_contents(base_path('../VERSION'))) ?: env('APP_VERSION', 'dev'),
@@ -207,6 +235,10 @@ return [
         'ban_minutes' => (int) env('CROWDSEC_BAN_MINUTES', 240),
         'update_seconds' => (int) env('CROWDSEC_UPDATE_SECONDS', 15),
         'trusted_proxies' => array_filter(explode(',', (string) env('CROWDSEC_TRUSTED_PROXIES', ''))),
+        // CF-PROXY: trust Cloudflare's ranges (config cloudflare above) and read the visitor from
+        // CF-Connecting-IP. It replaces the X-Forwarded-For header name for every trusted proxy,
+        // so do not combine it with CROWDSEC_TRUSTED_PROXIES entries that only send X-Forwarded-For.
+        'trust_cloudflare' => (bool) env('CROWDSEC_TRUST_CLOUDFLARE', false),
         // Where the agent writes the branded captcha and ban pages, as Traefik sees the path.
         'pages_dir' => env('CROWDSEC_PAGES_DIR', '/etc/dockermgr/traefik/pages'),
     ],

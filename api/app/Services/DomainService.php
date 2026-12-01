@@ -164,7 +164,7 @@ class DomainService
 
     /**
      * The records the customer must create, each with the status the last check found:
-     * verified | missing | unchecked (never checked yet). Every list of a domain's DNS uses this,
+     * verified | proxied (resolves to Cloudflare, CF-PROXY) | missing | unchecked (never checked yet). Every list of a domain's DNS uses this,
      * so a record (the ACME-DLG delegation CNAME included) always shows with its state.
      */
     public function recordsWithStatus(Domain $domain): array
@@ -176,7 +176,7 @@ class DomainService
         return array_map(function ($r) use ($seen, $domain) {
             $hit = $seen->first(fn ($c) => ($c['type'] ?? null) === $r['type'] && ($c['name'] ?? null) === $r['name'] && rtrim((string) ($c['value'] ?? ''), '.') === rtrim((string) $r['value'], '.'));
 
-            return $r + ['purpose' => $this->purposeOf($domain, $r), 'status' => $hit ? (in_array($hit['status'] ?? null, ['verified', 'pass'], true) ? 'verified' : 'missing') : 'unchecked'];
+            return $r + ['purpose' => $this->purposeOf($domain, $r), 'status' => $hit ? (in_array($hit['status'] ?? null, ['verified', 'pass'], true) ? 'verified' : (($hit['status'] ?? null) === 'proxied' ? 'proxied' : 'missing')) : 'unchecked'];
         }, $this->expectedRecords($domain));
     }
 
@@ -316,11 +316,29 @@ class DomainService
         return $server?->ip ?: config('platform.ingress_ip');
     }
 
-    /** Checks each record; issues the certificate as soon as DNS verifies (UDOM-004). */
-    public function verify(Domain $domain): array
+    /**
+     * Checks each record; issues the certificate as soon as DNS verifies (UDOM-004).
+     *
+     * CF-PROXY: a routing record that resolves only into Cloudflare's ranges is the customer's
+     * own orange cloud. It counts as pointing at us when control of the name is proven in the same
+     * check (the ownership TXT, or the ACME delegation CNAME for a domain without one) and the
+     * certificate does not depend on HTTP reaching us first (DNS-01, or a certificate already
+     * active). The domain is then verified with dns_mode = proxied.
+     *
+     * DNS-GRACE: a verified domain that is serving an active certificate is not dropped on the
+     * first failed check. It keeps its router until config('platform.domains.dns_grace_hours')
+     * have passed since the first failure AND dns_grace_min_failures checks in a row failed; the
+     * customer and staff are told when the grace starts, ends early or runs out.
+     *
+     * $probe forces the request through the proxy (Validate DNS); otherwise it runs at most every
+     * proxy_probe_minutes.
+     */
+    public function verify(Domain $domain, bool $probe = false): array
     {
         $published = $this->publishToZone($domain);
         $records = [];
+        $cloudflare = [];
+        $managedProxy = false;
         foreach ($this->expectedRecords($domain) as $record) {
             $lookupName = ltrim($record['name'], '*.');
             $values = $domain->platform_subdomain ? [$record['value']] : $this->dns->lookup($lookupName, $record['type']);
@@ -330,14 +348,28 @@ class DomainService
                 // taken this edge out: one edge record still in the managed zone is enough.
                 $ok = $this->zoneHasEdgeRecord($domain, $record['name']);
                 $values = $ok ? ['proxied'] : $values;
+                $managedProxy = $managedProxy || $ok;
             }
-            $records[] = $record + ['status' => $ok ? 'verified' : 'waiting', 'found' => $values];
+            $status = $ok ? 'verified' : 'waiting';
+            if (! $ok && ! $domain->platform_subdomain && ($this->isRoutingRecord($domain, $record) || ($record['type'] === 'CNAME' && $this->purposeOf($domain, $record) === 'www'))) {
+                // CF-PROXY: the customer's own Cloudflare proxy answers with its edge addresses (a
+                // proxied CNAME, www included, is flattened to them, so the CNAME itself is not seen).
+                $cloudflare[$lookupName] ??= $this->cloudflareAddresses($lookupName);
+                if ($cloudflare[$lookupName]) {
+                    $status = 'proxied';
+                    $values = $cloudflare[$lookupName];
+                }
+            }
+            $records[] = $record + ['status' => $status, 'found' => $values];
         }
+        $live = $domain->https_status === 'active';
+        $proxied = collect($records)->contains(fn ($r) => $r['status'] === 'proxied');
+        $proxyAccepted = $proxied && $this->proxyAccepted($domain, $records);
         // ACME-DLG: a missing delegation CNAME holds back a domain that has no certificate yet (its
         // router then appears with the CNAME in place, so Traefik orders at once), but never takes
         // a domain that is already serving a valid certificate offline.
-        $live = $domain->https_status === 'active';
-        $allOk = collect($records)->every(fn ($r) => $r['status'] === 'verified' || ($live && AcmeDelegation::isDelegationRecord($domain, $r)));
+        $allOk = collect($records)->every(fn ($r) => $r['status'] === 'verified' || ($r['status'] === 'proxied' && $proxyAccepted)
+            || ($live && AcmeDelegation::isDelegationRecord($domain, $r)));
         $owned = collect($records)->first(fn ($r) => ($r['purpose'] ?? null) === 'ownership');
         if ($owned && $owned['status'] === 'verified' && ! $domain->ownership_verified_at) {
             $domain->update(['ownership_verified_at' => now()]);
@@ -345,7 +377,13 @@ class DomainService
         }
         DnsCheck::create(['domain_id' => $domain->id, 'records' => $records, 'ok' => $allOk, 'created_at' => now()]);
         $wasVerified = $domain->dns_status === 'verified';
-        $domain->update(['dns_status' => $allOk ? 'verified' : 'pending', 'dns_checked_at' => now()]);
+        $directOk = collect($records)->filter(fn ($r) => $this->isRoutingRecord($domain, $r))->every(fn ($r) => $r['status'] === 'verified');
+        $mode = ($proxied || $managedProxy) ? 'proxied' : ($directOk ? 'direct' : $domain->dns_mode);
+        $grace = $this->applyGrace($domain, $allOk, $wasVerified, $live, $records);
+        $domain->update($grace + ['dns_mode' => $mode, 'dns_checked_at' => now()]);
+        if ($mode !== 'proxied' && $domain->proxy_check !== null) {
+            $domain->update(['proxy_check' => null]);
+        }
         // A project domain's changes are told by DomainStateNotifier (domains:check-dns) instead.
         if ($allOk && ! $wasVerified && ! $domain->project_id) {
             app(\App\Services\EmailTemplateService::class)->notifyOrganization($domain->organization_id, 'domain_connected', [
@@ -356,9 +394,126 @@ class DomainService
         if ($allOk && $domain->https_status !== 'active') {
             $this->issueCertificate($domain);
         }
+        if ($mode === 'proxied' && $domain->dns_status === 'verified') {
+            rescue(fn () => app(CloudflareProxyCheck::class)->runIfDue($domain, $probe), report: false);
+        }
 
         return array_filter(['domain_id' => $domain->id, 'records' => array_map(fn ($r) => array_diff_key($r, ['found' => 1]), $records), 'dns_status' => $domain->dns_status,
-            'https_status' => $domain->fresh()->https_status, 'zone_records' => $published ?: null], fn ($v) => $v !== null);
+            'https_status' => $domain->fresh()->https_status, 'zone_records' => $published ?: null, 'dns_mode' => $domain->dns_mode,
+            'proxy_check' => $domain->proxy_check, 'dns_grace' => $this->graceInfo($domain)], fn ($v) => $v !== null);
+    }
+
+    /** CF-PROXY: a record that routes visitors (A / AAAA / CNAME for the domain itself). */
+    private function isRoutingRecord(Domain $domain, array $record): bool
+    {
+        return in_array($record['type'], ['A', 'AAAA', 'CNAME'], true) && $this->purposeOf($domain, $record) === 'routing';
+    }
+
+    /** CF-PROXY: the name's addresses when every one of them is Cloudflare's, else null. */
+    private function cloudflareAddresses(string $name): ?array
+    {
+        $ips = array_merge(rescue(fn () => $this->dns->lookup($name, 'A'), [], report: false), rescue(fn () => $this->dns->lookup($name, 'AAAA'), [], report: false));
+
+        return \App\Support\CloudflareIps::allProxied($ips) ? array_values($ips) : null;
+    }
+
+    /**
+     * CF-PROXY: whether a proxied answer may stand in for our addresses. The A records no longer
+     * prove the name points at us, so control must be proven in this check by a record only the
+     * domain's owner can create: the ownership TXT, or (for a domain added before ownership
+     * checks) the ACME delegation CNAME. HTTP-01 without a certificate stays held back: its first
+     * order would run through the customer's proxy, where Always Use HTTPS or a strict mode
+     * breaks it and burns the Let's Encrypt rate limit.
+     */
+    public function proxyAccepted(Domain $domain, array $records): bool
+    {
+        $control = $domain->ownership_token
+            ? collect($records)->contains(fn ($r) => ($r['purpose'] ?? null) === 'ownership' && $r['status'] === 'verified')
+            : collect($records)->contains(fn ($r) => AcmeDelegation::isDelegationRecord($domain, $r) && $r['status'] === 'verified');
+
+        return $control && ($domain->challenge === 'dns-01' || $domain->https_status === 'active');
+    }
+
+    /**
+     * DNS-GRACE: the dns_status / grace columns after a check. A failure of a live domain (verified
+     * and serving an active certificate) starts or extends the grace; the router goes only when the
+     * grace has run out by both time and count. Everything else behaves as before.
+     */
+    private function applyGrace(Domain $domain, bool $allOk, bool $wasVerified, bool $live, array $records): array
+    {
+        $clear = ['dns_failing_since' => null, 'dns_failures' => 0];
+        if ($allOk) {
+            if ($domain->dns_failing_since) {
+                $this->graceNotify($domain, 'recovered', 'DNS check passing again', "{$domain->name} passes its DNS check again, so nothing was taken offline.");
+            }
+
+            return ['dns_status' => 'verified'] + $clear;
+        }
+        $hours = (float) config('platform.domains.dns_grace_hours', 24);
+        if (! $wasVerified || ! $live || $hours <= 0) {
+            return ['dns_status' => 'pending'] + $clear;
+        }
+        $since = $domain->dns_failing_since ?? now();
+        $failures = (int) $domain->dns_failures + 1;
+        $until = $since->copy()->addMinutes((int) round($hours * 60));
+        $reason = $this->failureReason($domain, $records);
+        if ($until->lte(now()) && $failures >= max(1, (int) config('platform.domains.dns_grace_min_failures', 3))) {
+            $this->graceNotify($domain, 'dropped', 'Domain taken offline', "{$domain->name} has failed its DNS check since ".$since->toDayDateTimeString()." UTC ({$failures} checks in a row), so its route was removed. {$reason} Fix the records and run Validate DNS; it comes back by itself once the check passes.");
+
+            return ['dns_status' => 'pending'] + $clear;
+        }
+        if (! $domain->dns_failing_since) {
+            $this->graceNotify($domain, 'started', 'DNS check failing', "{$domain->name} failed its DNS check. It stays online until ".$until->toDayDateTimeString()." UTC and is taken offline then if the check still fails. {$reason}");
+        }
+
+        return ['dns_status' => 'verified', 'dns_failing_since' => $since, 'dns_failures' => $failures];
+    }
+
+    /** DNS-GRACE: what the failing check found, in one sentence a customer can act on. */
+    public function failureReason(Domain $domain, array $records): string
+    {
+        $bad = collect($records)->filter(fn ($r) => $r['status'] !== 'verified');
+        if ($bad->contains(fn ($r) => ($r['purpose'] ?? null) === 'ownership')) {
+            return 'The ownership TXT record '.$this->ownershipName($domain).' is missing or changed.';
+        }
+        $proxied = $bad->first(fn ($r) => $r['status'] === 'proxied');
+        if ($proxied) {
+            return "{$domain->name} is proxied through Cloudflare, but control of the name could not be proven (add the ownership TXT record shown).";
+        }
+        $routing = $bad->first(fn ($r) => $this->isRoutingRecord($domain, $r));
+        if ($routing) {
+            $found = array_map(fn ($v) => rtrim((string) $v, '.'), (array) ($routing['found'] ?? []));
+
+            return "{$routing['type']} {$routing['name']} should be {$routing['value']}, but ".($found ? 'resolves to '.implode(', ', $found) : 'does not resolve').'.';
+        }
+        $other = $bad->first();
+
+        return $other ? "{$other['type']} {$other['name']} {$other['value']} was not found." : 'A required record was not found.';
+    }
+
+    /** DNS-GRACE: tells the organisation and staff once per event and domain (and audits it). */
+    private function graceNotify(Domain $domain, string $event, string $change, string $detail): void
+    {
+        $mail = app(\App\Services\EmailTemplateService::class);
+        // A project domain's drop is told by DomainStateNotifier ("DNS broke again"); no second mail.
+        if (! ($event === 'dropped' && $domain->project_id)) {
+            $mail->notifyOrganization($domain->organization_id, 'domain_dns_grace', ['domain' => $domain->name, 'change' => $change, 'detail' => $detail], $domain->id.':'.$event, 60);
+        }
+        $mail->notifyStaff('domain_dns_grace_staff', ['domain' => $domain->name, 'customer' => (string) (\App\Models\Organization::find($domain->organization_id)?->name ?? '—'),
+            'change' => $change, 'detail' => $detail], $domain->id.':'.$event, 60);
+        app(AuditLogger::class)->log('domain.dns_grace_'.$event, 'domains', $domain->id, ['domain' => $domain->name, 'detail' => $detail], $domain->organization_id, null, 'system');
+    }
+
+    /** DNS-GRACE: {failing_since, until, failures} while a live domain is in its grace, else null. */
+    public function graceInfo(Domain $domain): ?array
+    {
+        if (! $domain->dns_failing_since) {
+            return null;
+        }
+        $hours = (float) config('platform.domains.dns_grace_hours', 24);
+
+        return ['failing_since' => $domain->dns_failing_since->toIso8601ZuluString(), 'failures' => (int) $domain->dns_failures,
+            'until' => $domain->dns_failing_since->copy()->addMinutes((int) round($hours * 60))->toIso8601ZuluString()];
     }
 
     /**
@@ -522,6 +677,10 @@ class DomainService
             'expiring' => $certificate?->expires_at && $certificate->expires_at->lt(now()->addDays(14)),
             'options' => $domain->options,
             'dns_checked_at' => $domain->dns_checked_at?->toIso8601ZuluString(),
+            // CF-PROXY / DNS-GRACE
+            'dns_mode' => $domain->dns_mode,
+            'proxy_check' => $domain->proxy_check,
+            'dns_grace' => $this->graceInfo($domain),
             'created_at' => $domain->created_at?->toIso8601ZuluString(),
         ];
     }

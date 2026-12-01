@@ -69,4 +69,17 @@ class NativeDomainProbe implements DomainProbe
             return ['ok' => false, 'error' => $e->getMessage()];
         }
     }
+
+    public function fetch(string $url): array
+    {
+        try {
+            // Cloudflare's edge certificate is valid, but the answer is checked by its HMAC anyway.
+            $res = Http::timeout(8)->withoutRedirecting()->withOptions(['verify' => false])->withUserAgent('WorkSuite-CloudPanel-ProxyCheck/1')->get($url);
+
+            return ['ok' => true, 'status' => $res->status(), 'location' => $res->header('Location') ?: null, 'server' => $res->header('Server') ?: null,
+                'cf_ray' => $res->header('CF-RAY') ?: null, 'body' => substr((string) $res->body(), 0, 512)];
+        } catch (\Throwable $e) {
+            return ['ok' => false, 'error' => $e->getMessage()];
+        }
+    }
 }

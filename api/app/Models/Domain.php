@@ -36,6 +36,9 @@ class Domain extends Model
             'dns_checked_at' => 'datetime',
             'is_primary' => 'boolean',
             'ownership_verified_at' => 'datetime',
+            'proxy_check' => 'array',
+            'dns_failing_since' => 'datetime',
+            'dns_failures' => 'integer',
         ];
     }
 

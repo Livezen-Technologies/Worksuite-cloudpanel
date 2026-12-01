@@ -1456,11 +1456,80 @@ class EnterpriseProvisioningService implements HandlesCommandResults
         $dep->update(['custom_domain' => $custom]);
         $this->tenant->as($dep->organization_id, function () use ($dep, $custom) {
             Domain::where('application_id', $dep->app_application_id)->get()->each(fn ($x) => $x->update(['is_primary' => $x->name === ($custom ?: $dep->hostname)]));
-            $app = Application::findOrFail($dep->app_application_id);
-            EnvVar::where('application_id', $app->id)->where('key', config('enterprise.env.base_url'))->get()->each->update(['value' => 'https://'.($custom ?: $dep->hostname)]);
-            $this->deployments->start($app->fresh(), User::find(auth()->id()), 'redeploy');
+            // The queue worker (and any other app of the deployment) builds links in mail and
+            // notifications from its own APP_URL: every app that carries it moves with the web app
+            // and is redeployed, or queued e-mails keep pointing at the old host.
+            $url = 'https://'.($custom ?: $dep->hostname);
+            foreach ($this->baseUrlApps($dep) as $app) {
+                EnvVar::where('application_id', $app->id)->where('key', config('enterprise.env.base_url'))->get()->each->update(['value' => $url]);
+                $this->deployments->start($app->fresh(), User::find(auth()->id()), 'redeploy');
+            }
         });
         $this->step($dep, 'redeploy', 'running', 'Redeploying for https://'.($custom ?: $dep->hostname), 'Redeploy');
+    }
+
+    /**
+     * The deployment's apps that carry the base URL (APP_URL): the web app first, then the worker and
+     * any other app created for this deployment. The web app is always included.
+     *
+     * @return \Illuminate\Support\Collection<int, Application>
+     */
+    public function baseUrlApps(EnterpriseDeployment $dep)
+    {
+        $key = config('enterprise.env.base_url');
+        // source is encrypted at rest, so the deployment id is matched after decryption.
+        $others = Application::allTenants()->where('organization_id', $dep->organization_id)->where('id', '!=', $dep->app_application_id)->orderBy('created_at')->get()
+            ->filter(fn (Application $a) => $a->id === $dep->worker_application_id || (($a->source['enterprise_deployment_id'] ?? null) === $dep->id))
+            ->filter(fn (Application $a) => EnvVar::allTenants()->where('application_id', $a->id)->where('key', $key)->exists());
+
+        return collect([Application::allTenants()->findOrFail($dep->app_application_id)])->concat($others)->unique('id')->values();
+    }
+
+    /**
+     * Deployments whose other apps' APP_URL differs from the web app's (left behind by "Make primary"
+     * before it updated the worker). Read-only: `enterprise:app-url-drift` lists them, `--fix` aligns
+     * and redeploys.
+     *
+     * @return array<int, array{deployment: string, slug: string, app_url: ?string, drift: array<int, array{application_id: string, name: string, app_url: ?string}>}>
+     */
+    public function appUrlDrift(): array
+    {
+        $key = config('enterprise.env.base_url');
+        $value = fn (string $appId) => EnvVar::allTenants()->where('application_id', $appId)->where('key', $key)->value('value');
+        $out = [];
+        foreach (EnterpriseDeployment::query()->whereNotNull('app_application_id')->where('status', '!=', 'purged')->orderBy('slug')->get() as $dep) {
+            $web = $value($dep->app_application_id);
+            $drift = $this->baseUrlApps($dep)->skip(1)->map(fn (Application $a) => ['application_id' => $a->id, 'name' => $a->name, 'app_url' => $value($a->id)])
+                ->filter(fn ($a) => $a['app_url'] !== $web)->values()->all();
+            if ($drift) {
+                $out[] = ['deployment' => $dep->id, 'slug' => $dep->slug, 'app_url' => $web, 'drift' => $drift];
+            }
+        }
+
+        return $out;
+    }
+
+    /** Sets the drifted apps' APP_URL to the web app's and redeploys each. Returns how many apps changed. */
+    public function fixAppUrlDrift(EnterpriseDeployment $dep): int
+    {
+        $key = config('enterprise.env.base_url');
+        $web = EnvVar::allTenants()->where('application_id', $dep->app_application_id)->where('key', $key)->value('value');
+        $n = 0;
+        $this->tenant->as($dep->organization_id, function () use ($dep, $key, $web, &$n) {
+            foreach ($this->baseUrlApps($dep)->skip(1) as $app) {
+                // The value is encrypted at rest, so it is compared after decryption, not in SQL.
+                $vars = EnvVar::where('application_id', $app->id)->where('key', $key)->get()->filter(fn ($v) => $v->value !== $web);
+                if ($vars->isEmpty() || $web === null) {
+                    continue;
+                }
+                $vars->each->update(['value' => $web]);
+                $this->deployments->start($app->fresh(), null, 'redeploy');
+                $n++;
+            }
+        });
+        $n && $this->log('enterprise.deployment.app_url_aligned', $dep, ['app_url' => $web, 'apps' => $n]);
+
+        return $n;
     }
 
     private function domainView(EnterpriseDeployment $dep, string $name): array

@@ -205,9 +205,19 @@ class ProjectDns2Test extends TestCase
         }
         $this->assertSame($count, count($this->sent));
 
-        // Broke again: the CNAME is gone.
+        // Broke again: the CNAME is gone. DNS-GRACE: with HTTPS active, the first failure only starts
+        // the grace (the router stays); with the grace off it breaks at once, as before.
         $before = count($this->sent);
         $dns->set('shop.example.com', 'CNAME', []);
+        if (Domain::allTenants()->find($domain->id)->https_status === 'active') {
+            Domain::allTenants()->whereKey($domain->id)->update(['dns_checked_at' => now()->subHour()]);
+            Artisan::call('domains:check-dns');
+            $this->assertNotContains('DNS broke again', collect($this->sent)->slice($before)->pluck(2)->all(), 'inside the grace');
+            $this->assertSame('verified', Domain::allTenants()->find($domain->id)->dns_status);
+            $this->assertContains('domain_dns_grace', collect($this->sent)->slice($before)->pluck(0)->all());
+            config(['platform.domains.dns_grace_hours' => 0]);
+            $before = count($this->sent);
+        }
         Domain::allTenants()->whereKey($domain->id)->update(['dns_checked_at' => now()->subHour()]);
         Artisan::call('domains:check-dns');
         $this->assertContains('DNS broke again', collect($this->sent)->slice($before)->pluck(2)->all());

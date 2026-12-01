@@ -9,6 +9,58 @@ Dates are the dates the work landed on `main`.
 
 ## [Unreleased]
 
+## [1.56.0] — 2026-12-01
+
+### Added
+- **Custom domains proxied through the customer's own Cloudflare (orange cloud) now verify** (owner, 2026-12-01: "fix
+  the panel's proxied custom domain handling"; found on onesource.pmm.lk) (#261).
+  - When a domain's A/AAAA records resolve only into Cloudflare's published ranges, the address no longer has to be
+    ours. Control is proven in the same check by the ownership TXT `_livezen-verify.<name>`, or by the ACME
+    delegation CNAME for a domain added before ownership checks. The domain is then verified with
+    `dns_mode = proxied` and keeps its router. Without that proof it stays pending, as before.
+  - HTTP-01 domains with no certificate yet stay pending while proxied. The tab asks for DNS only (grey cloud)
+    until HTTPS is active, because the first order through a proxy fails and uses up the Let's Encrypt rate
+    limit. DNS-01 (the edges' delegated CNAME) and domains that already have a certificate verify at once.
+  - A proxied www CNAME counts as well, because Cloudflare flattens it to its own addresses.
+  - **Cloudflare ranges** live in `config/platform.php` (`cloudflare.ipv4/ipv6`).
+    `php artisan dns:refresh-cloudflare-ips` stores a newer copy (scheduled Mondays 04:40). It never accepts a
+    list that is malformed or less than half the current one.
+- **Proxy check and Flexible detection.** The edges route `https://<proxied domain>/.well-known/livezen-check/<nonce>`
+  (priority 995000, above the scanner block) to the panel's `/api/v1/hooks/livezen-check/<nonce>`, which
+  answers an HMAC of the nonce. The panel fetches it through Cloudflare, every 30 min and on Validate DNS. The
+  result is stored on the domain (`proxy_check`), and it only reports, never changes `dns_status`:
+  - reaches the platform;
+  - **Flexible** (Cloudflare answers with a redirect to the very URL it was asked for, which is the loop);
+  - 525/526, 52x, 404 (route not loaded yet), "went somewhere else", or no connection.
+- **Domain & DNS tab.** A "Cloudflare proxy" badge, and a notice to use **SSL/TLS → Full (strict)** that warns
+  **Flexible causes a redirect loop**. A red "Flexible SSL: redirect loop" badge and alert appear when the
+  check detects it. Records behind the proxy show "proxied (Cloudflare)" instead of "missing". Validate DNS:
+  - passes the address check for a proxied, verified domain;
+  - skips propagation for it;
+  - adds a "Cloudflare proxy (SSL/TLS mode)" check.
+- **`CROWDSEC_TRUST_CLOUDFLARE`** (off by default): the CrowdSec bouncer trusts Cloudflare's ranges and reads the
+  visitor from `CF-Connecting-IP`, so a ban hits the visitor rather than a whole Cloudflare PoP. The header is
+  ignored from anyone outside those ranges.
+
+### Changed
+- **A live domain keeps its router through DNS failures (grace).** For a verified domain that is serving an active
+  certificate, a failed check no longer sets it pending at once. It stays routed until **24 h**
+  (`DOMAIN_DNS_GRACE_HOURS`) have passed since the first failure **and** **3** checks in a row
+  (`DOMAIN_DNS_GRACE_MIN_FAILURES`) have failed. Only then is the router dropped.
+  - This covers a removed ownership TXT and records that point somewhere that is neither us nor Cloudflare too.
+  - The organisation and staff get an email when the grace starts, when it ends early (recovered) and when it runs
+    out. Two new templates: `domain_dns_grace` and `domain_dns_grace_staff`.
+  - The tab shows "DNS failing (kept online)" with the cut-off time.
+  - `domains:check-dns` re-checks a domain in grace every run.
+  - `DOMAIN_DNS_GRACE_HOURS=0` restores the old behaviour.
+
+### Fixed
+- **Enterprise "Make primary" now moves every app's `APP_URL`, not only the web app's.** The queue worker, and any
+  other app of the deployment that carries `APP_URL`, is updated and redeployed too, so queued emails and
+  notifications link to the new primary host.
+  - Deployments switched before this fix can be listed with `php artisan enterprise:app-url-drift`.
+    `--fix` aligns each worker with the web app and redeploys it.
+
 ## [1.55.0] — unreleased
 
 ### Changed
