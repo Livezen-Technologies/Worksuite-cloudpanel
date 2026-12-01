@@ -10,6 +10,13 @@ against production, and no model was called against a live system.
 - **The spec says of itself** that its repos and API contracts "have not been audited or verified".
   This audit is that check.
 
+> **Owner decisions, 2026-12-01: "DevOps plan as recommended".** D1–D8 and D10–D13 are taken as
+> recommended in §8. **D9 (who approves) stays open**; it only matters from phase 2.
+> Since the audit, panel 1.56.0 (#261, 133c744) shipped proxied-domain verification
+> (`dns_mode = proxied`), a 24 h / 3-check DNS grace before a verified domain loses its router, and
+> `switchPrimary()` moving every app's `APP_URL` plus `enterprise:app-url-drift`. Two of the three
+> D13 defects are therefore fixed; only migration-aware update success remains for phase 2.
+
 ---
 
 ## 1. Corrections to the spec
@@ -449,10 +456,9 @@ organisation, and never a silent skip (log it).
   outside it, independently of the panel (spec §20 "independent policy validation").
 - **Verify and close:** after execution the plan re-runs the originating check; ok closes the
   incident, fail runs the rollback steps (if any) and escalates.
-- **Panel defect fixes that fall out of the incidents** (owner OK per item): a hold-down so
-  `TraefikConfigService::domainsFor()` keeps a router while the certificate is valid and the
-  domain was verified within N hours; `EnterpriseUpdateService::afterDeploy()` treats
-  `migrations.pending > 0` as a failed update; `switchPrimary` updates the worker's `APP_URL` too.
+- **Panel defect fix that falls out of the incidents:** `EnterpriseUpdateService::afterDeploy()`
+  treats `migrations.pending > 0` as a failed update. (The router hold-down and the worker
+  `APP_URL` defect were fixed in 1.56.0, #261.)
 - **Tests:** duplicate approval → one execution (journal + `consumed`); unauthorised approver →
   refused; requester approving own plan → refused; kill switch on → no new commands, running ones
   finish; breaker trips after two failures; plan targeting another server than the incident →
@@ -514,7 +520,7 @@ tested in the scratch clone (never PHPUnit in `/opt`), merged and deployed only 
 | D10 | Migration count on `/api/health` | **Only for a signed request** (reuse `VendorSignature`); public `/api/health` unchanged | A public pending-migration count says which version is half-applied |
 | D11 | Signed agent updates | **Do it in phase 1c** (ed25519 key held off the panel host; you keep a copy) | Every rollout so far was an SSH binary swap. Spec §23 asks for signed agent upgrades, and phase 2 needs an agent rollout anyway |
 | D12 | Audit retention for DevOps actions | **Keep forever** (`general.audit_retention_days = 0` for the staff organisation), as you chose for WorkSuite on 2026-11-30 | Spec §20 asks for immutable execution audit; today the panel prunes after 365 days |
-| D13 | Panel defects from today's incidents (router hold-down, migration-aware update success, worker `APP_URL`) | **Fix them in phase 2**, each as its own PR | They are code bugs found by this audit. The DevOps checks detect them in phase 1; fixing them removes the cause |
+| D13 | Panel defects from today's incidents (router hold-down, migration-aware update success, worker `APP_URL`) | **Fix them in phase 2**, each as its own PR (1.56.0 fixed the hold-down and the worker `APP_URL`; migration-aware success remains) | They are code bugs found by this audit. The DevOps checks detect them in phase 1; fixing them removes the cause |
 
 ---
 
