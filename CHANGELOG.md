@@ -9,6 +9,38 @@ Dates are the dates the work landed on `main`.
 
 ## [Unreleased]
 
+## [1.58.0] — 2026-12-01
+
+### Added
+- **AI DevOps, phase 1b: the staff DevOps MCP server and AI incident analysis** (docs/devops-agent/PLAN.md; owner
+  decisions D4, D5, D8). Read only throughout: no tool changes a server, there is no shell, and the model never gets a
+  tool that acts.
+  - **MCP** at `POST /api/v1/admin/devops/mcp` (Streamable HTTP, protocol 2025-06-18) for platform administrators:
+    17 typed tools (`server.list`, `server.health`, `server.metrics`, `docker.list_containers`, `docker.inspect`,
+    `docker.logs`, `deployment.list`, `deployment.logs`, `enterprise.status`, `dns.lookup`, `ssl.inspect`, `http.probe`,
+    `backup.status`, `incident.list`, `incident.get`, `incident.analyze`, `check.results`), JSON Schema with no extra
+    arguments, every call an `ai_actions` row with its redacted result. Network probes only reach domains the panel
+    serves. A panel session works; an MCP OAuth token works when a platform administrator approved the client (the
+    panel's OAuth server now adds `devops.read` for them, recomputed on every refresh; staff sign in through OneAuth).
+  - **Analyse with AI** on an incident (`POST /devops/incidents/{id}/analyze`, and `incident.analyze`): one call to the
+    panel's model at effort low, with no tools, returning probable cause, confidence, evidence and next read-only
+    checks, stored on the incident with its cost. Optional `DEVOPS_AUTO_ANALYZE` (off) analyses new critical incidents.
+  - **Secrets never reach the model**: known values first (env vars marked secret or named like one, stored secrets,
+    enterprise callback secrets, the panel's own keys) are replaced by name (`[redacted:DB_PASSWORD]`), then patterns
+    (private keys, JWTs, Authorization headers, credentials in URLs, `password=` pairs, Anthropic/OpenAI/GitHub/AWS/
+    Slack/Stripe/Google key shapes).
+  - **Prompt injection**: log lines, HTTP answers and check evidence travel in an `{"untrusted": true}` envelope and the
+    system prompt says such content is data; an injected "delete the database" ends as text a person reads.
+  - **AI usage and budget**: every model call (assistant and DevOps) is recorded in the new `ai_usage` table with tokens
+    and cost (list prices in `platform.ai.prices`). DevOps analysis has a monthly budget, `DEVOPS_AI_BUDGET_USD`
+    (default $150): the staff channels hear once a month at 80%, analysis stops at 100%, the checks never stop.
+    The AI DevOps page shows spend, the model and the MCP address.
+
+### Fixed
+- **The customer assistant's "Never send secret values to AI" setting is enforced.** It was stored and shown, but
+  `get_logs` sent container log lines to the model as they were. With the setting on (the default), the account's own
+  secret values and the patterns above are redacted first.
+
 ## [1.57.0] — 2026-12-01
 
 ### Added

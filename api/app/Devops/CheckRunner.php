@@ -176,6 +176,10 @@ class CheckRunner
             'last_seen_at' => now(),
         ]);
         $this->notify($org, $alert, '');
+        // Phase 1b: optional analysis of a new critical incident (DEVOPS_AUTO_ANALYZE, off by default; budgeted).
+        if ($severity === 'critical' && config('devops.auto_analyze')) {
+            rescue(fn () => app(\App\Devops\Ai\DevopsAnalyst::class)->analyze($alert), report: false);
+        }
 
         return [$alert, true];
     }
