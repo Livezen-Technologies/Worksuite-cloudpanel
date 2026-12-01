@@ -104,6 +104,29 @@ class ApiGatewayTest extends TestCase
         $this->gw($this->assertion('GET', '/api/v1/enterprise/options', ['scopes' => ['panel.enterprise.deploy']]))->getJson('/api/v1/enterprise/options')->assertForbidden();
     }
 
+    public function test_user_caller_maps_through_the_oneauth_identity_link(): void
+    {
+        // Sign in with WorkSuite: the person's own link (either WorkSuite issuer) maps the gateway subject.
+        [$user] = $this->org();
+        \App\Models\OneAuthIdentityLink::create(['user_id' => $user->id, 'issuer' => 'https://account.worksuitecloud.com/oauth', 'subject' => 'dev|linked', 'linked_via' => 'own', 'linked_at' => now()]);
+        $this->gw($this->assertion('GET', '/api/v1/app/apps', ['sub' => 'dev|linked', 'scopes' => ['panel.apps.read']]))->getJson('/api/v1/app/apps')->assertOk();
+        // A link under an issuer that does not count here maps nobody, and nothing is linked by the lookup.
+        \App\Models\OneAuthIdentityLink::where('user_id', $user->id)->update(['issuer' => 'https://elsewhere.test']);
+        $this->gw($this->assertion('GET', '/api/v1/app/apps', ['sub' => 'dev|linked', 'scopes' => ['panel.apps.read']]))->getJson('/api/v1/app/apps')
+            ->assertStatus(401)->assertJsonPath('error.code', 'GATEWAY_UNMAPPED');
+        $this->assertNull($user->fresh()->wsc_sub);
+    }
+
+    public function test_oneauth_link_wins_over_a_staff_wsc_sub_for_the_same_subject(): void
+    {
+        [$linked] = $this->org();
+        [$legacy] = $this->linkedOwner('dev|both');
+        \App\Models\OneAuthIdentityLink::create(['user_id' => $linked->id, 'issuer' => 'https://account.worksuitecloud.com/oauth', 'subject' => 'dev|both', 'linked_via' => 'own', 'linked_at' => now()]);
+        $this->gw($this->assertion('GET', '/api/v1/me', ['sub' => 'dev|both', 'scopes' => ['panel.apps.read']]))->getJson('/api/v1/me')
+            ->assertOk()->assertJsonPath('data.user.id', $linked->id);
+        $this->assertNotSame($legacy->id, $linked->id);
+    }
+
     public function test_unlinked_user_and_anonymous_are_refused(): void
     {
         $this->org();

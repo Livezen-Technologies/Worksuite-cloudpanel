@@ -1,4 +1,5 @@
 import { SignInApps } from '../../components/SignInApps'
+import { WorkSuiteLink } from '../../components/WorkSuiteLink'
 import { useEffect, useState, type FormEvent } from 'react'
 import { api, isApiError } from '../../api/client'
 import { useAction, useOne } from '../../api/hooks'
@@ -20,7 +21,8 @@ type AccountTab = 'profile' | 'security' | 'sessions'
 export function AdminAccount() {
   const { me, refresh } = useAuth()
   const u = me?.user
-  const [tab, setTab] = useState<AccountTab>(() => (['profile', 'security', 'sessions'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'profile') as AccountTab)
+  // Back from linking a WorkSuite account (?oneauth=linked): the Security tab.
+  const [tab, setTab] = useState<AccountTab>(() => (new URLSearchParams(location.search).has('oneauth') ? 'security' : ['profile', 'security', 'sessions'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'profile') as AccountTab)
   useEffect(() => { history.replaceState(null, '', `#${tab}`) }, [tab])
   const name = String(u?.name ?? '')
   const email = String(u?.email ?? '')
@@ -49,6 +51,7 @@ export function AdminAccount() {
           <TwoFactor on={mfa} onChange={refresh} codesLeft={(u?.mfa_recovery_codes_left as number | null | undefined) ?? null} />
           <PasskeyManager />
           <SshKeyManager />
+          <WorkSuiteLink />
           <SignInApps />
         </>}
         {tab === 'sessions' && <Sessions />}

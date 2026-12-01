@@ -22,6 +22,9 @@ Route::post('auth/wsc/provision', [AuthController::class, 'wscProvision'])->midd
 // SSO Phase B: OneAuth's back-channel logout (OIDC Back-Channel Logout 1.0, server to server, verified by JWKS).
 Route::post('auth/wsc/backchannel-logout', [AuthController::class, 'wscBackchannelLogout'])->middleware('throttle:120,1')->name('auth.wsc.backchannel-logout');
 
+// Sign in with WorkSuite (docs/oneauth.md): OneAuth's back-channel logout (server to server, verified by JWKS).
+Route::post('auth/oneauth/backchannel-logout', [\App\Http\Controllers\OneAuthController::class, 'backchannelLogout'])->middleware('throttle:120,1')->name('auth.oneauth.backchannel-logout');
+
 Route::middleware('throttle:auth')->group(function () {
     Route::post('auth/register', [AuthController::class, 'register'])->name('auth.register');
     Route::post('auth/login', [AuthController::class, 'login'])->name('auth.login');
@@ -30,6 +33,11 @@ Route::middleware('throttle:auth')->group(function () {
     Route::get('auth/wsc/start', [AuthController::class, 'wscStart'])->name('auth.wsc.start');
     Route::get('auth/sso/{provider}', [AuthController::class, 'ssoStart'])->where('provider', '[a-z_]+')->name('auth.sso.start');
     Route::post('auth/sso/callback', [AuthController::class, 'ssoFinish'])->name('auth.sso.finish');
+    // Sign in with WorkSuite: the browser-binding cookie lives on /api/v1/auth/oneauth.
+    Route::get('auth/oneauth/start', [\App\Http\Controllers\OneAuthController::class, 'start'])->name('auth.oneauth.start');
+    Route::post('auth/oneauth/callback', [\App\Http\Controllers\OneAuthController::class, 'callback'])->name('auth.oneauth.callback');
+    Route::post('auth/oneauth/second-factor', [\App\Http\Controllers\OneAuthController::class, 'secondStep'])->name('auth.oneauth.second-factor');
+    Route::post('auth/oneauth/confirm-link', [\App\Http\Controllers\OneAuthController::class, 'confirmLink'])->name('auth.oneauth.confirm-link');
     Route::post('auth/passkey/options', [\App\Http\Controllers\PasskeyController::class, 'loginOptions'])->name('auth.passkey-options');
     Route::post('auth/passkey/login', [\App\Http\Controllers\PasskeyController::class, 'login'])->name('auth.passkey-login');
     Route::post('auth/forgot-password', [\App\Http\Controllers\AccountRecoveryController::class, 'forgot'])->name('auth.forgot-password');
@@ -164,6 +172,9 @@ Route::middleware(['auth:sanctum,gateway', 'tenant', 'admin.network', 'throttle:
     Route::post('me/mfa/disable', [AuthController::class, 'mfaDisable'])->name('me.mfa-disable');
     Route::post('me/mfa/recovery-codes', [AuthController::class, 'mfaRecoveryCodes'])->name('me.mfa-recovery-codes');
     Route::get('me/sign-in-apps', [AuthController::class, 'signInApps'])->name('me.sign-in-apps');
+    Route::get('me/oneauth', [\App\Http\Controllers\OneAuthController::class, 'show'])->name('me.oneauth.show');
+    Route::post('me/oneauth/link', [\App\Http\Controllers\OneAuthController::class, 'link'])->middleware('throttle:10,1')->name('me.oneauth.link');
+    Route::delete('me/oneauth', [\App\Http\Controllers\OneAuthController::class, 'unlink'])->name('me.oneauth.unlink');
     Route::patch('me/sign-in-apps/{provider}', [AuthController::class, 'updateSignInApp'])->where('provider', '[a-z_]+')->name('me.sign-in-apps.update');
     Route::get('me/ssh-keys', [\App\Http\Controllers\SshKeyController::class, 'index'])->name('me.ssh-keys.index');
     Route::post('me/ssh-keys', [\App\Http\Controllers\SshKeyController::class, 'store'])->middleware('throttle:20,1')->name('me.ssh-keys.store');

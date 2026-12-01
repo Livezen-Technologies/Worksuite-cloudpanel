@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'rea
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
 import { api, isApiError } from '../../api/client'
 import { homeFor, useAuth } from '../../lib/auth'
-import { passkeyError } from '../../lib/passkeys'
+import { passkeyAssertion, passkeyError } from '../../lib/passkeys'
 import { claimSilentAttempt, rememberNext, safeNext, takeLauncherNext, takeNext, WSC_NOTICES } from '../../lib/wscAuto'
 import { useTheme } from '../../lib/theme'
 import { Alert, AuthBrandPanel, AuthCard as KitCard, Button, DEFAULT_LEGAL, AuthFooter, Divider, Field, PasswordField, Small, WorkSuiteLogo, linkCls, type BrandPanelCopy } from '../../auth-kit'
@@ -84,11 +84,49 @@ function AuthCard({ title, subtitle, children, footer, side = 'login' }: { title
   )
 }
 
-type AuthConfig = { captcha: CaptchaConfig; sso: { key: string; label: string }[]; wsc_policy?: string }
+/** Sign in with WorkSuite (OneAuth, docs/oneauth.md): offered, and the policy the page follows. */
+export type OneAuthConfig = { enabled: boolean; policy: string; label?: string }
+type AuthConfig = { captcha: CaptchaConfig; sso: { key: string; label: string }[]; wsc_policy?: string; oneauth?: OneAuthConfig }
 function useAuthConfig(): AuthConfig {
   const [c, setC] = useState<AuthConfig>({ captcha: null, sso: [] })
-  useEffect(() => { api.get<{ data: AuthConfig }>('/auth/config').then((r) => r?.data && setC({ captcha: r.data.captcha ?? null, sso: Array.isArray(r.data.sso) ? r.data.sso : [], wsc_policy: typeof r.data.wsc_policy === 'string' ? r.data.wsc_policy : undefined })).catch(() => {}) }, [])
+  useEffect(() => {
+    api.get<{ data: AuthConfig }>('/auth/config').then((r) => r?.data && setC({
+      captcha: r.data.captcha ?? null, sso: Array.isArray(r.data.sso) ? r.data.sso : [], wsc_policy: typeof r.data.wsc_policy === 'string' ? r.data.wsc_policy : undefined,
+      oneauth: r.data.oneauth && typeof r.data.oneauth === 'object' && r.data.oneauth.enabled === true ? { enabled: true, policy: String(r.data.oneauth.policy ?? 'oneauth_optional') } : undefined,
+    })).catch(() => {})
+  }, [])
   return c
+}
+
+/** Sign in with WorkSuite: under oneauth_preferred / oneauth_required the page leads with it (not with ?local=1). */
+export function leadsWithOneAuth(cfg: Pick<AuthConfig, 'oneauth'>, params: URLSearchParams): boolean {
+  return !!cfg.oneauth?.enabled && (cfg.oneauth.policy === 'oneauth_preferred' || cfg.oneauth.policy === 'oneauth_required') && params.get('local') !== '1'
+}
+
+/** Sign-in page notices after Sign in with WorkSuite (`?oneauth=`). */
+export const ONEAUTH_NOTICES: Record<string, string> = {
+  no_access: "You don't have access to CloudPanel with this WorkSuite account. Ask your organisation's owner for an invitation, or sign in with your password.",
+  denied: 'Sign in with WorkSuite was cancelled.',
+  unavailable: 'WorkSuite sign-in is not available right now. Try again, or sign in with your password.',
+}
+
+/** The "Sign in with WorkSuite" button: asks the API for OneAuth's address (which binds the flow to this browser) and goes there. */
+export function OneAuthButton({ busy, primary, next }: { busy?: boolean; primary?: boolean; next?: string | null }) {
+  const [params] = useSearchParams()
+  const [err, setErr] = useState<string | null>(ONEAUTH_NOTICES[params.get('oneauth') ?? ''] ?? null)
+  const [going, setGoing] = useState(false)
+  const go = async () => {
+    setErr(null); setGoing(true)
+    rememberNext(next ?? null)
+    try { const r = await api.get<{ data: { url: string } }>('/auth/oneauth/start'); window.location.assign(r.data.url) }
+    catch (e) { setGoing(false); setErr(isApiError(e) ? e.message : ONEAUTH_NOTICES.unavailable) }
+  }
+  return (
+    <div className="flex flex-col gap-2">
+      <button type="button" className={ssoBtn(primary)} disabled={busy || going} onClick={go}><WorkSuiteMark />Sign in with WorkSuite</button>
+      {err && <Alert tone="error">{err}</Alert>}
+    </div>
+  )
 }
 
 /** SSO Phase B: under oneauth_preferred / oneauth_required the page leads with WorkSuite Cloud and the password form waits behind a link. */
@@ -101,7 +139,7 @@ const SSO_LABEL: Record<string, string> = { wsc: 'Continue with WorkSuite ID' }
 const SSO_LOGO: Record<string, [string, string]> = { google_login: ['google', '4285F4'], github_login: ['github', '181717'], microsoft_login: ['', ''], oidc: ['openid', 'F78C40'] }
 
 /** SVC-7: "Continue with …" buttons for the sign-in apps staff set up. */
-function SsoButtons({ sso, busy, next, primary }: { sso: AuthConfig['sso']; busy: boolean; next?: string | null; primary?: boolean }) {
+function SsoButtons({ sso, busy, next, primary, oneauth }: { sso: AuthConfig['sso']; busy: boolean; next?: string | null; primary?: boolean; oneauth?: boolean }) {
   const [params] = useSearchParams()
   const notice = WSC_NOTICES[params.get('wsc') ?? ''] ?? null
   const [err, setErr] = useState<string | null>(notice)
@@ -130,7 +168,7 @@ function SsoButtons({ sso, busy, next, primary }: { sso: AuthConfig['sso']; busy
               {l?.[0] ? <span aria-hidden="true" className="w-4 h-4" style={{ background: `#${l[1]}`, WebkitMask: `url(/service-icons/${l[0]}.svg) center/contain no-repeat`, mask: `url(/service-icons/${l[0]}.svg) center/contain no-repeat` }} />
                 : s.key === 'wsc' ? <WorkSuiteMark />
                 : <span aria-hidden="true" className="grid grid-cols-2 gap-px w-4 h-4"><i className="bg-[#F25022]" /><i className="bg-[#7FBA00]" /><i className="bg-[#00A4EF]" /><i className="bg-[#FFB900]" /></span>}
-              {SSO_LABEL[s.key] ?? s.label}
+              {s.key === 'wsc' && oneauth ? 'WorkSuite Cloud staff sign-in' : SSO_LABEL[s.key] ?? s.label}
             </button>
           )
         })}
@@ -203,6 +241,99 @@ export function SsoCallback() {
   )
 }
 
+type OneAuthStep = { kind: 'busy' } | { kind: 'error'; message: string } | { kind: 'mfa'; ticket: string; passkey: boolean }
+  | { kind: 'link'; pending: string; email: string; mfa: boolean; passkey: boolean }
+
+/**
+ * Sign in with WorkSuite: OneAuth sends the browser back here with ?code&state(&iss). The API signs in, asks for the
+ * panel's own second step, asks for the current password or a passkey once to link an existing account, or (for a
+ * link started on the account page) links and sends the person back there.
+ */
+export function OneAuthCallback() {
+  const { acceptToken } = useAuth()
+  const nav = useNavigate()
+  const [params] = useSearchParams()
+  const [step, setStep] = useState<OneAuthStep>({ kind: 'busy' })
+  const [otp, setOtp] = useState('')
+  const [password, setPassword] = useState('')
+  const [err, setErr] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const once = useRef(false)
+  const signedIn = async (res: unknown) => { const m = await acceptToken(res); nav(takeNext() ?? homeFor(m), { replace: true }) }
+  const failed = (e: unknown, fallback: string) => {
+    if (isApiError(e) && String(e.code) === 'oneauth_no_access') { nav('/login?oneauth=no_access', { replace: true }); return true }
+    if (isApiError(e) && e.extra.link_required) {
+      setStep({ kind: 'link', pending: String(e.extra.pending), email: String(e.extra.email ?? ''), mfa: !!e.extra.mfa_required, passkey: !!e.extra.passkey_available }); return true
+    }
+    if (isApiError(e) && e.extra.ticket) { setStep({ kind: 'mfa', ticket: String(e.extra.ticket), passkey: !!e.extra.passkey_available }); return true }
+    setStep({ kind: 'error', message: isApiError(e) ? e.message : fallback }); return false
+  }
+  useEffect(() => {
+    if (once.current) return
+    once.current = true
+    const code = params.get('code'), state = params.get('state'), denied = params.get('error'), iss = params.get('iss')
+    if (denied === 'access_denied') { nav('/login?oneauth=denied', { replace: true }); return }
+    if (denied === 'login_required' || denied === 'interaction_required' || denied === 'consent_required') { nav('/login', { replace: true }); return }
+    if (denied || !code || !state) { setStep({ kind: 'error', message: 'The sign-in link is incomplete.' }); return }
+    api.post<{ data: { token?: string; linked?: unknown; return_to?: string | null } }>('/auth/oneauth/callback', { code, state, ...(iss ? { iss } : {}) }, { retries: 0 })
+      .then((r) => {
+        if (r?.data?.linked) { nav(`${r.data.return_to || '/'}?oneauth=linked`, { replace: true }); return }
+        return signedIn(r)
+      })
+      .catch((e) => failed(e, 'The sign-in did not complete.'))
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  const send = async (path: string, body: Record<string, unknown>, wrongCode: string) => {
+    setBusy(true); setErr(null)
+    try { await signedIn(await api.post(path, body, { retries: 0 })) }
+    catch (e) {
+      if (isApiError(e) && (e.status === 401 || e.status === 422)) setErr(e.fields.password ? e.message : e.extra.mfa_required && !otp ? 'Enter the 6-digit code from your authenticator app.' : e.fields.otp ? wrongCode : e.message)
+      else failed(e, 'The sign-in did not complete.')
+    } finally { setBusy(false) }
+  }
+  const withPasskey = async (path: string, body: Record<string, unknown>) => {
+    setErr(null)
+    try { const passkey = await passkeyAssertion(); await send(path, { ...body, passkey }, '') } catch (e) { setErr(isApiError(e) ? e.message : passkeyError(e)) }
+  }
+  const back = <Link to="/login" className={linkCls}>Back to sign in</Link>
+  if (step.kind === 'mfa') {
+    return (
+      <AuthCard title="Two-step verification" subtitle="Enter the 6-digit code from your authenticator app, or a recovery code." footer={back}>
+        {err && <Alert tone="error">{err}</Alert>}
+        <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); send('/auth/oneauth/second-factor', { ticket: step.ticket, otp }, 'The two-factor code is incorrect.') }}>
+          <SecondFactorInput value={otp} onChange={setOtp} />
+          <Button busy={busy} disabled={!secondFactorReady(otp)}>Verify and sign in</Button>
+          {step.passkey && <Button type="button" tone="outline" disabled={busy} onClick={() => withPasskey('/auth/oneauth/second-factor', { ticket: step.ticket })}>Use a passkey instead</Button>}
+        </form>
+      </AuthCard>
+    )
+  }
+  if (step.kind === 'link') {
+    const body = { pending: step.pending }
+    return (
+      <AuthCard title="Link your WorkSuite account" subtitle={`Confirm it is you once: enter the current password of the CloudPanel account for ${step.email}. From then on, Sign in with WorkSuite opens it.`} footer={back}>
+        {err && <Alert tone="error">{err}</Alert>}
+        <form className="flex flex-col gap-4" noValidate onSubmit={(e) => { e.preventDefault(); send('/auth/oneauth/confirm-link', { ...body, password, ...(otp ? { otp } : {}) }, 'The two-factor code is incorrect.') }}>
+          <input type="email" className="sr-only" tabIndex={-1} aria-hidden="true" autoComplete="username" value={step.email} readOnly />
+          <PasswordField id="oneauth-link-pw" label="Current CloudPanel password" autoComplete="current-password" value={password} onChange={setPassword} />
+          {step.mfa && (
+            <div className="flex flex-col gap-2">
+              <span className="text-[13.5px] font-semibold">Two-step verification</span>
+              <SecondFactorInput value={otp} onChange={setOtp} />
+            </div>
+          )}
+          <Button busy={busy} disabled={!password || (step.mfa && !secondFactorReady(otp))}>Link and sign in</Button>
+        </form>
+        {step.passkey && <><Divider /><button type="button" className={ssoBtn()} disabled={busy} onClick={() => withPasskey('/auth/oneauth/confirm-link', body)}>Confirm with a passkey</button></>}
+      </AuthCard>
+    )
+  }
+  return (
+    <AuthCard title={step.kind === 'error' ? 'Sign-in did not complete' : 'Signing you in…'} subtitle="" footer={back}>
+      {step.kind === 'error' ? <Alert tone="error">{step.message}</Alert> : <p className="m-0 text-sm text-[var(--p-muted)]">One moment while we finish signing you in with WorkSuite.</p>}
+    </AuthCard>
+  )
+}
+
 export function Login() {
   const { login, loginPasskey, me } = useAuth()
   const nav = useNavigate()
@@ -245,12 +376,15 @@ export function Login() {
   }
   // F3: under oneauth_required only the break-glass sign-in is local, so Register and Forgot are not offered here
   // (the routes and the API are unchanged; the policy is enforced server-side as before).
-  const required = cfg.wsc_policy === 'oneauth_required' && cfg.sso.some((s) => s.key === 'wsc')
+  const oneauth = !!cfg.oneauth?.enabled
+  const required = (cfg.wsc_policy === 'oneauth_required' && cfg.sso.some((s) => s.key === 'wsc')) || (oneauth && cfg.oneauth?.policy === 'oneauth_required')
   const footer = required ? undefined : <>New here? <Link to="/register" className={linkCls}>Create an account</Link></>
-  if (leadsWithWsc(cfg, query) && !usePassword) {
+  const leadOneAuth = leadsWithOneAuth(cfg, query)
+  if ((leadsWithWsc(cfg, query) || leadOneAuth) && !usePassword) {
     return (
       <AuthCard title="Sign in to WorkSuite Cloud" subtitle="Manage your apps, domains, email and servers." footer={footer}>
-        <SsoButtons sso={cfg.sso} busy={busy} next={next} primary />
+        {oneauth && <OneAuthButton busy={busy} next={next} primary={leadOneAuth} />}
+        <SsoButtons sso={cfg.sso} busy={busy} next={next} primary={!leadOneAuth} oneauth={oneauth} />
         <button type="button" className={`min-h-11 text-center text-sm ${linkCls}`} onClick={() => setUsePassword(true)}>{required ? 'Administrator sign-in' : 'Use a password instead'}</button>
         <Small><span className="block text-center">Protected by rate limiting. Sign-ins are logged.</span></Small>
       </AuthCard>
@@ -284,7 +418,8 @@ export function Login() {
         {needOtp && <Button type="button" tone="outline" disabled={busy} onClick={() => withPasskey(true)}>Use a passkey instead of a code</Button>}
       </form>
       <Divider />
-      <SsoButtons sso={cfg.sso} busy={busy} next={next} />
+      {oneauth && <OneAuthButton busy={busy} next={next} />}
+      <SsoButtons sso={cfg.sso} busy={busy} next={next} oneauth={oneauth} />
       <button type="button" className={ssoBtn()} disabled={busy} onClick={() => withPasskey(false)}>Sign in with a passkey</button>
       <Small><span className="block text-center">Protected by rate limiting. Sign-ins are logged.</span></Small>
     </AuthCard>

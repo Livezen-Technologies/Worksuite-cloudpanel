@@ -9,6 +9,39 @@ Dates are the dates the work landed on `main`.
 
 ## [Unreleased]
 
+## [1.63.0] — 2026-12-01
+
+### Added
+- **Sign in with WorkSuite** (OneAuth) for staff and customers (#268, [`docs/oneauth.md`](docs/oneauth.md)). A second
+  OneAuth client next to the existing staff SSO, off until `ONEAUTH_POLICY` is set (default `local`: nothing changes).
+  The sign-in page shows a **Sign in with WorkSuite** button under `oneauth_optional`, leads with it under
+  `oneauth_preferred` and `oneauth_required` (password behind "Use a password instead" / "Administrator sign-in").
+  Authorization code with PKCE against `https://account.worksuitecloud.com/oauth` (`https://auth.worksuitecloud.com`
+  is the same identity); the id_token is checked against OneAuth's JWKS (RS256, iss, aud/azp, exp, iat, nonce, sub).
+  The state, nonce and verifier are stored only as a hash or derived from it, last 10 minutes, work once and only in
+  the browser that started them.
+- **Link WorkSuite account** under Account → Security, in `/admin` and in the portal, with Unlink. Links are made only
+  by the person: from the account page (OneAuth must come back with the account's own verified email), or at the first
+  Sign in with WorkSuite by confirming the account's current password (and two-step code) or a passkey once. Never by
+  matching an email silently, and nobody is created, staff included. One link per account and per WorkSuite account.
+- Customers sign in through Sign in with WorkSuite when the id_token's `org_id` is mapped to their organisation
+  (`php artisan oneauth:org-link <organisation> <org_id>`) and they are a member there; an open invitation there is
+  accepted. Otherwise they see the "no access" notice. Staff sign in to their staff organisation.
+- OneAuth's **back-channel logout** (`POST /api/v1/auth/oneauth/backchannel-logout`) ends the sessions opened through
+  Sign in with WorkSuite (by `sid`, or every one of the `sub`); password and passkey sessions stay.
+- `ONEAUTH_BREAKGLASS`: under `oneauth_required` only these emails keep password and passkey sign-in (and password
+  reset); without one that is an active account the policy behaves as `oneauth_preferred`. Unlinking is refused for
+  everyone else under `oneauth_required`.
+
+### Changed
+- Two-step verification stays after Sign in with WorkSuite (code, recovery code or passkey); OneAuth replaces only the
+  password unless `ONEAUTH_TRUST_IDP_MFA=true` and the id_token's `amr` has `mfa`.
+- API gateway callers with `sub_type: user` are mapped through the person's WorkSuite identity link first, then the
+  staff SSO's `wsc_sub` as before.
+- With both set up, the staff SSO button reads "WorkSuite Cloud staff sign-in". The staff SSO itself (`WSC_*`,
+  provisioning, launcher sign-in, its back-channel logout) is unchanged; it now shares the token checks
+  (`OidcTokens`) with Sign in with WorkSuite.
+
 ## [1.62.0] — 2026-12-01
 
 ### Changed

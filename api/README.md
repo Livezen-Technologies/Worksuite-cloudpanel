@@ -44,6 +44,9 @@ Tests: `php artisan test` (SQLite in memory; also passes on PostgreSQL with `DB_
 | `WSC_SSO_POLICY` | `oneauth_optional` | `local` \| `oneauth_optional` (today) \| `oneauth_preferred` \| `oneauth_required` (the server refuses password sign-in and reset for linked staff) |
 | `WSC_SSO_BREAKGLASS` | empty | Comma list of emails that keep password sign-in under `oneauth_required` |
 | `APP_LOCAL_2FA` | `always` | `always` \| `when_idp_lacks_mfa`: skip the panel's own code after a WorkSuite Cloud sign-in that used MFA. Run `php artisan config:cache` after changing any of these |
+| `ONEAUTH_CLIENT_ID`, `ONEAUTH_CLIENT_SECRET`, `ONEAUTH_ISSUER`, `ONEAUTH_REDIRECT_URI` | issuer `https://account.worksuitecloud.com/oauth`, redirect `<PANEL_URL>/auth/oneauth/callback` | Sign in with WorkSuite for staff and customers (a second OneAuth client). See [`docs/oneauth.md`](../docs/oneauth.md) |
+| `ONEAUTH_POLICY` | `local` | `local` (no change) \| `oneauth_optional` \| `oneauth_preferred` \| `oneauth_required` (password and passkey sign-in refused except break-glass) |
+| `ONEAUTH_BREAKGLASS`, `ONEAUTH_ACCEPTED_ISSUERS`, `ONEAUTH_TRUST_IDP_MFA` | empty, both WorkSuite issuers, `false` | Break-glass emails; issuers that count as one identity; whether OneAuth's `amr: mfa` replaces the panel's own two-step |
 | `CORS_ALLOWED_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Strict CORS for the web app |
 | `AGENT_INSTALL_SCRIPT` | `../agent/packaging/install.sh` | Served at `/agent/v1/install.sh` if not published |
 | `AGENT_LATEST_VERSION` | `1.0.0` | Version sent with `agent.update` (signature from `storage/app/agent/release.json`) |

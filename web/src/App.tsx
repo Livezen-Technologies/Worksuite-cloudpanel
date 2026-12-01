@@ -8,7 +8,7 @@ import { isApiError } from './api/client'
 import { AuthProvider, useAuth } from './lib/auth'
 import { ToastProvider } from './components/Toasts'
 import { JobsProvider } from './api/jobs'
-import { ForgotPassword, InviteAccept, SsoCallback, Login, Register, ResetPassword, VerifyEmail } from './pages/auth/Auth'
+import { ForgotPassword, InviteAccept, SsoCallback, OneAuthCallback, Login, Register, ResetPassword, VerifyEmail } from './pages/auth/Auth'
 import { AdminLayout } from './pages/admin/AdminLayout'
 import Overview from './pages/admin/Overview'
 import Servers from './pages/admin/Servers'
@@ -100,6 +100,7 @@ export function AppRoutes() {
       <Route path="/invite/:token" element={<InviteAccept />} />
       <Route path="/auth/sso/callback" element={<SsoCallback />} />
       <Route path="/auth/wsc/callback" element={<SsoCallback />} />
+      <Route path="/auth/oneauth/callback" element={<OneAuthCallback />} />
       <Route path="/register" element={<Register />} />
       <Route path="/forgot-password" element={<ForgotPassword />} />
       <Route path="/reset-password" element={<ResetPassword />} />

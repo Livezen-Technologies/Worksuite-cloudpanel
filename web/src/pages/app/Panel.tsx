@@ -1,4 +1,5 @@
 import { SignInApps } from '../../components/SignInApps'
+import { WorkSuiteLink } from '../../components/WorkSuiteLink'
 import { RecoveryCodesDialog, TwoFactorSetupModal } from '../../components/TwoFactorSetup'
 import { useCallback, useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router'
@@ -375,6 +376,7 @@ export function Account() {
           <ApiTokens path="/app/account/tokens" abilities={['deploy']} />
         </div>
       </div>
+      <WorkSuiteLink />
       <SignInApps />
       <ConfirmDialog open={!!removing} title="Remove team member" danger confirmLabel="Remove" busy={busy}
         onClose={() => setRemoving(null)}

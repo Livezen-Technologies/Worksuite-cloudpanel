@@ -754,6 +754,26 @@ Artisan::command('apim:gateway-link {console_org : API console organisation id (
     $this->info('Linked. Gateway credential callers of that console organisation now act as '.$user->email.'.');
 })->purpose('Map an API console organisation to a panel organisation and service user (gateway credential callers)');
 
+Artisan::command('oneauth:org-link {organization : panel organisation id or slug} {org_id : the OneAuth organisation id (the id_token\'s org_id), or "none"}', function () {
+    $org = \App\Models\Organization::where('slug', $this->argument('organization'))
+        ->orWhere(fn ($q) => \Illuminate\Support\Str::isUuid((string) $this->argument('organization')) ? $q->where('id', $this->argument('organization')) : $q->whereRaw('1 = 0'))->first();
+    $orgId = trim((string) $this->argument('org_id'));
+    if (! $org || ($orgId !== 'none' && ! preg_match('/^[A-Za-z0-9._:|-]{1,64}$/', $orgId))) {
+        $this->error($org ? 'The OneAuth organisation id is 1 to 64 letters, digits or . _ : | -' : 'No such panel organisation.');
+
+        return 1;
+    }
+    $taken = $orgId !== 'none' ? \App\Models\Organization::where('oneauth_org_id', $orgId)->where('id', '!=', $org->id)->value('name') : null;
+    if ($taken) {
+        $this->error("That OneAuth organisation is already mapped to {$taken}.");
+
+        return 1;
+    }
+    $org->forceFill(['oneauth_org_id' => $orgId === 'none' ? null : $orgId])->save();
+    app(\App\Services\AuditLogger::class)->log('organizations.oneauth_org_link', 'organizations', $org->id, ['oneauth_org_id' => $org->oneauth_org_id], $org->id, null, 'cli');
+    $this->info($orgId === 'none' ? 'Unmapped.' : "Mapped. Members of {$org->name} who sign in with WorkSuite under OneAuth organisation {$orgId} open it.");
+})->purpose('Map a panel organisation to a OneAuth organisation (org_id) for customer Sign in with WorkSuite');
+
 Artisan::command('apim:gateway-partner {partner : partner client name or key id} {credential : API console credential id (cred:<id> without the prefix), or "none"}', function () {
     $client = \App\Models\PartnerClient::where('name', $this->argument('partner'))->orWhere('key_id', $this->argument('partner'))->first();
     if (! $client) {

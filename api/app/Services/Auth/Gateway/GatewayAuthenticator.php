@@ -13,8 +13,10 @@ use Illuminate\Support\Facades\Http;
  * Receiver side of the API gateway's identity assertion (data-plane contract §8, api_maanger docs/WIRING.md §1):
  * checks the trusted network path and the token, then maps the caller to a panel principal.
  *
- *  - `sub_type: user`: `sub` is the OneAuth subject; the panel user linked to it (`users.wsc_sub`, set by WorkSuite
- *    Cloud sign-in) acts in their own current organisation. Nobody is created or linked here: no link → 401.
+ *  - `sub_type: user`: `sub` is the OneAuth subject; the panel user linked to it acts in their own current
+ *    organisation. The link is the person's own OneAuth identity link (`oneauth_identity_links`, Sign in with
+ *    WorkSuite, under either WorkSuite issuer), else the staff audience's `users.wsc_sub`. Nobody is created or
+ *    linked here: no link → 401.
  *  - `sub_type: credential`: `org` (the API console organisation) must have a `gateway_organizations` row naming the
  *    panel organisation and the service user (a member, normally role `enterprise_service`) that acts for it.
  *  - anything else (`anonymous`) is refused: public routes never reach an asserting upstream.
@@ -110,8 +112,11 @@ class GatewayAuthenticator
         $c = $this->verify($request);
 
         if ($c['sub_type'] === 'user') {
-            $user = $c['sub'] !== '' ? User::where('wsc_sub', $c['sub'])->whereNull('wsc_disabled_at')->first() : null;
-            $blocked = $user && DB::table('sso_identities')->where('user_id', $user->id)->where('provider', \App\Services\Auth\WscStaffSso::KEY)->whereNotNull('blocked_at')->exists();
+            // The person's own OneAuth identity link first (Sign in with WorkSuite), then the staff audience's wsc_sub.
+            $linked = $c['sub'] !== '' ? app(\App\Services\Auth\OneAuth\OneAuth::class)->userForSubject($c['sub']) : null;
+            $user = $linked && ! $linked->wsc_disabled_at ? $linked
+                : ($c['sub'] !== '' && ! $linked ? User::where('wsc_sub', $c['sub'])->whereNull('wsc_disabled_at')->first() : null);
+            $blocked = $user && ! $linked && DB::table('sso_identities')->where('user_id', $user->id)->where('provider', \App\Services\Auth\WscStaffSso::KEY)->whereNotNull('blocked_at')->exists();
             if (! $user || $blocked) {
                 throw new GatewayAuthException('GATEWAY_UNMAPPED', 'No panel account is linked to this WorkSuite Cloud account.');
             }

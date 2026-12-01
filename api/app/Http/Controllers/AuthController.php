@@ -97,7 +97,9 @@ class AuthController extends Controller
     public function config()
     {
         return $this->data(['captcha' => app(\App\Services\Auth\CaptchaService::class)->publicConfig(), 'sso' => app(\App\Services\Auth\SsoService::class)->enabled(),
-            'wsc_policy' => app(\App\Services\Auth\WscStaffSso::class)->policy(), 'version' => config('platform.version')]);
+            'wsc_policy' => app(\App\Services\Auth\WscStaffSso::class)->policy(), 'version' => config('platform.version'),
+            // Sign in with WorkSuite (docs/oneauth.md): the button and the policy it is shown under.
+            'oneauth' => ['enabled' => ($oa = app(\App\Services\Auth\OneAuth\OneAuth::class))->offered(), 'policy' => $oa->policy(), 'label' => \App\Services\Auth\OneAuth\OneAuth::LABEL]]);
     }
 
     /** SVC-7: the provider's authorisation URL. */
@@ -232,7 +234,7 @@ class AuthController extends Controller
     }
 
     /** Issues the session token after a successful sign-in (password(+2FA) or passkey). */
-    public function completeLogin(User $user, string $method, ?array $wsc = null, array $meta = [])
+    public function completeLogin(User $user, string $method, ?array $wsc = null, array $meta = [], ?array $oneauth = null)
     {
         \App\Support\SignInLock::clear($user->email);
         if (! $user->current_organization_id || ! $user->membership()) {
@@ -249,7 +251,7 @@ class AuthController extends Controller
         }
         $this->audit->log('auth.login', 'users', $user->id, ['method' => $method] + $meta, $user->current_organization_id, $user->id, $user->email);
 
-        return $this->data(['token' => $this->issue($user, $wsc), 'user' => $user]);
+        return $this->data(['token' => $this->issue($user, $wsc, $oneauth), 'user' => $user]);
     }
 
     public function logout(Request $request)
@@ -343,12 +345,16 @@ class AuthController extends Controller
         return $this->data(['mfa_enabled' => false]);
     }
 
-    /** `$wsc` (a WorkSuite Cloud sign-in) marks the session and keeps its `sid` for back-channel logout. */
-    private function issue(User $user, ?array $wsc = null): string
+    /**
+     * `$wsc` (a WorkSuite Cloud staff sign-in) and `$oneauth` (Sign in with WorkSuite) mark the session and keep its
+     * `sid` (and OneAuth subject) for back-channel logout.
+     */
+    private function issue(User $user, ?array $wsc = null, ?array $oneauth = null): string
     {
         $token = $user->createToken('session', ['*'], now()->addDays(30));
         $token->accessToken->forceFill(['organization_id' => $user->current_organization_id]
-            + ($wsc !== null ? ['wsc_session' => true, 'wsc_sid' => $wsc['sid'] ?? null] : []))->save();
+            + ($wsc !== null ? ['wsc_session' => true, 'wsc_sid' => $wsc['sid'] ?? null] : [])
+            + ($oneauth !== null ? ['oneauth_session' => true, 'oneauth_sid' => $oneauth['sid'] ?? null, 'oneauth_subject' => $oneauth['sub'] ?? null] : []))->save();
 
         return $token->plainTextToken;
     }

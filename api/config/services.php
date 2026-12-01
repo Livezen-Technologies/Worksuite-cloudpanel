@@ -54,4 +54,22 @@ return [
         'local_2fa' => env('APP_LOCAL_2FA', 'always'),
     ],
 
+    // Sign in with WorkSuite (docs/oneauth.md): OneAuth for every panel account, staff and customers, through
+    // identity links each person makes themselves. Off (policy `local`) until ONEAUTH_POLICY says otherwise.
+    'oneauth' => [
+        'issuer' => env('ONEAUTH_ISSUER', 'https://account.worksuitecloud.com/oauth'),
+        'client_id' => env('ONEAUTH_CLIENT_ID'),
+        'client_secret' => env('ONEAUTH_CLIENT_SECRET'),
+        // Default: <PANEL_URL>/auth/oneauth/callback
+        'redirect_uri' => env('ONEAUTH_REDIRECT_URI'),
+        // Comma list. Unset: both WorkSuite issuers when the issuer is one of them (one identity), else the issuer.
+        'accepted_issuers' => env('ONEAUTH_ACCEPTED_ISSUERS'),
+        // local (default: no change) | oneauth_optional | oneauth_preferred | oneauth_required
+        'policy' => env('ONEAUTH_POLICY', 'local'),
+        // Comma list of emails that keep password and passkey sign-in under oneauth_required.
+        'breakglass' => env('ONEAUTH_BREAKGLASS', ''),
+        // true: a OneAuth sign-in whose id_token `amr` has `mfa` counts as the panel's second step. Default off.
+        'trust_idp_mfa' => (bool) env('ONEAUTH_TRUST_IDP_MFA', false),
+    ],
+
 ];

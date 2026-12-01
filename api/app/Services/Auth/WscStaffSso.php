@@ -95,8 +95,16 @@ class WscStaffSso
         return array_values(array_unique(array_filter([$own, ...$list])));
     }
 
-    /** Whether this user may sign in (or reset a password) without WorkSuite Cloud under the current policy. */
+    /**
+     * Whether this user may sign in (or reset a password) without WorkSuite: neither WSC_SSO_POLICY (linked staff)
+     * nor ONEAUTH_POLICY (Sign in with WorkSuite, docs/oneauth.md) requires OneAuth for them.
+     */
     public function localSignInAllowed(User $user): bool
+    {
+        return $this->wscAllowsLocal($user) && app(OneAuth\OneAuth::class)->allowsLocal($user);
+    }
+
+    private function wscAllowsLocal(User $user): bool
     {
         if ($this->policy() !== 'oneauth_required' || ! $user->wsc_sub) {
             return true; // never linked to OneAuth: a local account, kept as break-glass
@@ -106,11 +114,14 @@ class WscStaffSso
         return in_array(strtolower(trim((string) $user->email)), $list, true);
     }
 
-    /** Under oneauth_required: refuses a password (or other non-OneAuth) sign-in for a linked, non-break-glass user. */
+    /** Under oneauth_required (either policy): refuses a password (or other non-OneAuth) sign-in for this user. */
     public function guardLocalSignIn(User $user): void
     {
-        if (! $this->localSignInAllowed($user)) {
+        if (! $this->wscAllowsLocal($user)) {
             throw new ApiException('sso_required', self::PASSWORD_OFF, 403, [], ['sso_required' => true, 'sso' => [['key' => self::KEY, 'label' => self::LABEL]]]);
+        }
+        if (! app(OneAuth\OneAuth::class)->allowsLocal($user)) {
+            throw new ApiException('oneauth_required', 'Sign in with WorkSuite. Password and passkey sign-in are turned off here.', 403, [], ['oneauth_required' => true]);
         }
     }
 
@@ -147,9 +158,7 @@ class WscStaffSso
 
     private function discovery(?string $iss = null): array
     {
-        $iss = rtrim($iss ?? $this->issuer(), '/');
-
-        return Cache::remember('wsc_oidc:disco:'.md5($iss), 3600, fn () => Http::timeout(8)->acceptJson()->get($iss.'/.well-known/openid-configuration')->throw()->json());
+        return app(OidcTokens::class)->discovery($iss ?? $this->issuer());
     }
 
     /** Sign-in routes: refused while not set up or under WSC_SSO_POLICY=local. */
@@ -387,30 +396,7 @@ class WscStaffSso
     /** The claims of an RS256 JWS signed by the JWKS of its `iss`, when that issuer is one of `$issuers`; else null. */
     private function signed(string $jwt, array $issuers): ?array
     {
-        $parts = explode('.', $jwt);
-        if (count($parts) !== 3) {
-            return null;
-        }
-        [$h, $p, $s] = $parts;
-        $header = json_decode(self::b64($h), true);
-        $claims = json_decode(self::b64($p), true);
-        if (! is_array($header) || ! is_array($claims) || ($header['alg'] ?? '') !== 'RS256') {
-            return null;
-        }
-        $iss = rtrim((string) ($claims['iss'] ?? ''), '/');
-        if ($iss === '' || ! in_array($iss, array_map(fn ($i) => rtrim((string) $i, '/'), $issuers), true)) {
-            return null;
-        }
-        try {
-            $key = $this->jwk((string) ($this->discovery($iss)['jwks_uri'] ?? ''), (string) ($header['kid'] ?? ''));
-        } catch (\Illuminate\Http\Client\RequestException|\Illuminate\Http\Client\ConnectionException) {
-            return null;
-        }
-        if (! $key || openssl_verify("{$h}.{$p}", self::b64($s), $key, OPENSSL_ALGO_SHA256) !== 1) {
-            return null;
-        }
-
-        return $claims;
+        return app(OidcTokens::class)->signed($jwt, $issuers);
     }
 
     /**
@@ -457,46 +443,5 @@ class WscStaffSso
             $uid ? User::find($uid)?->current_organization_id : null);
 
         return true;
-    }
-
-    /** The RSA public key for `kid`; refetches the JWKS once when the kid is unknown (key rotation). */
-    private function jwk(string $uri, string $kid): mixed
-    {
-        $ck = 'wsc_oidc:jwks:'.md5($uri);
-        foreach ([false, true] as $fresh) {
-            if ($fresh) {
-                Cache::forget($ck);
-            }
-            $keys = Cache::remember($ck, 3600, fn () => Http::timeout(8)->acceptJson()->get($uri)->throw()->json('keys') ?? []);
-            foreach ($keys as $k) {
-                if (($k['kty'] ?? '') === 'RSA' && ($kid === '' || ($k['kid'] ?? '') === $kid) && ! empty($k['n']) && ! empty($k['e'])) {
-                    return openssl_pkey_get_public(self::rsaPem(self::b64($k['n']), self::b64($k['e'])));
-                }
-            }
-        }
-
-        return null;
-    }
-
-    private static function b64(string $s): string
-    {
-        return (string) base64_decode(strtr($s, '-_', '+/').str_repeat('=', (4 - strlen($s) % 4) % 4));
-    }
-
-    private static function der(int $tag, string $body): string
-    {
-        $len = strlen($body);
-        $l = $len < 128 ? chr($len) : (($b = ltrim(pack('N', $len), "\0")) ? chr(0x80 | strlen($b)).$b : '');
-
-        return chr($tag).$l.$body;
-    }
-
-    private static function rsaPem(string $n, string $e): string
-    {
-        $int = fn ($v) => self::der(0x02, (ord($v[0] ?? "\0") > 0x7F ? "\0" : '').$v);
-        $rsa = self::der(0x30, $int($n).$int($e));
-        $spki = self::der(0x30, self::der(0x30, self::der(0x06, "\x2a\x86\x48\x86\xf7\x0d\x01\x01\x01").self::der(0x05, '')).self::der(0x03, "\0".$rsa));
-
-        return "-----BEGIN PUBLIC KEY-----\n".chunk_split(base64_encode($spki), 64, "\n")."-----END PUBLIC KEY-----\n";
     }
 }
