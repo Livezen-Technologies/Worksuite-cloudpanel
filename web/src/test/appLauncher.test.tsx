@@ -16,8 +16,9 @@ describe('AppLauncher (staff SSO)', () => {
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(LAUNCHER_FEED, expect.anything()))
     const btn = screen.getByRole('button', { name: 'Apps' })
     await userEvent.click(btn)
-    // The shared layout's grid (@worksuite/admin-shell): one link per app, initial-letter tile when no icon.
-    await waitFor(() => expect(screen.getAllByRole('link').map((i) => i.textContent)).toEqual(['CCloud Admin', 'CCloudPanel']))
+    // The shared layout's grid (@worksuite/admin-shell 0.1.8): one link per app, each with its embedded icon.
+    await waitFor(() => expect(screen.getAllByRole('link').map((i) => i.textContent)).toEqual(['Cloud Admin', 'CloudPanel']))
+    for (const l of screen.getAllByRole('link')) expect(l.querySelector('img')?.getAttribute('src')).toMatch(/^data:image\/svg\+xml/)
     expect(screen.getByText('Staff tools')).toBeTruthy()
     const panel = screen.getByRole('link', { name: /CloudPanel/ })
     expect(panel.getAttribute('aria-current')).toBe('page')
