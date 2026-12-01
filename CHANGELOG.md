@@ -9,6 +9,9 @@ Dates are the dates the work landed on `main`.
 
 ## [Unreleased]
 
+### Added
+- **AI DevOps agent: audit and implementation plan** (`docs/devops-agent/PLAN.md`). Docs only: maps the owner's AI DevOps Agent & MCP spec onto what the panel already has, and sets out phases 1–3 and the owner decisions.
+
 ## [1.63.0] — 2026-12-01
 
 ### Added
