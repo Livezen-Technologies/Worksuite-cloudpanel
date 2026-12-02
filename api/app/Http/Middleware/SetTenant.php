@@ -4,6 +4,7 @@ namespace App\Http\Middleware;
 
 use App\Exceptions\ApiException;
 use App\Support\Tenant;
+use App\Support\WorkSuite\WorkSuiteAccessToken;
 use Closure;
 use Illuminate\Http\Request;
 
@@ -29,7 +30,9 @@ class SetTenant
             $user->forceFill(['last_activity_at' => now()])->saveQuietly();
         }
         $org = $this->tenant->organization();
-        if ($org?->setting('security.require_mfa') && ! $user->mfa_enabled && ! $request->is('api/v1/me*', 'api/v1/auth/*')) {
+        // A OneAuth session counts as two-factor when OneAuth says so (acr urn:worksuite:acr:mfa).
+        $mfa = $token instanceof WorkSuiteAccessToken ? ($token->mfa || $user->mfa_enabled) : $user->mfa_enabled;
+        if ($org?->setting('security.require_mfa') && ! $mfa && ! $request->is('api/v1/me*', 'api/v1/auth/*')) {
             throw ApiException::forbidden('Your organisation requires two-factor authentication. Enable it under your account.');
         }
 

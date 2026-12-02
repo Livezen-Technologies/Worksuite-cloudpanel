@@ -1,4 +1,7 @@
 @import "tailwindcss";
+/* WorkSuite admin layout (@worksuite/admin-shell): its plain CSS, and its source scanned for its Tailwind classes. */
+@import "@worksuite/admin-shell/shell.css";
+@source "../node_modules/@worksuite/admin-shell/src";
 
 @custom-variant dark (&:where(.dark, .dark *));
 
@@ -24,7 +27,6 @@
   --code-bg: #020617; --code-fg: #E2E8F0;
   color-scheme: dark;
 }
-
 
 /* Scales the panel lacked: spacing, radius, elevation, z-index and motion.
    Components read these rather than arbitrary values, so spacing and layering

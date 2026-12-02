@@ -1,4 +1,5 @@
-/** API client for the Docker Manager Portal contract (docs/API.md). */
+/** API client for the CloudPanel contract (docs/API.md). */
+import { oneAuthToken } from '../lib/worksuite'
 
 export type ErrorCode =
   | 'unauthenticated' | 'forbidden' | 'not_found' | 'validation_failed' | 'conflict'
@@ -100,7 +101,8 @@ export async function parseError(res: Response): Promise<ApiError> {
 export async function request<T = unknown>(path: string, opts: RequestOptions = {}): Promise<T> {
   const method = opts.method ?? 'GET'
   const headers: Record<string, string> = { Accept: 'application/json' }
-  const token = tokenStore.get()
+  // A local (break-glass) session token wins; otherwise the WorkSuite OneAuth access token.
+  const token = tokenStore.get() ?? await oneAuthToken()
   if (token) headers.Authorization = `Bearer ${token}`
   if (opts.body !== undefined) headers['Content-Type'] = 'application/json'
   if (method === 'POST') headers['Idempotency-Key'] = opts.idempotencyKey ?? newIdempotencyKey()

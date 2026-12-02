@@ -16,7 +16,19 @@ use Illuminate\Support\Facades\Route;
 $uuid = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}';
 Route::pattern('id', $uuid);
 
-Route::middleware('throttle:auth')->group(function () {
+// Which sign-in methods the web app should offer.
+Route::get('auth/methods', fn () => response()->json(['data' => [
+    'oneauth' => (bool) config('worksuite.oneauth.enabled'),
+    'local_login' => (bool) config('worksuite.local_login'),
+    // The OneAuth client the browser signs in with (code + PKCE); the audience makes the token's `aud` this API's.
+    'oneauth_client' => config('worksuite.oneauth.enabled') && config('worksuite.oneauth.browser.client_id') ? [
+        'issuer' => rtrim((string) config('worksuite.oneauth.browser.issuer'), '/'),
+        'client_id' => config('worksuite.oneauth.browser.client_id'),
+        'audience' => config('worksuite.oneauth.audience'),
+    ] : null,
+]]))->middleware('throttle:api')->name('auth.methods');
+
+Route::middleware(['throttle:auth', \App\Http\Middleware\LocalLoginEnabled::class])->group(function () {
     Route::post('auth/register', [AuthController::class, 'register'])->name('auth.register');
     Route::post('auth/login', [AuthController::class, 'login'])->name('auth.login');
     Route::post('auth/passkey/options', [\App\Http\Controllers\PasskeyController::class, 'loginOptions'])->name('auth.passkey-options');
@@ -27,7 +39,8 @@ Route::get('backup-download/{id}', [\App\Http\Controllers\SignedFileController::
 Route::get('invoices/{id}/pdf', [\App\Http\Controllers\SignedFileController::class, 'invoicePdf'])->middleware('signed')->name('invoice.pdf');
 Route::post('webhooks/stripe', [\App\Http\Controllers\StripeWebhookController::class, 'handle'])->middleware('throttle:api')->name('webhooks.stripe');
 
-Route::middleware(['auth:sanctum', 'tenant', 'throttle:api', 'idempotent', 'audit'])->group(function () {
+// worksuite: OneAuth access tokens and API Manager assertions (config/worksuite.php); sanctum: panel tokens.
+Route::middleware(['auth:worksuite,sanctum', 'tenant', 'throttle:api', 'idempotent', 'audit'])->group(function () {
     Route::post('auth/logout', [AuthController::class, 'logout'])->name('auth.logout');
     Route::get('me', [AuthController::class, 'me'])->name('me.show');
     Route::post('me/mfa/enable', [AuthController::class, 'mfaEnable'])->name('me.mfa-enable');

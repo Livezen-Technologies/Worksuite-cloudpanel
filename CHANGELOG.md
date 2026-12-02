@@ -11,6 +11,27 @@ Dates are the dates the work landed on `main`.
 
 ### Added
 
+- **WorkSuite integration** — CloudPanel now looks and signs in like every
+  other WorkSuite app (see `docs/worksuite-integration.md`).
+  - The WorkSuite admin layout (`@worksuite/admin-shell` 0.1.11) frames both
+    the admin portal ("Admin") and the customer panel ("Console"): the dark
+    top bar with the WorkSuite wordmark and the CLOUDPANEL tag, "Go to a
+    screen…", the WorkSuite app launcher, the theme button and the user menu;
+    the labelled icon rail, section menu and phone drawer. Active alerts show
+    as the Monitoring badge and in the bell. The favicon is CloudPanel's
+    launcher tile.
+  - Sign in with WorkSuite: OneAuth authorization code with PKCE against the
+    per-tenant issuer, asking for the CloudPanel API audience, returning to
+    `/auth/callback`. "Create an account" opens OneAuth registration.
+  - The API accepts OneAuth access tokens (`ONEAUTH_ENABLED`) and WorkSuite API
+    Manager identity assertions (`APIM_GATEWAY_ASSERTIONS`, optionally only
+    from `APIM_GATEWAY_TRUSTED_NETWORKS`), both off by default. Organisations
+    and users are linked to their OneAuth tenant and subject; first sign-in
+    links an existing member by verified e-mail.
+  - `GET /api/v1/auth/methods` tells the web app which sign-in to offer and
+    which OneAuth client to use, and `php artisan worksuite:link-organization`
+    / `worksuite:link-user` link tenants, users and API Manager credentials.
+
 - **Firewall** (FW-001, FW-002) — a new section at `/admin/firewall` with five
   tabs: rate limits, challenges, country block, reCAPTCHA and events.
   - `firewall_rules`, `firewall_countries`, `firewall_protected_paths` and
@@ -54,6 +75,10 @@ Dates are the dates the work landed on `main`.
   `.btn-ghost` and `.btn-group`; `Card` gained a subtitle.
 
 ### Changed
+
+- Password, passkey and self-registration sign-in are now the break-glass path
+  beside OneAuth; `LOCAL_LOGIN_ENABLED=false` switches them off, and the sign-in
+  page then goes straight to OneAuth.
 
 - `Select` is now a Headless UI Listbox and `Icon` maps onto Heroicons, from
   the Tailwind Plus Application UI kit. Both keep their public API, so call

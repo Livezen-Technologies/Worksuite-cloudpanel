@@ -42,6 +42,12 @@ return [
             'driver' => 'session',
             'provider' => 'users',
         ],
+
+        // OneAuth access tokens and API Manager assertions (App\Support\WorkSuite\WorkSuiteAuthenticator).
+        'worksuite' => [
+            'driver' => 'worksuite',
+            'provider' => 'users',
+        ],
     ],
 
     /*

@@ -16,7 +16,8 @@ php artisan queue:work              # unless QUEUE_CONNECTION=sync
 php artisan schedule:work           # or cron: * * * * * php artisan schedule:run
 ```
 
-Demo login: `admin@example.com` / `password` (Super Admin). Also `owner@`, `dev@`, `viewer@`,
+Demo login (local break-glass sign-in; production signs in through WorkSuite OneAuth, see
+`../docs/worksuite-integration.md`): `admin@example.com` / `password` (Super Admin). Also `owner@`, `dev@`, `viewer@`,
 `billing@example.com` (same password) with their roles.
 
 Tests: `php artisan test` (SQLite in memory; also passes on PostgreSQL with `DB_CONNECTION=pgsql …`).
@@ -58,6 +59,7 @@ Tests: `php artisan test` (SQLite in memory; also passes on PostgreSQL with `DB_
 | `BUILD_PUSH_REGISTRY`, `…_USERNAME`, `…_PASSWORD` | — | Platform registry for built images when an app has no `push_registry_id` (e.g. customer Git apps) |
 | `BUILD_LOCAL_REPOSITORY` | `dmp-build` | Repository prefix of images that are built but not pushed |
 | `HEALTH_CHECK_TIMEOUT` | `60` | Default post-start health check timeout (s); per app `health_timeout` |
+| `ONEAUTH_*`, `APIM_GATEWAY_*`, `LOCAL_LOGIN_ENABLED` | off, off, `true` | WorkSuite OneAuth access tokens, API Manager identity assertions, break-glass local sign-in (`../docs/worksuite-integration.md`) |
 
 ## Architecture
 

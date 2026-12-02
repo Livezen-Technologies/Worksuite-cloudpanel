@@ -1,7 +1,7 @@
 # Docker Manager Portal — web
 
 React 19 + TypeScript + Vite + Tailwind CSS v4 (`@tailwindcss/vite`), react-router 7, TanStack Query 5.
-Admin portal at `/admin` (16-item sidebar), customer panel at `/app` (6-item sidebar). Contract: `../docs/API.md`.
+Admin portal at `/admin` (six-section sidebar), customer panel at `/app` (6-item sidebar). Contract: `../docs/API.md`.
 
 ## Scripts
 ```
@@ -20,5 +20,13 @@ npm test         # vitest + Testing Library
 - `src/components/` — StatTile, Badge (always a word), Card, DataTable, Drawer/Modal/ConfirmDialog (typed confirmation), Toasts, Tabs, StepWizard, CommandPalette (Ctrl/⌘K → `/search`), SVG charts, LogView, Terminal, CodeEditor.
 - `src/pages/admin/*`, `src/pages/app/*`, `src/pages/auth/*`.
 
-Themes: CSS variables on `:root` / `.dark` mapped to Tailwind tokens; toggle in the header (stored in localStorage).
+## Layout
+The root layouts of `/admin` and `/app` are the WorkSuite admin layout, `@worksuite/admin-shell` 0.1.11 (`ShellFrame`, from
+the tarball in `vendor/`): dark top bar with the launcher, "Go to a screen…", theme and user menu; labelled icon rail,
+section menu and phone drawer. See `../docs/worksuite-integration.md`.
+Sign-in goes through WorkSuite OneAuth (code + PKCE, `/auth/callback`, `src/lib/worksuite.ts`); local sign-in is the
+break-glass path.
+
+Themes: CSS variables on `:root` / `.dark` mapped to Tailwind tokens; the shell's theme button toggles `.dark`
+(stored in localStorage `dmp.theme`).
 Role routing: `owner|developer|billing` land on `/app`, others on `/admin`.

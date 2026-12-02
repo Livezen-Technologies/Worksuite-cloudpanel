@@ -1,13 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-label="Docker Manager Portal">
-  <!-- Rounded tile in the brand accent, with the panel's own cube mark.
-       Lightened slightly in dark UI so the tile does not sink into a dark tab bar. -->
-  <style>
-    .tile { fill: #4F46E5 }
-    @media (prefers-color-scheme: dark) { .tile { fill: #6366F1 } }
-  </style>
-  <rect class="tile" width="32" height="32" rx="7"/>
-  <g transform="translate(4 4) scale(1)" fill="none" stroke="#fff" stroke-width="1.6"
-     stroke-linecap="round" stroke-linejoin="round">
-    <path d="m21 7.5-9-5.25L3 7.5m18 0-9 5.25m9-5.25v9l-9 5.25M3 7.5l9 5.25M3 7.5v9l9 5.25m0-9v9"/>
-  </g>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4f46e5" stop-opacity=".08"/><stop offset="1" stop-color="#4f46e5" stop-opacity=".20"/></linearGradient></defs><rect x=".5" y=".5" width="47" height="47" rx="12" fill="url(#g)" stroke="#4f46e5" stroke-opacity=".22"/><g transform="translate(12 12)" fill="none" stroke="#4f46e5" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5.25 14.25h13.5m-13.5 0a3 3 0 0 1-3-3m3 3a3 3 0 1 0 0 6h13.5a3 3 0 1 0 0-6m-16.5-3a3 3 0 0 1 3-3h13.5a3 3 0 0 1 3 3m-19.5 0a4.5 4.5 0 0 1 .9-2.7L5.737 5.1a3.375 3.375 0 0 1 2.7-1.35h7.126c1.062 0 2.062.5 2.7 1.35l2.587 3.45a4.5 4.5 0 0 1 .9 2.7m0 0a3 3 0 0 1-3 3m0 3h.008v.008h-.008v-.008Zm0-6h.008v.008h-.008v-.008Z"/></g></svg>
