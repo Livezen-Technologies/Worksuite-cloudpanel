@@ -9,7 +9,32 @@ Dates are the dates the work landed on `main`.
 
 ## [Unreleased]
 
+## [1.63.0] — 2026-12-02
+
 ### Added
+- **SSH Access Management, phase 1: temporary, approved and logged access to servers** (`docs/ssh-access/`).
+  A new **SSH** tab on every server (stat cards for active access, live sessions, pending approval and expired
+  access; Access keys, Live sessions, Requests, Activity logs and Settings) and **Security › SSH Access
+  Management** (Overview, All SSH Access, Active Sessions, Access Requests, SSH Public Keys, Access Policies, User
+  Permissions, Session Recordings, Activity Logs, Settings). "Create SSH access" walks through server and person,
+  access level (restricted monitoring, standard user, administrator/sudo, custom policy), web terminal / external
+  SSH / SFTP, 15 minutes to 24 hours, an optional scheduled start and ticket, and a required purpose.
+  - Lifecycle pending → approved → active → expired, plus revoked and rejected. Production servers and sudo access
+    need a second person (never the person who gets the access or who asked); approvers may extend; anyone may end
+    their own access; super administrators can revoke every open access at once. Accesses end by themselves
+    (`ssh:expire` every minute; an access past its end already counts as expired before the job runs), and
+    requests nobody decides within 24 hours expire.
+  - Policies per environment, server group or server (levels, methods, longest access, extensions, approval, sudo,
+    source addresses); the most specific one decides, and a disabled policy refuses access (fail closed). Each
+    access keeps the policy it was granted under.
+  - New permissions `ssh.view`, `ssh.view_all`, `ssh.request`, `ssh.assign`, `ssh.approve`, `ssh.extend`,
+    `ssh.revoke`, `ssh.policies`, `ssh.emergency`, `ssh.connect.web|ssh|sftp`, granted to Super Admin,
+    Infrastructure Admin and DevOps (server admins), Support Engineer (staff: own access, requests only) and
+    Viewer (read only); usable in custom roles.
+  - Every action is kept in an append-only SSH activity log (filters, CSV export) and in the hash-chained audit log.
+  - **Records only in this release:** nothing is issued on a server (no account, certificate, shell or SSH login);
+    every SSH screen says so. Certificates, the host web terminal, session kill and recordings are planned in
+    `docs/ssh-access/PLAN.md`, with the owner decisions they need.
 - **AI DevOps agent: audit and implementation plan** (`docs/devops-agent/PLAN.md`). Docs only: maps the owner's AI DevOps Agent & MCP spec onto what the panel already has, and sets out phases 1–3 and the owner decisions.
 
 ## [1.62.1] — 2026-12-01

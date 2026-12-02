@@ -71,6 +71,11 @@ Artisan::command('firewall:expire-ips', function (\App\Services\TraefikConfigSer
     $this->info("Removed {$n} expired firewall IP entr".($n === 1 ? 'y' : 'ies').'.');
 })->purpose('FW-011: drop expired allow/block list entries and re-render the edge');
 
+Artisan::command('ssh:expire', function (\App\Services\SshAccessService $ssh) {
+    [$activated, $expired] = $ssh->tick();
+    $this->info("SSH access: {$activated} activated, {$expired} expired.");
+})->purpose('SSH access: start scheduled accesses, expire ended ones and undecided requests (docs/ssh-access/PLAN.md §3)');
+
 Artisan::command('maintenance:apply-schedules', function (\App\Services\MaintenanceScheduleService $schedules) {
     [$locked, $unlocked] = $schedules->run();
     $this->info("Scheduled maintenance: {$locked} locked, {$unlocked} unlocked.");
@@ -552,6 +557,7 @@ Schedule::command('monitoring:prune')->daily();
 Schedule::command('firewall:sync-events')->everyFiveMinutes()->withoutOverlapping();
 Schedule::command('firewall:refresh-blocked')->everyFiveMinutes()->withoutOverlapping();
 Schedule::command('firewall:expire-ips')->everyMinute()->withoutOverlapping();
+Schedule::command('ssh:expire')->everyMinute()->withoutOverlapping();
 Schedule::command('maintenance:apply-schedules')->everyMinute()->withoutOverlapping();
 Schedule::command('scaling:evaluate')->everyMinute()->withoutOverlapping();
 Schedule::command('cleanup:evaluate')->everyFiveMinutes()->withoutOverlapping();

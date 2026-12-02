@@ -28,6 +28,7 @@ import { Users, Settings } from './pages/admin/Admin'
 import { AdminAccount } from './pages/admin/Account'
 import Firewall from './pages/admin/Firewall'
 import Antivirus from './pages/admin/Antivirus'
+import SshAccess from './pages/admin/SshAccess'
 import DnsZones from './pages/admin/DnsZones'
 import WordPress from './pages/admin/WordPress'
 import Migrations from './pages/admin/Migrations'
@@ -115,6 +116,7 @@ export function AppRoutes() {
         <Route path="containers" element={<Containers />} />
         <Route path="firewall" element={<Firewall />} />
         <Route path="antivirus" element={<Antivirus />} />
+        <Route path="ssh-access" element={<SshAccess />} />
         <Route path="dns" element={<DnsZones />} />
         <Route path="project-domains" element={<ProjectDomains />} />
         <Route path="wordpress" element={<WordPress />} />
