@@ -9,6 +9,11 @@ Dates are the dates the work landed on `main`.
 
 ## [Unreleased]
 
+## [1.65.2] — 2026-12-02
+
+### Changed
+- **Tab rows end with a "More" menu instead of scrolling sideways** (owner, 2026-12-02). The shared `Tabs` component shows the tabs that fit the width and puts the rest in a More menu at the end, recalculating as the window resizes, so long rows such as the server page (17 tabs) work on laptops, tablets and phones. The selected tab always stays visible. This applies to every page that uses `Tabs`.
+
 ## [1.65.0] — 2026-12-02
 
 ### Added
