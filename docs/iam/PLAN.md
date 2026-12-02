@@ -325,6 +325,8 @@ An app pushes its catalogue on deploy or install. A CI step can do it, or the ap
 
 ## 6. Owner decisions (D-list, with recommendations)
 
+**Owner, 2026-12-02: "accept all" — D1–D10 accepted as recommended below.**
+
 1. **D1: where the central registry lives.**
    - Recommend: worksuite-cloud (OneAuth / Cloud Admin) owns the catalogue and assignments, and apps keep deciding locally (§3).
    - Rejected: a new standalone authz service, which would mean another deploy and another single point of failure.
