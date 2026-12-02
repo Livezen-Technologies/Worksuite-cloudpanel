@@ -9,6 +9,11 @@ Dates are the dates the work landed on `main`.
 
 ## [Unreleased]
 
+## [1.64.1] — 2026-12-02
+
+### Changed
+- **Attention cases are due 4 hours after they open, whatever their priority** (owner, 2026-12-02; was 1 h / 4 h / 24 h / 72 h for Critical / High / Medium / Low). An organisation can still set its own times under Attention › Settings. Open cases of organisations without their own times are re-dated to first seen + 4 hours.
+
 ## [1.64.0] — 2026-12-02
 
 ### Fixed

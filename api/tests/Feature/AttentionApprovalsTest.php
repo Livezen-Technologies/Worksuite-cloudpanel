@@ -85,7 +85,7 @@ class AttentionApprovalsTest extends TestCase
         $this->assertSame(['container.unexpected_exit', 'critical', 'infrastructure', 'api'], [$case->rule_key, $case->priority, $case->category, $case->subject_name]);
         $this->assertSame($case->id, $a1->fresh()->attention_case_id);
         $this->assertSame($case->id, $a2->fresh()->attention_case_id);
-        $this->assertEqualsWithDelta(now()->addHour()->timestamp, $case->due_at->timestamp, 5, 'critical SLA 1 h');
+        $this->assertEqualsWithDelta(now()->addHours(4)->timestamp, $case->due_at->timestamp, 5, 'SLA 4 h (owner 2026-12-02)');
 
         $this->assertSame(0, $this->sync()['opened'], 'dedupe: no second case');
 
@@ -204,6 +204,9 @@ class AttentionApprovalsTest extends TestCase
         $cpu = AttentionRule::allTenants()->where('key', 'server.cpu')->sole();
         $this->as('infra')->patchJson("/api/v1/attention/rules/{$cpu->id}", ['threshold' => 150])->assertStatus(422);
         $this->as('infra')->patchJson("/api/v1/attention/rules/{$cpu->id}", ['threshold' => 75, 'cooldown_minutes' => 5, 'priority' => 'critical'])->assertOk();
+        // Owner 2026-12-02: one 4-hour SLA for every priority by default.
+        $this->as('super')->getJson('/api/v1/attention/settings')->assertOk()
+            ->assertJsonPath('data.sla', ['critical' => 240, 'high' => 240, 'medium' => 240, 'low' => 240]);
         $this->as('super')->patchJson('/api/v1/attention/settings', ['sla' => ['critical' => 30, 'high' => 120, 'medium' => 600, 'low' => 2000]])->assertOk()->assertJsonPath('data.sla.critical', 30);
         $this->as('infra')->getJson('/api/v1/attention/activity')->assertOk()->assertJsonPath('data.0.event', 'resolved');
     }
