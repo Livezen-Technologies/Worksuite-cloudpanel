@@ -698,6 +698,10 @@ Route::middleware(['auth:sanctum,gateway', 'tenant', 'admin.network', 'throttle:
     Route::get('servers/{id}/ssh/super-access', [Admin\SshAccessController::class, 'superAccessShow'])->middleware('perm:ssh.view')->name('servers.ssh.super-access.show');
     Route::post('servers/{id}/ssh/super-access', [Admin\SshAccessController::class, 'superAccess'])->middleware('perm:ssh.super_access')->name('servers.ssh.super-access.store');
     Route::get('servers/{id}/ssh/activity', [Admin\SshAccessController::class, 'activity'])->middleware('perm:ssh.view')->name('servers.ssh.activity');
+    // Phase 2 (docs/ssh-access/PLAN.md §10): node enforcement and certificates.
+    Route::get('servers/{id}/ssh/enforcement', [Admin\SshAccessController::class, 'enforcement'])->middleware('perm:ssh.view')->name('servers.ssh.enforcement.show');
+    Route::post('servers/{id}/ssh/enforcement', [Admin\SshAccessController::class, 'configureEnforcement'])->middleware(['perm:ssh.policies', 'throttle:6,1'])->name('servers.ssh.enforcement.configure');
+    Route::post('ssh/access/{id}/certificate', [Admin\SshAccessController::class, 'certificate'])->whereUuid('id')->middleware(['perm:ssh.view', 'throttle:10,1'])->name('ssh.access.certificate');
     Route::get('ssh/overview', [Admin\SshAccessController::class, 'overview'])->middleware('perm:ssh.view')->name('ssh.overview');
     Route::get('ssh/options', [Admin\SshAccessController::class, 'options'])->middleware('perm:ssh.view')->name('ssh.options');
     Route::get('ssh/activity', [Admin\SshAccessController::class, 'activity'])->middleware('perm:ssh.view')->name('ssh.activity');

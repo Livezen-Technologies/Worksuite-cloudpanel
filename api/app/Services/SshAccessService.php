@@ -205,6 +205,7 @@ class SshAccessService
                 throw ApiException::validation(['connection_methods' => [$grantee->email.'\'s role does not allow '.self::METHODS[$m].'.']]);
             }
         }
+        app(SshEnforcementService::class)->assertEnforceable($server, $methods); // fail closed (phase 2)
         $minutes = (int) $data['duration_minutes'];
         if ($minutes > $snapshot['max_duration_minutes']) {
             throw ApiException::validation(['duration_minutes' => ["The policy allows at most {$snapshot['max_duration_minutes']} minutes."]]);
@@ -316,6 +317,7 @@ class SshAccessService
                 throw ApiException::forbidden('A second person must approve this request.');
             }
             // The policy may have tightened since the request: re-check against the stored snapshot only.
+            app(SshEnforcementService::class)->assertEnforceable($g->server, (array) $g->connection_methods);
             $this->open($g, $actor, $notes);
 
             return $g->fresh();
@@ -449,6 +451,8 @@ class SshAccessService
             });
         }
 
+        app(SshEnforcementService::class)->checkUnconfirmed();
+
         return [$activated, $expired];
     }
 
@@ -491,6 +495,83 @@ class SshAccessService
     {
         return Membership::allTenants()->where('organization_id', $this->tenant->id())->where('user_id', $user->id)
             ->where('status', 'active')->value('role') === 'super_admin';
+    }
+
+    /** The grant's one live (unrevoked, unexpired) certificate, if any. */
+    public function liveCertificate(SshAccessGrant $g): ?\App\Models\SshCertificate
+    {
+        if (! \Illuminate\Support\Facades\Schema::hasTable('ssh_certificates')) {
+            return null;
+        }
+
+        return \App\Models\SshCertificate::allTenants()->where('ssh_access_grant_id', $g->id)->whereNull('revoked_at')
+            ->where('valid_before', '>', now())->orderByDesc('serial')->first();
+    }
+
+    /**
+     * Phase 2 (docs/ssh-access/PLAN.md §10): the grantee downloads an OpenSSH certificate for their registered key,
+     * valid until the access ends, for the grant's own account. Fails closed on every doubt: enforcement off, the node
+     * account not confirmed, no key, the grantee's role no longer allowing the method, or — for production, privileged
+     * or MFA-policy access (D5) — no second factor or a wrong code. A new certificate revokes the previous one.
+     *
+     * @return array{certificate: \App\Models\SshCertificate, config: string}
+     */
+    public function certificate(SshAccessGrant $grant, User $actor, ?string $otp): array
+    {
+        if ($actor->id !== $grant->user_id) {
+            throw ApiException::forbidden('Only the person who holds this access can download its certificate.');
+        }
+        if (! SshEnforcementService::enabled() || ! SshEnforcementService::needsNode($grant)) {
+            throw ApiException::conflict('This access has no SSH certificate: external SSH enforcement is off or the access has no SSH or SFTP method.');
+        }
+
+        return $this->locked($grant, function (SshAccessGrant $g) use ($actor, $otp) {
+            $this->expect($g, ['active']);
+            if ($g->enforcement !== 'enforced') {
+                throw new ApiException('ssh_not_enforced', 'The server has not confirmed the account for this access yet. Try again in a minute.', 409);
+            }
+            $methods = array_values(array_intersect((array) $g->connection_methods, SshEnforcementService::NODE_METHODS));
+            foreach ($methods as $m) {
+                if (! $this->holderCan($actor, "ssh.connect.{$m}")) {
+                    throw ApiException::forbidden('Your access no longer allows '.self::METHODS[$m].'.');
+                }
+            }
+            $key = $g->user_ssh_key_id ? UserSshKey::whereKey($g->user_ssh_key_id)->where('user_id', $actor->id)->first() : null;
+            if (! $key) {
+                throw ApiException::conflict('The public key this access was granted for no longer exists. Ask for a new access with one of your keys.');
+            }
+            $server = Server::allTenants()->find($g->server_id);
+            $stepUp = ($g->policy_snapshot['require_mfa'] ?? true) || $server?->environment === 'production' || in_array($g->access_level, self::PRIVILEGED, true);
+            if ($stepUp) {
+                if (! $actor->mfa_enabled || ! $actor->mfa_secret) {
+                    throw new ApiException('mfa_required', 'This access needs two-factor authentication. Set up an authenticator app under Account › Security first.', 403);
+                }
+                if (! \App\Support\Totp::verify((string) $actor->mfa_secret, $otp)) {
+                    throw ApiException::validation(['otp' => ['That code is not valid. Enter the current code from your authenticator app.']]);
+                }
+            }
+            $cert = app(SshCertificateAuthorityService::class)->issue($g, $key, $actor);
+            $this->record($g, 'certificate_issued', 'active', 'active', null, [
+                'serial' => $cert->serial, 'key_fingerprint' => $cert->key_fingerprint, 'valid_before' => $cert->valid_before->toIso8601ZuluString(), 'step_up' => $stepUp,
+            ], $actor);
+            $host = 'ws-'.preg_replace('/[^a-z0-9-]+/', '-', strtolower((string) $server?->name));
+            $config = implode("\n", [
+                "# WorkSuite SSH access {$g->id}: {$g->unix_account} on {$server?->name}, valid until {$cert->valid_before->toIso8601ZuluString()}",
+                "# Save the certificate next to your private key ({$key->fingerprint}) as {$g->unix_account}-cert.pub.",
+                "Host {$host}",
+                "  HostName {$server?->ip}",
+                "  User {$g->unix_account}",
+                '  IdentityFile ~/.ssh/'.match (true) {
+                    str_starts_with($key->public_key, 'sk-ssh-ed25519') => 'id_ed25519_sk', str_starts_with($key->public_key, 'sk-ecdsa') => 'id_ecdsa_sk',
+                    str_starts_with($key->public_key, 'ssh-rsa') => 'id_rsa', str_starts_with($key->public_key, 'ecdsa') => 'id_ecdsa', default => 'id_ed25519',
+                },
+                "  CertificateFile ~/.ssh/{$g->unix_account}-cert.pub",
+                '  IdentitiesOnly yes',
+                '',
+            ]);
+
+            return ['certificate' => $cert, 'config' => $config];
+        });
     }
 
     // ---------------------------------------------------------------- internals
@@ -563,6 +644,7 @@ class SshAccessService
             'server_id' => $g->server_id, 'user_id' => $g->user_id, 'from' => $from, 'to' => $to, 'notes' => $notes,
         ] + $meta, fn ($v) => $v !== null), $g->organization_id, $actor?->id, $actor?->email ?? 'system');
         app(ApprovalCenter::class)->sshChanged($g, $event, $actor, $notes);   // keeps the Approval Center request in step
+        app(SshEnforcementService::class)->onEvent($g, $event);              // phase 2: the node follows the lifecycle
 
         return $row;
     }
@@ -593,13 +675,16 @@ class SshAccessService
             'policy' => ['id' => $g->policy_snapshot['id'] ?? null, 'name' => $g->policy_snapshot['name'] ?? null],
             'requires_approval' => $g->server ? self::requiresApproval($g->policy_snapshot, $g->server, $g->access_level) : true,
             'open_ended' => (bool) $g->open_ended, 'linux_user' => $g->linux_user,
-            'enforcement' => 'not_enforced', // phase 1: nothing is issued on the server
+            'enforcement' => $g->enforcement ?? 'not_enforced', 'enforcement_message' => $g->enforcement_message,
+            'unix_account' => $g->unix_account,
+            'certificate' => ($c = $this->liveCertificate($g)) ? ['serial' => $c->serial, 'valid_before' => $c->valid_before?->toIso8601ZuluString(), 'key_fingerprint' => $c->key_fingerprint, 'issued_at' => $c->created_at?->toIso8601ZuluString()] : null,
             'created_at' => $g->created_at?->toIso8601ZuluString(),
             'can' => $viewer ? [
                 'approve' => $status === 'pending' && ! $own && $this->can($viewer, 'ssh.approve', true),
                 'reject' => $status === 'pending' && $viewer->id !== $g->user_id && $this->can($viewer, 'ssh.approve', true),
                 'extend' => $status === 'active' && ! $g->open_ended && $this->can($viewer, 'ssh.extend', true) && $g->extensions < (int) ($g->policy_snapshot['max_extensions'] ?? 0),
                 'revoke' => in_array($status, SshAccessGrant::OPEN, true) && ($own || $this->can($viewer, 'ssh.revoke', true)),
+                'certificate' => $viewer->id === $g->user_id && $status === 'active' && $g->enforcement === 'enforced' && SshEnforcementService::needsNode($g),
             ] : null,
         ];
     }
