@@ -27,11 +27,13 @@ class UserController extends Controller
             'role' => 'role',
             'status' => function ($q, $v) {
                 match ($v) {
-                    'invited' => $q->whereNotNull('invite_token_hash')->where('status', '!=', 'suspended'),
+                    'invited' => $q->whereNotNull('invite_token_hash')->where('status', '!=', 'suspended')->where(fn ($w) => $w->whereNull('invite_expires_at')->orWhere('invite_expires_at', '>', now())),
+                    'expired' => $q->whereNotNull('invite_token_hash')->where('status', '!=', 'suspended')->where('invite_expires_at', '<=', now()),
                     'active' => $q->whereNull('invite_token_hash')->where('status', 'active'),
                     default => $q->where('status', $v),
                 };
             },
+            'ids' => fn ($q, $v) => $q->whereIn('user_id', array_slice(array_filter(explode(',', (string) $v)), 0, 500)),
             'search' => function ($q, $v) {
                 $term = '%'.mb_strtolower(str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], trim((string) $v))).'%';
                 $q->whereHas('user', fn ($u) => $u->where(fn ($w) => $w->whereRaw('LOWER(name) LIKE ?', [$term])->orWhereRaw('LOWER(email) LIKE ?', [$term])));
@@ -42,13 +44,15 @@ class UserController extends Controller
     /** The overview cards: everyone, active, invited (not yet accepted) and suspended members of this organisation. */
     public function stats()
     {
-        $all = Membership::query()->get(['status', 'invite_token_hash', 'role']);
+        $all = Membership::query()->get(['status', 'invite_token_hash', 'invite_expires_at', 'role']);
+        $expired = fn ($m) => $m->status !== 'suspended' && $m->invite_token_hash && $m->invite_expires_at && \Illuminate\Support\Carbon::parse($m->invite_expires_at)->lte(now());
         $service = config('iam.service_roles');
 
         return $this->data([
             'total' => $all->count(),
             'active' => $all->filter(fn ($m) => $m->status === 'active' && ! $m->invite_token_hash)->count(),
-            'invited' => $all->filter(fn ($m) => $m->status !== 'suspended' && $m->invite_token_hash)->count(),
+            'invited' => $all->filter(fn ($m) => $m->status !== 'suspended' && $m->invite_token_hash && ! $expired($m))->count(),
+            'expired_invitations' => $all->filter($expired)->count(),
             'suspended' => $all->where('status', 'suspended')->count(),
             'service_accounts' => $all->whereIn('role', $service)->count(),
         ]);
@@ -140,37 +144,69 @@ class UserController extends Controller
             'last_login_at' => $m->user?->last_login_at?->toIso8601ZuluString(), 'last_activity_at' => $m->user?->last_activity_at?->toIso8601ZuluString(),
             'created_at' => $m->created_at?->toIso8601ZuluString(), 'invited' => (bool) $m->invite_token_hash,
             'managed_by_wsc' => (bool) $m->user?->managed_by_wsc,
+            // Invitation (§4): pending, expired or failed (the e-mail did not go out); null once accepted.
+            'invite_status' => self::inviteStatus($m),
+            'invite_expires_at' => $m->invite_token_hash && $m->invite_expires_at ? \Illuminate\Support\Carbon::parse($m->invite_expires_at)->toIso8601ZuluString() : null,
+            'invite_sent_at' => $m->invite_token_hash && $m->invite_sent_at ? \Illuminate\Support\Carbon::parse($m->invite_sent_at)->toIso8601ZuluString() : null,
             // Software, not a person (the Cloud Admin enterprise account): shown apart from people.
             'service_account' => in_array($m->role, config('iam.service_roles'), true) || str_ends_with((string) $m->user?->email, '.invalid'),
         ];
     }
 
-    /** Creates (or reuses) the user and an invited membership. */
+    /** Days an invitation link stays valid (D9). */
+    public const INVITE_DAYS = 7;
+
+    public static function inviteStatus(Membership $m): ?string
+    {
+        if (! $m->invite_token_hash) {
+            return null;
+        }
+        if ($m->invite_expires_at && \Illuminate\Support\Carbon::parse($m->invite_expires_at)->lte(now())) {
+            return 'expired';
+        }
+
+        return $m->invite_delivery === 'failed' ? 'failed' : 'pending';
+    }
+
+    /** Sends (or re-sends) the invitation e-mail and records whether it went out. A mail failure never loses the invite. */
+    private static function sendInvite(Membership $membership, string $url): void
+    {
+        $sent = true;
+        try {
+            app(\App\Services\EmailTemplateService::class)->send('invite', $membership->user, [
+                'inviter' => (string) (auth()->user()?->name ?? 'An administrator'), 'organization' => (string) \App\Models\Organization::find($membership->organization_id)?->name,
+                'role' => str_replace('_', ' ', $membership->role), 'accept_url' => $url,
+            ]);
+        } catch (\Throwable $e) {
+            report($e);
+            $sent = false;
+        }
+        $membership->forceFill(['invite_delivery' => $sent ? 'sent' : 'failed'])->save();
+    }
+
+    /** Creates (or reuses) the user and an invited membership. No duplicate memberships or invitations. */
     public static function invite(string $email, string $role, ?string $name = null): array
     {
         $email = strtolower($email);
         $user = User::firstOrCreate(['email' => $email], ['name' => $name ?? Str::before($email, '@'), 'password' => Str::random(40)]);
-        if (Membership::where('user_id', $user->id)->exists()) {
-            throw ApiException::conflict("{$email} is already a member of this organisation.");
+        if ($existing = Membership::where('user_id', $user->id)->first()) {
+            throw ApiException::conflict($existing->invite_token_hash
+                ? "{$email} already has an invitation to this organisation. Resend or revoke it instead."
+                : "{$email} is already a member of this organisation.");
         }
         $token = Str::random(40);
-        $membership = Membership::create(['user_id' => $user->id, 'role' => $role, 'status' => 'active', 'invite_token_hash' => hash('sha256', $token)]);
+        $membership = Membership::create(['user_id' => $user->id, 'role' => $role, 'status' => 'active', 'invite_token_hash' => hash('sha256', $token),
+            'invite_expires_at' => now()->addDays(self::INVITE_DAYS), 'invite_sent_at' => now(), 'invited_by' => auth()->id()]);
         if (! $user->current_organization_id) {
             $user->forceFill(['current_organization_id' => $membership->organization_id])->save();
         }
 
         $url = rtrim(config('platform.panel_url'), '/').'/invite/'.$token;
         // EML-1: the invitation email; a mail failure must not lose the invite (the URL is returned too).
-        try {
-            app(\App\Services\EmailTemplateService::class)->send('invite', $user, [
-                'inviter' => (string) (auth()->user()?->name ?? 'An administrator'), 'organization' => (string) \App\Models\Organization::find($membership->organization_id)?->name,
-                'role' => str_replace('_', ' ', $role), 'accept_url' => $url,
-            ]);
-        } catch (\Throwable $e) {
-            report($e);
-        }
+        self::sendInvite($membership->load('user'), $url);
+        app(\App\Services\AuditLogger::class)->log('users.invite', 'users', $user->id, ['email' => $email, 'role' => $role, 'delivery' => $membership->invite_delivery]);
 
-        return self::present($membership->load('user')) + ['invite_url' => $url];
+        return self::present($membership->fresh()->load('user')) + ['invite_url' => $url];
     }
 
     public function store(Request $request)
@@ -259,15 +295,64 @@ class UserController extends Controller
             throw ApiException::conflict('This member has already accepted the invitation.');
         }
         $token = Str::random(40);
-        $membership->update(['invite_token_hash' => hash('sha256', $token)]);
+        $membership->update(['invite_token_hash' => hash('sha256', $token), 'invite_expires_at' => now()->addDays(self::INVITE_DAYS), 'invite_sent_at' => now()]);
         $url = rtrim(config('platform.panel_url'), '/').'/invite/'.$token;
-        rescue(fn () => app(\App\Services\EmailTemplateService::class)->send('invite', $membership->user, [
-            'inviter' => (string) ($request->user()->name ?? 'An administrator'), 'organization' => (string) \App\Models\Organization::find($membership->organization_id)?->name,
-            'role' => str_replace('_', ' ', $membership->role), 'accept_url' => $url,
-        ]), report: true);
+        self::sendInvite($membership, $url);
         $this->log('users.invite_resent', $membership);
 
         return $this->data(self::present($membership->load('user')) + ['invite_url' => $url]);
+    }
+
+    /** Revokes (cancels) an invitation that has not been accepted: the link stops working and the membership goes. */
+    public function revokeInvite(Request $request, string $id)
+    {
+        $membership = $this->member($request, $id, false);
+        if (! $membership->invite_token_hash) {
+            throw ApiException::conflict('This member has already accepted the invitation. Suspend or remove them instead.');
+        }
+        $membership->delete();
+        $this->log('users.invite_revoked', $membership);
+
+        return $this->data(['revoked' => true, 'id' => $id]);
+    }
+
+    /**
+     * POST /users/bulk {action, ids[], role?}: one action on many members, each through the same guards as the single
+     * action, with a result per row (ok, or the refusal and why). Never yourself: the single actions refuse that too.
+     */
+    public function bulk(Request $request)
+    {
+        $data = $request->validate([
+            'action' => 'required|in:suspend,reactivate,role,resend_invite,revoke_invite',
+            'ids' => 'required|array|min:1|max:100', 'ids.*' => 'uuid',
+            'role' => 'required_if:action,role|nullable|exists:roles,name',
+        ]);
+        $results = [];
+        foreach (array_values(array_unique($data['ids'])) as $id) {
+            $sub = Request::create('/', 'POST', match ($data['action']) {
+                'role' => ['role' => $data['role']], 'suspend' => ['status' => 'suspended'], 'reactivate' => ['status' => 'active'], default => [],
+            });
+            $sub->setUserResolver(fn () => $request->user());
+            try {
+                match ($data['action']) {
+                    'role' => $this->update($sub, $id),
+                    'suspend', 'reactivate' => $this->status($sub, $id),
+                    'resend_invite' => $this->resendInvite($sub, $id),
+                    'revoke_invite' => $this->revokeInvite($sub, $id),
+                };
+                $results[] = ['id' => $id, 'ok' => true];
+            } catch (ApiException $e) {
+                $results[] = ['id' => $id, 'ok' => false, 'code' => $e->errorCode, 'message' => $e->fields ? collect($e->fields)->flatten()->first() : $e->getMessage()];
+            } catch (\Illuminate\Validation\ValidationException $e) {
+                $results[] = ['id' => $id, 'ok' => false, 'message' => collect($e->errors())->flatten()->first()];
+            } catch (\Illuminate\Database\Eloquent\ModelNotFoundException) {
+                $results[] = ['id' => $id, 'ok' => false, 'message' => 'Not a member of this organisation.'];
+            }
+        }
+        $ok = count(array_filter($results, fn ($r) => $r['ok']));
+        app(\App\Services\AuditLogger::class)->log('users.bulk', 'users', null, ['action' => $data['action'], 'role' => $data['role'] ?? null, 'rows' => count($results), 'ok' => $ok]);
+
+        return $this->data(['action' => $data['action'], 'ok' => $ok, 'failed' => count($results) - $ok, 'results' => $results]);
     }
 
     /** A member of this organisation; nobody acts on themselves here (use the account page). */

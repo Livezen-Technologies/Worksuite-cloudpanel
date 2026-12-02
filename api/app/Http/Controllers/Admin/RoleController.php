@@ -113,6 +113,83 @@ class RoleController extends Controller
         $this->rbac->flush();
     }
 
+    /** The role's grants as name => {constraint, requires_approval}, sorted by name. */
+    private static function grantsOf(Role $role): array
+    {
+        return DB::table('role_permissions')->join('permissions', 'permissions.id', '=', 'role_permissions.permission_id')
+            ->where('role_permissions.role_id', $role->id)->orderBy('permissions.name')
+            ->get(['permissions.name', 'role_permissions.constraint', 'role_permissions.requires_approval'])
+            ->mapWithKeys(fn ($r) => [$r->name => ['constraint' => $r->constraint, 'requires_approval' => (bool) $r->requires_approval]])->all();
+    }
+
+    /** Revision history (docs/iam/PLAN.md §10): a full snapshot of the role after each change. */
+    private function revision(Request $request, Role $role, string $action): void
+    {
+        $n = (int) DB::table('role_revisions')->where('role_name', $role->name)->max('revision');
+        DB::table('role_revisions')->insert([
+            'role_id' => $role->id, 'role_name' => $role->name, 'revision' => $n + 1, 'action' => $action,
+            'label' => $role->label, 'scope' => $role->scope, 'description' => $role->description, 'grants' => json_encode((object) self::grantsOf($role)),
+            'actor_id' => $request->user()?->id, 'actor' => $request->user()?->email ?? 'system', 'created_at' => now(),
+        ]);
+    }
+
+    /** GET /roles/{name}/revisions: newest first, each with what changed against the one before. */
+    public function revisions(string $name)
+    {
+        $rows = DB::table('role_revisions')->where('role_name', $name)->orderBy('revision')->get();
+        $prev = [];
+        $out = [];
+        foreach ($rows as $r) {
+            $g = json_decode($r->grants, true) ?: [];
+            $out[] = ['revision' => $r->revision, 'action' => $r->action, 'label' => $r->label, 'scope' => $r->scope, 'actor' => $r->actor,
+                'created_at' => \Illuminate\Support\Carbon::parse($r->created_at)->toIso8601ZuluString(), 'permission_count' => count($g),
+                'added' => array_values(array_diff(array_keys($g), array_keys($prev))), 'removed' => array_values(array_diff(array_keys($prev), array_keys($g))),
+                'changed' => array_values(array_filter(array_keys(array_intersect_key($g, $prev)), fn ($k) => $g[$k] != $prev[$k]))];
+            $prev = $g;
+        }
+
+        return $this->data(array_reverse($out));
+    }
+
+    public const EXPORT_FORMAT = 'worksuite-cloudpanel-role';
+
+    /** GET /roles/{name}/export: the role as portable JSON (no ids, no members). */
+    public function export(string $name)
+    {
+        $role = Role::where('name', $name)->firstOrFail();
+        $this->audit->log('role.export', 'roles', $role->id, ['name' => $name]);
+
+        return $this->data([
+            'format' => self::EXPORT_FORMAT, 'version' => 1, 'exported_at' => now()->toIso8601ZuluString(), 'panel_version' => config('platform.version'),
+            'role' => ['label' => $role->label, 'scope' => $role->scope, 'description' => $role->description,
+                'permissions' => collect(self::grantsOf($role))->map(fn ($g, $n) => ['name' => $n] + $g)->values()->all()],
+        ]);
+    }
+
+    /**
+     * POST /roles/import {format, version, role}: creates a new custom role from an export, through the same guards
+     * as creating one by hand (platform staff only; nobody grants more than they hold). Permissions this panel does
+     * not know are refused, never dropped silently.
+     */
+    public function import(Request $request)
+    {
+        $this->guard($request);
+        $d = $request->validate(['format' => ['required', Rule::in([self::EXPORT_FORMAT])], 'version' => 'required|integer|in:1', 'role' => 'required|array',
+            'role.label' => 'required|string|min:2|max:60', 'role.permissions' => 'present|array', 'role.permissions.*.name' => 'required|string']);
+        $unknown = array_values(array_diff(array_column($d['role']['permissions'], 'name'), Permission::pluck('name')->all()));
+        if ($unknown) {
+            throw ApiException::validation(['role.permissions' => ['This panel has no such permission: '.implode(', ', $unknown).'.']]);
+        }
+        $sub = Request::create('/', 'POST', [
+            'label' => $d['role']['label'], 'scope' => $request->input('role.scope'), 'description' => $request->input('role.description'),
+            'permissions' => $request->input('role.permissions'),
+        ]);
+        $sub->setUserResolver(fn () => $request->user());
+        $sub->attributes->set('revision_action', 'import');
+
+        return $this->store($sub);
+    }
+
     public function store(Request $request)
     {
         $this->guard($request);
@@ -125,6 +202,7 @@ class RoleController extends Controller
         $role = DB::transaction(function () use ($request, $v, $name) {
             $role = Role::create(['name' => $name, 'label' => $v['label'], 'scope' => $v['scope'], 'description' => $v['description'] ?? null]);
             $this->sync($request, $role, $v['permissions']);
+            $this->revision($request, $role, $request->attributes->get('revision_action', 'create'));
 
             return $role;
         });
@@ -147,6 +225,7 @@ class RoleController extends Controller
         DB::transaction(function () use ($request, $role, $v) {
             $role->update(['label' => $v['label'], 'scope' => $v['scope'], 'description' => $v['description'] ?? null]);
             $this->sync($request, $role, $v['permissions']);
+            $this->revision($request, $role, 'update');
         });
         $this->audit->log('role.update', 'roles', $role->id, ['name' => $name, 'permissions' => count($v['permissions'])]);
 
@@ -163,6 +242,7 @@ class RoleController extends Controller
             throw ApiException::conflict('System and template roles can’t be archived.');
         }
         $role->forceFill(['archived_at' => $v['archived'] ? now() : null])->save();
+        $this->revision($request, $role, $v['archived'] ? 'archive' : 'restore');
         $this->audit->log($v['archived'] ? 'role.archive' : 'role.restore', 'roles', $role->id, ['name' => $name]);
 
         return $this->show($name);
@@ -179,6 +259,7 @@ class RoleController extends Controller
         if ($n) {
             throw ApiException::conflict("{$n} ".($n === 1 ? 'person has' : 'people have').' this role. Give them another role first.');
         }
+        $this->revision($request, $role, 'delete');
         $role->delete();
         $this->rbac->flush();
         $this->audit->log('role.delete', 'roles', $role->id, ['name' => $name]);

@@ -736,6 +736,8 @@ Route::middleware(['auth:sanctum,gateway', 'tenant', 'admin.network', 'throttle:
         Route::post('users/{id}/mfa-reset', [Admin\UserController::class, 'resetMfa'])->name('users.mfa-reset');
         Route::post('users/{id}/status', [Admin\UserController::class, 'status'])->name('users.status');
         Route::post('users/{id}/resend-invite', [Admin\UserController::class, 'resendInvite'])->middleware('throttle:5,10')->name('users.resend-invite');
+        Route::post('users/{id}/revoke-invite', [Admin\UserController::class, 'revokeInvite'])->name('users.revoke-invite');
+        Route::post('users/bulk', [Admin\UserController::class, 'bulk'])->middleware('throttle:20,1')->name('users.bulk');
     });
     // Hosting packages (plans) and hosting customers (organisations).
     Route::get('plans', [Admin\PlanController::class, 'index'])->middleware('perm:billing.manage|billing')->name('plans.index');
@@ -860,6 +862,9 @@ Route::middleware(['auth:sanctum,gateway', 'tenant', 'admin.network', 'throttle:
 
     Route::get('permissions', [Admin\RoleController::class, 'catalog'])->middleware('perm:users.manage|audit.view')->name('permissions.catalog');
     Route::post('roles/{name}/archive', [Admin\RoleController::class, 'archive'])->middleware('perm:users.manage')->where('name', '[a-z_]+')->name('roles.archive');
+    Route::get('roles/{name}/revisions', [Admin\RoleController::class, 'revisions'])->middleware('perm:users.manage|audit.view')->where('name', '[a-z_]+')->name('roles.revisions');
+    Route::get('roles/{name}/export', [Admin\RoleController::class, 'export'])->middleware('perm:users.manage|audit.view')->where('name', '[a-z_]+')->name('roles.export');
+    Route::post('roles/import', [Admin\RoleController::class, 'import'])->middleware('perm:users.manage')->name('roles.import');
     Route::get('roles', [Admin\RoleController::class, 'index'])->middleware('perm:users.manage|audit.view')->name('roles.index');
     Route::get('roles/{name}', [Admin\RoleController::class, 'show'])->middleware('perm:users.manage|audit.view')->where('name', '[a-z_]+')->name('roles.show');
     Route::post('roles', [Admin\RoleController::class, 'store'])->middleware('perm:users.manage')->name('roles.store');

@@ -19,7 +19,8 @@ class Membership extends Model
     protected function casts(): array
     {
         return [
-
+            'invite_expires_at' => 'datetime',
+            'invite_sent_at' => 'datetime',
         ];
     }
 

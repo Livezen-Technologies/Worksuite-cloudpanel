@@ -9,6 +9,26 @@ Dates are the dates the work landed on `main`.
 
 ## [Unreleased]
 
+## [1.69.0] — 2026-12-02
+
+### Added
+- **Invite wizard (IAM phase 2).** Invite user is now three steps, Identity → Access → Review, shows the invitation
+  link once and says plainly when the e-mail did not go out. It invites by e-mail; a OneAuth account look-up needs a
+  WorkSuite Cloud endpoint first (docs/iam/PLAN.md §10, D17).
+- **Invitation statuses.** Invitations expire after 7 days (`invite_expires_at`), show as pending, expired or failed
+  delivery, have their own Expired tab and can be resent (a new 7 days) or revoked. Inviting someone who is already a
+  member or already invited is refused with the reason.
+- **Bulk actions on Users & Teams.** Select people to suspend, reactivate, change role, resend or revoke invitations,
+  or export them; every row goes through the same checks as the single action and the results list who was skipped
+  and why (`POST /api/v1/users/bulk`).
+- **Role revision history, export/import and compare.** Custom roles keep a revision for every change, with what was
+  added or removed and by whom; any role exports as JSON and imports as a new custom role (unknown permissions are
+  refused); Compare shows only the permissions two roles grant differently.
+
+### Fixed
+- **Security finding 7:** staff powers (`seesAllTenants`) now come from the membership of the organisation the request
+  acts in, not the first membership row. **Finding 9:** invitation links no longer extend when the membership changes.
+
 ## [1.67.0] — 2026-12-02
 
 ### Added

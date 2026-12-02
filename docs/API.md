@@ -87,6 +87,9 @@ The organisation is the token user's current organisation (`users.current_organi
 | GET | /users ; POST /users/invite ; PATCH /users/{id} {role} ; DELETE /users/{id} | |
 | GET | /users/{id}/effective-permissions ; PUT\|PATCH /users/{id}/overrides/{permission} {effect: inherit\|allow\|deny, constraint, requires_approval, expires_at, reason} | users.manage. Per-person overrides and the evaluation order: docs/iam/PLAN.md §9. |
 | GET | /roles ; GET /roles/{name} → permission matrix | |
+| POST | /users/invite (409 when already a member or invited) ; POST /users/{id}/resend-invite ; POST /users/{id}/revoke-invite | users.manage. Invitations last 7 days (`invite_expires_at`); rows carry `invite_status` pending\|expired\|failed. `GET /users?status=expired`, `GET /users/export?ids=a,b`. docs/iam/PLAN.md §10. |
+| POST | /users/bulk {action: suspend\|reactivate\|role\|resend_invite\|revoke_invite, ids[≤100], role?} → {ok, failed, results[{id, ok, code?, message?}]} | users.manage; each row through the single action's guards. |
+| GET | /roles/{name}/revisions ; GET /roles/{name}/export ; POST /roles/import {format: worksuite-cloudpanel-role, version: 1, role} | users.manage or audit.view to read; import needs users.manage and platform staff, and creates a new custom role. |
 | GET/PATCH | /settings | general + security policies |
 | POST | /settings/smtp/test | `{to?}` (defaults to your own email; 6 per minute). Sends a test email with the saved SMTP settings. Returns 409 without a host, or 502 with the SMTP server's error. Audited. |
 | GET | /email-templates | EML-1/3: `{brand {sender_name, logo_url, color, footer}, groups[{id, name, mandatory, templates[{key, name, subject, enabled, mandatory, customised}]}]}`. 20 templates in 7 groups (account, security, deployments, domains, backups, alerts, billing), defined in `config/email_templates.php`. Needs `settings.manage`. |

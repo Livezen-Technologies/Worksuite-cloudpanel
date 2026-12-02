@@ -142,7 +142,8 @@ class McpOAuthService
 
     public static function isPlatformStaff(string $userId): bool
     {
-        $role = \Illuminate\Support\Facades\DB::table('memberships')->where('user_id', $userId)->value('role');
+        // The role in the person's current organisation, not the first membership row (docs/iam/PLAN.md §7, finding 7).
+        $role = \App\Models\User::find($userId)?->roleName();
 
         return $role !== null && \Illuminate\Support\Facades\DB::table('roles')->where('name', $role)->value('scope') === 'platform';
     }
