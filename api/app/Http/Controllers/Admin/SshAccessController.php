@@ -334,7 +334,7 @@ class SshAccessController extends Controller
                 'revoke' => $can('ssh.revoke'), 'policies' => $can('ssh.policies'), 'emergency' => $can('ssh.emergency'),
                 'view_all' => $this->ssh->can($user, 'ssh.view_all'),
             ],
-            'enforcement' => ['enabled' => false],
+            'enforcement' => ['enabled' => \App\Services\SshEnforcementService::enabled(), 'ca_configured' => app(\App\Services\SshCertificateAuthorityService::class)->configured()],
         ]);
     }
 

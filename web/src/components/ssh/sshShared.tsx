@@ -11,8 +11,9 @@ import { ago } from '../../lib/format'
 import type { R } from '../../lib/util'
 
 /**
- * SSH Access Management, phase 1 (docs/ssh-access/PLAN.md): shared pieces for the server SSH tab and
- * Security › SSH Access Management. Phase 1 records, approves and expires access; it issues nothing on a server.
+ * SSH Access Management (docs/ssh-access/PLAN.md): shared pieces for the server SSH tab and Security › SSH Access
+ * Management. Phase 1 records, approves and expires access. Phase 2 (§10), when the panel has SSH_ACCESS_ENFORCE on,
+ * gives external SSH / SFTP accesses their own account on the server and a short-lived certificate.
  */
 
 export interface SshPerson { id: string; name: string; email: string }
@@ -44,11 +45,21 @@ export interface SshGrant {
   policy: { id: string | null; name: string | null }
   requires_approval: boolean
   created_at: string
-  can: { approve: boolean; reject: boolean; extend: boolean; revoke: boolean } | null
+  can: { approve: boolean; reject: boolean; extend: boolean; revoke: boolean; certificate?: boolean } | null
+  /** Phase 2: the node side of the access. */
+  enforcement?: Enforcement
+  enforcement_message?: string | null
+  unix_account?: string | null
+  certificate?: { serial: number; valid_before: string; key_fingerprint: string; issued_at: string } | null
   events?: SshEvent[]
   /** Super-administrator access: no expiry, still one recorded and revocable grant. */
   open_ended?: boolean
   linux_user?: string | null
+}
+export type Enforcement = 'not_enforced' | 'pending' | 'enforced' | 'failed' | 'kill_pending' | 'revoked' | 'unconfirmed'
+export const ENFORCEMENT: Record<Enforcement, [string, Tone]> = {
+  not_enforced: ['Record only', 'n'], pending: ['Creating account', 'y'], enforced: ['Account on server', 'g'], failed: ['Account failed', 'r'],
+  kill_pending: ['Removing account', 'y'], revoked: ['Account removed', 'n'], unconfirmed: ['Removal unconfirmed', 'r'],
 }
 export interface SshEvent { id: number; grant_id: string; server_id: string; user_id: string; actor: string; event: string; from_status: string | null; to_status: string | null; notes: string | null; meta: R | null; ip: string | null; purpose: string | null; created_at: string }
 export interface SshStats { active: number; live_sessions: number; pending: number; expired: number; scheduled: number }
@@ -60,6 +71,7 @@ export interface SshOptions {
   keys: { id: string; name: string; fingerprint: string }[]
   me: SshPerson
   can: { request: boolean; assign: boolean; approve: boolean; extend: boolean; revoke: boolean; policies: boolean; emergency: boolean; view_all: boolean }
+  enforcement?: { enabled: boolean; ca_configured?: boolean }
 }
 
 export const METHOD_LABEL: Record<string, string> = { web: 'Web terminal', ssh: 'External SSH', sftp: 'SFTP' }
@@ -103,12 +115,16 @@ export function Countdown({ grant }: { grant: Pick<SshGrant, 'status' | 'expires
   return <span className="font-mono tabular-nums">{remaining(left)}</span>
 }
 
-/** Phase 1 says on every SSH screen what it does not do yet. */
+/** Every SSH screen says what an access does on the server: nothing (records only) or, with enforcement on, an account and a certificate. */
 export function EnforcementNotice() {
+  const opts = useOne<SshOptions>('/ssh/options')
+  const on = !!opts.item?.enforcement?.enabled
   return (
     <div role="note" className="card p-3 text-sm flex gap-2 items-start" style={{ background: 'var(--b-bg)', color: 'var(--b-fg)' }}>
-      <span className="font-semibold whitespace-nowrap">Records only.</span>
-      <span>Accesses here are requested, approved, logged and expired, but nothing is issued on the server yet: no account, certificate, shell or SSH login. The web terminal and SSH certificates arrive in the next phase.</span>
+      <span className="font-semibold whitespace-nowrap">{on ? 'Enforced.' : 'Records only.'}</span>
+      {on
+        ? <span>External SSH and SFTP accesses get their own account on the server and a certificate that ends with the access; the account and its sessions are removed when it ends or is revoked. A server must confirm its SSH configuration first. The web terminal on the host is still records only.{opts.item?.enforcement?.ca_configured === false && ' The SSH certificate authority is not configured, so external SSH is refused.'}</span>
+        : <span>Accesses here are requested, approved, logged and expired, but nothing is issued on the server yet: no account, certificate, shell or SSH login. SSH enforcement is switched off on this panel.</span>}
     </div>
   )
 }
@@ -189,18 +205,24 @@ export function GrantActionDialog({ act, grant, onClose }: { act: Act; grant: Ss
 const EVENT_LABEL: Record<string, string> = {
   created: 'Created', approved: 'Approved', auto_approved: 'Approved (no second person required)', activated: 'Activated', rejected: 'Rejected',
   extended: 'Extended', revoked: 'Revoked', withdrawn: 'Withdrawn by the requester', expired: 'Expired',
+  node_account_created: 'Account created on the server', node_account_failed: 'The server could not create the account',
+  node_access_removed: 'Account and sessions removed from the server', revocation_unconfirmed: 'Removal not confirmed by the server',
+  certificate_issued: 'Certificate downloaded',
 }
 export const eventLabel = (e: string) => EVENT_LABEL[e] ?? e
 
 export function GrantDrawer({ id, onClose, onAct }: { id: string | null; onClose: () => void; onAct: (a: Act, g: SshGrant) => void }) {
   const { item: g } = useOne<SshGrant>(id ? `/ssh/access/${id}` : null)
   const config = g ? accessConfig(g) : ''
+  const [cert, setCert] = useState(false)
   return (
+    <>
     <Drawer open={!!id} onClose={onClose} title="SSH access" width={480}
       footer={g?.can && <div className="flex flex-wrap gap-2">
         {g.can.approve && <button type="button" className="btn btn-primary" onClick={() => onAct('approve', g)}>Approve</button>}
         {g.can.reject && <button type="button" className="btn" onClick={() => onAct('reject', g)}>Reject</button>}
         {g.can.extend && <button type="button" className="btn" onClick={() => onAct('extend', g)}>Extend</button>}
+        {g.can.certificate && <button type="button" className="btn btn-primary" onClick={() => setCert(true)}>Get certificate</button>}
         {g.can.revoke && <button type="button" className="btn btn-ghost text-danger" onClick={() => onAct('revoke', g)}>Revoke</button>}
       </div>}>
       {!g ? <p className="text-sm text-muted">Loading…</p> : (
@@ -219,6 +241,12 @@ export function GrantDrawer({ id, onClose, onAct }: { id: string | null; onClose
             {g.decided_by && <><dt className="text-muted">Decided by</dt><dd className="m-0">{g.decided_by.email}{g.decision_notes ? ` · ${g.decision_notes}` : ''}</dd></>}
             {g.revoked_by && <><dt className="text-muted">Revoked by</dt><dd className="m-0">{g.revoked_by.email} · {g.revoke_reason}</dd></>}
             <dt className="text-muted">Policy</dt><dd className="m-0">{g.policy?.name ?? '—'}{g.requires_approval ? ' · second person required' : ''}</dd>
+            {g.enforcement && g.enforcement !== 'not_enforced' && <><dt className="text-muted">On the server</dt><dd className="m-0 flex flex-wrap items-center gap-1.5">
+              <Badge tone={ENFORCEMENT[g.enforcement]?.[1] ?? 'n'}>{ENFORCEMENT[g.enforcement]?.[0] ?? g.enforcement}</Badge>
+              {g.unix_account && <span className="font-mono text-xs">{g.unix_account}</span>}
+              {g.enforcement_message && <span className="text-xs text-danger">{g.enforcement_message}</span>}
+            </dd></>}
+            {g.certificate && <><dt className="text-muted">Certificate</dt><dd className="m-0">serial {g.certificate.serial} · valid until {new Date(g.certificate.valid_before).toLocaleString()}</dd></>}
           </dl>
           <div className="flex flex-col gap-1.5">
             <div className="flex items-center justify-between"><span className="font-semibold">Access configuration</span><CopyButton value={config} label="Copy access configuration" /></div>
@@ -238,6 +266,49 @@ export function GrantDrawer({ id, onClose, onAct }: { id: string | null; onClose
         </div>
       )}
     </Drawer>
+    {cert && g && <CertificateDialog grant={g} onClose={() => setCert(false)} />}
+    </>
+  )
+}
+
+interface IssuedCertificate { certificate: string; serial: number; principal: string; key_fingerprint: string; valid_before: string; ca_fingerprint: string; file_name: string; ssh_config: string }
+
+/**
+ * Phase 2: the holder downloads the OpenSSH certificate for their access. The server asks for a current two-factor
+ * code for production, sudo or MFA-policy access (step-up); the certificate is public, the private key never leaves
+ * the person's machine.
+ */
+export function CertificateDialog({ grant, onClose }: { grant: SshGrant; onClose: () => void }) {
+  const { run, busy } = useAction()
+  const [otp, setOtp] = useState('')
+  const [issued, setIssued] = useState<IssuedCertificate | null>(null)
+  const submit = () => run<{ data: IssuedCertificate }>({ path: `/ssh/access/${grant.id}/certificate`, body: otp ? { otp } : {}, label: 'Get certificate', success: 'Certificate issued' })
+    .then((r) => setIssued(r.data)).catch(() => {})
+  return (
+    <Modal open onClose={onClose} title="SSH certificate" subtitle={`${grant.unix_account ?? ''} on ${grant.server?.name ?? 'the server'}`}
+      footer={issued ? <button type="button" className="btn" onClick={onClose}>Done</button> : <><button type="button" className="btn" onClick={onClose}>Cancel</button>
+        <button type="button" className="btn btn-primary" disabled={busy} onClick={submit}>{busy ? 'Working…' : 'Get certificate'}</button></>}>
+      {!issued ? (
+        <form className="flex flex-col gap-3 text-sm" onSubmit={(e) => { e.preventDefault(); submit() }}>
+          <p className="m-0">The certificate lets your registered key <span className="font-mono text-xs break-all">{grant.key?.fingerprint}</span> sign in as <span className="font-mono">{grant.unix_account}</span> until the access ends. Getting a new one replaces the previous one.</p>
+          <Field label="Two-factor code" hint="The current code from your authenticator app. Needed for production, sudo and MFA-policy access.">
+            <input className="input font-mono tracking-widest" inputMode="numeric" autoComplete="one-time-code" maxLength={12} value={otp} onChange={(e) => setOtp(e.target.value.replace(/\s/g, ''))} aria-label="Two-factor code" />
+          </Field>
+        </form>
+      ) : (
+        <div className="flex flex-col gap-3 text-sm">
+          <p className="m-0">Valid until {new Date(issued.valid_before).toLocaleString()} · serial {issued.serial} · CA <span className="font-mono text-xs">{issued.ca_fingerprint}</span></p>
+          <div className="flex flex-col gap-1.5">
+            <div className="flex items-center justify-between gap-2"><span className="font-semibold">Save as <span className="font-mono">~/.ssh/{issued.file_name}</span></span><CopyButton value={issued.certificate} label="Copy certificate" /></div>
+            <pre className="m-0 p-3 rounded-lg bg-sel text-xs font-mono whitespace-pre-wrap break-all max-h-40 overflow-auto">{issued.certificate}</pre>
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <div className="flex items-center justify-between gap-2"><span className="font-semibold">Add to ~/.ssh/config</span><CopyButton value={issued.ssh_config} label="Copy SSH config" /></div>
+            <pre className="m-0 p-3 rounded-lg bg-sel text-xs font-mono overflow-auto">{issued.ssh_config}</pre>
+          </div>
+        </div>
+      )}
+    </Modal>
   )
 }
 
@@ -253,7 +324,9 @@ export function accessConfig(g: SshGrant): string {
     `# Purpose:  ${g.purpose.replace(/\s+/g, ' ')}`,
     ...(g.ticket_ref ? [`# Ticket:   ${g.ticket_ref}`] : []),
     `# Status:   ${g.status}`,
-    '# Not yet enforced: no certificate or login is issued in this release.',
+    ...(g.enforcement && g.enforcement !== 'not_enforced'
+      ? [`# Account:  ${g.unix_account ?? 'not created yet'} (${ENFORCEMENT[g.enforcement]?.[0] ?? g.enforcement})`, '# Get the certificate from this access (Get certificate); it ends with the access.']
+      : ['# Not yet enforced: no certificate or login is issued for this access.']),
   ].join('\n')
 }
 

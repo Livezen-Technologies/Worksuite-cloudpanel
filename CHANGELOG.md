@@ -9,6 +9,26 @@ Dates are the dates the work landed on `main`.
 
 ## [Unreleased]
 
+## [1.68.0] — 2026-12-02
+
+### Added
+- **SSH access, phase 2 (panel side).** Behind `SSH_ACCESS_ENFORCE` (off by default):
+  - The panel has its own OpenSSH user CA, with its key encrypted by `SSH_CA_KEK`.
+  - A server must confirm its SSH configuration before external SSH or SFTP access can be given on it. The server's SSH tab shows this state, with "Enable SSH enforcement".
+  - Each access gets its own account on the server, created on activation and removed with its sessions at expiry or revocation.
+  - The holder downloads a certificate that ends with the access ("Get certificate"), after entering a two-factor code for production, sudo or MFA-policy access.
+  - Revocations the server doesn't confirm within 2 minutes raise a critical alert (#PR).
+- New endpoints: `GET|POST /servers/{id}/ssh/enforcement` and `POST /ssh/access/{id}/certificate` (#PR).
+
+### Changed
+- The SSH screens say whether access is enforced or records only, and policy hints describe what is now enforced (source addresses in the certificate, MFA at certificate download).
+
+### Security
+- Fails closed: no KEK, no confirmed server configuration, no registered key or a wrong code means no certificate.
+- One live certificate per access. Certificates allow a terminal only (no port, agent or X11 forwarding).
+- Certificate bodies and the CA key never go into the audit log.
+- The agent half (`ssh.configure`, `ssh.grant`, `ssh.revoke`) is the next slice: until it ships, enabling enforcement leaves every server "not enforceable" (docs/ssh-access/PLAN.md §10).
+
 ## [1.67.0] — 2026-12-02
 
 ### Added
