@@ -9,6 +9,11 @@ Dates are the dates the work landed on `main`.
 
 ## [Unreleased]
 
+## [1.65.1] — 2026-12-02
+
+### Fixed
+- **The Attention Center opens cases again on production.** Since 1.64.0 `attention:sync` failed every minute on PostgreSQL ("FOR UPDATE is not allowed with aggregate functions") when numbering a new case, so no case was ever opened. Numbering now locks the organisation row instead. A unit test keeps `lockForUpdate()` away from aggregates, since the SQLite test suite cannot see this.
+
 ## [1.65.0] — 2026-12-02
 
 ### Added
