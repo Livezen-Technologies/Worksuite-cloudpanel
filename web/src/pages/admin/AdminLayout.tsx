@@ -155,6 +155,8 @@ export function AdminLayout() {
     <AppShell
       appName="CloudPanel"
       badge="admin"
+      // Owner 2026-12-02: every page uses the full width (no centred max-width column).
+      fluid
       homeHref="/admin"
       navigation={SHELL_SECTIONS}
       // A page outside the menu (e.g. one customer) still lights its section's rail entry.

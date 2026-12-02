@@ -125,6 +125,8 @@ export function PanelLayout() {
     <AppShell
       appName="CloudPanel"
       homeHref="/app"
+      // Owner 2026-12-02: every page uses the full width (no centred max-width column).
+      fluid
       navigation={PANEL_NAV}
       activeNavId={activePanelPage(pathname)}
       linkComponent={RouterLink}
