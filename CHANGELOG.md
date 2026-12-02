@@ -9,6 +9,11 @@ Dates are the dates the work landed on `main`.
 
 ## [Unreleased]
 
+## [1.63.1] — 2026-12-02
+
+### Changed
+- **Every page uses the full width** (owner, 2026-12-02). The admin console and the customer panel turn on the WorkSuite shell's `fluid` layout, so pages fill the window instead of a centred column capped at `--ws-content-max-width` with empty margins on wide screens. Page padding is unchanged. The public status page keeps its reading width.
+
 ## [1.63.0] — 2026-12-02
 
 ### Added
