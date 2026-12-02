@@ -15,13 +15,13 @@ Dates are the dates the work landed on `main`.
 - **Per-person permission overrides (IAM phase 2).** On a member's page, Permissions now shows every permission with
   three choices: Inherit (the role decides), Allow or Deny, each with a reach, an optional approval requirement, an
   optional expiry and a required reason that goes into the audit log. The API is
-  `PUT|PATCH /api/v1/users/{id}/overrides/{permission}` (#PR).
+  `PUT|PATCH /api/v1/users/{id}/overrides/{permission}` (#282).
 - **Effective Permissions.** `GET /api/v1/users/{id}/effective-permissions` and the Permissions tab explain each
   result in the order the panel decides it: platform restriction → organisation/app entitlement → explicit deny →
-  personal allow → role (#PR).
+  personal allow → role (#282).
 - The permission matrix recognises the spec's extended actions (Assign, Import, Export, Publish, Restore, Manage
   permissions, Bypass approval); a column shows only when a module has a permission for it. SSH "no approval, task or
-  time limit" now sits under Bypass approval (#PR).
+  time limit" now sits under Bypass approval (#282).
 
 ### Security
 - Every permission check (route middleware, `Authorizer`, `/me`, API-token abilities, SSH grantee checks, the
