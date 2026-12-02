@@ -378,7 +378,7 @@ func CollectInventory(ctx context.Context, dc *docker.Client) (*Inventory, error
 				}
 				inv.Containers[i].User = in.Config.User
 				inv.Containers[i].Labels = in.Config.Labels
-				inv.Containers[i].RestartPolicy = in.HostConfig.RestartPolicy.Name
+				inv.Containers[i].RestartPolicy = restartPolicyName(in.HostConfig.RestartPolicy.Name)
 				rc, ec, oom := in.RestartCount, in.State.ExitCode, in.State.OOMKilled
 				inv.Containers[i].RestartCount, inv.Containers[i].ExitCode, inv.Containers[i].OOMKilled = &rc, &ec, &oom
 				inv.Containers[i].StartedAt = dockerTime(in.State.StartedAt)
@@ -476,6 +476,16 @@ func dirSizeMB(ctx context.Context, path string) (float64, error) {
 }
 
 // dockerTime normalises Docker's RFC3339Nano timestamps; Docker's zero time ("0001-01-01T00:00:00Z") becomes "".
+// restartPolicyName is Docker's restart policy as the panel reads it. Docker reports an empty name for a container
+// created through the API without a policy, which behaves exactly like "no"; sending "no" keeps the field in the
+// payload, so the panel can tell "never restarted by Docker" from an agent that reports no policy at all.
+func restartPolicyName(name string) string {
+	if name = strings.TrimSpace(name); name == "" {
+		return "no"
+	}
+	return name
+}
+
 func dockerTime(v string) string {
 	t, err := time.Parse(time.RFC3339Nano, v)
 	if err != nil || t.Year() < 2000 {

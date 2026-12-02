@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/livezen-technologies/cloudpanel/agent/internal/docker"
@@ -208,5 +209,63 @@ func TestInventoryReportsRestartsExitCodeAndOOM(t *testing.T) {
 	}
 	if c.StartedAt != "2026-11-29T18:59:01Z" || c.FinishedAt != "" {
 		t.Fatalf("times %q %q", c.StartedAt, c.FinishedAt)
+	}
+}
+
+// Agent 1.66: an exited one-shot reports its exit code, finish time and restart policy, and an empty Docker policy
+// is sent as "no" (so the panel can resolve "exited 0, never restarted" instead of reading the policy as unknown).
+func TestInventoryReportsExitCodeAndRestartPolicyOfAStoppedContainer(t *testing.T) {
+	mux := http.NewServeMux()
+	j := func(v any) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) { json.NewEncoder(w).Encode(v) }
+	}
+	mux.Handle("GET /containers/json", j([]map[string]any{
+		{"Id": "a1", "Names": []string{"/goofy_lalande"}, "Image": "alpine:3", "State": "exited", "Created": 1700000000},
+		{"Id": "b2", "Names": []string{"/onlyoffice"}, "Image": "onlyoffice/documentserver", "State": "exited", "Created": 1700000000},
+	}))
+	mux.Handle("GET /containers/a1/json", j(map[string]any{"Id": "a1", "RestartCount": 0,
+		"State":      map[string]any{"Status": "exited", "ExitCode": 0, "OOMKilled": false, "StartedAt": "2026-12-01T10:00:00Z", "FinishedAt": "2026-12-01T10:00:05.5Z"},
+		"HostConfig": map[string]any{"RestartPolicy": map[string]any{"Name": ""}}}))
+	mux.Handle("GET /containers/b2/json", j(map[string]any{"Id": "b2", "RestartCount": 3,
+		"State":      map[string]any{"Status": "exited", "ExitCode": 143, "OOMKilled": false, "StartedAt": "2026-12-01T09:00:00Z", "FinishedAt": "2026-12-01T11:00:00Z"},
+		"HostConfig": map[string]any{"RestartPolicy": map[string]any{"Name": "unless-stopped"}}}))
+	mux.Handle("GET /images/json", j([]map[string]any{}))
+	mux.Handle("GET /networks", j([]map[string]any{}))
+	mux.Handle("GET /volumes", j(map[string]any{"Volumes": []map[string]any{}}))
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	inv, err := CollectInventory(context.Background(), &docker.Client{HTTP: srv.Client(), Base: srv.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	byName := map[string]int{}
+	for i, c := range inv.Containers {
+		byName[c.Name] = i
+	}
+	a := inv.Containers[byName["goofy_lalande"]]
+	if a.ExitCode == nil || *a.ExitCode != 0 || a.OOMKilled == nil || *a.OOMKilled || a.RestartCount == nil || *a.RestartCount != 0 {
+		t.Fatalf("one-shot %+v", a)
+	}
+	if a.RestartPolicy != "no" || a.FinishedAt != "2026-12-01T10:00:05Z" {
+		t.Fatalf("one-shot policy %q finished %q", a.RestartPolicy, a.FinishedAt)
+	}
+	b := inv.Containers[byName["onlyoffice"]]
+	if b.ExitCode == nil || *b.ExitCode != 143 || b.RestartPolicy != "unless-stopped" || b.RestartCount == nil || *b.RestartCount != 3 {
+		t.Fatalf("service %+v", b)
+	}
+	// The wire format: the fields are present for an exit code of 0 and OOMKilled false (pointers, not omitted).
+	raw, _ := json.Marshal(a)
+	for _, k := range []string{`"exit_code":0`, `"oom_killed":false`, `"restart_count":0`, `"restart_policy":"no"`, `"finished_at":"2026-12-01T10:00:05Z"`} {
+		if !strings.Contains(string(raw), k) {
+			t.Fatalf("payload %s lacks %s", raw, k)
+		}
+	}
+}
+
+func TestRestartPolicyName(t *testing.T) {
+	for in, want := range map[string]string{"": "no", " ": "no", "no": "no", "always": "always", "on-failure": "on-failure", "unless-stopped": "unless-stopped"} {
+		if got := restartPolicyName(in); got != want {
+			t.Fatalf("%q → %q, want %q", in, got, want)
+		}
 	}
 }

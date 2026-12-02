@@ -181,10 +181,17 @@ Artisan::command('attention:reclassify-alerts {--apply : Change the alerts; with
     $rows = $reclassifier->plan($this->option('org') ?: null);
     $counts = array_count_values(array_column($rows, 'action')) + ['resolve' => 0, 'downgrade' => 0, 'keep' => 0];
     if ($rows) {
-        $this->table(['alert', 'severity', 'action', 'title', 'reason'], array_map(fn ($r) => [substr($r['alert_id'], 0, 8), $r['severity'],
-            $r['action'].($r['to'] ? " → {$r['to']}" : ''), \Illuminate\Support\Str::limit($r['title'], 50), \Illuminate\Support\Str::limit($r['reason'], 90)], $rows));
+        $this->table(['alert', 'severity', 'action', 'exit', 'restart', 'title', 'reason'], array_map(fn ($r) => [substr($r['alert_id'], 0, 8), $r['severity'],
+            $r['action'].($r['to'] ? " → {$r['to']}" : ''), $r['exit_code'] ?? '—', $r['restart_policy'] ?? '—',
+            \Illuminate\Support\Str::limit($r['title'], 50), \Illuminate\Support\Str::limit($r['reason'], 110)], $rows));
     }
     $this->line(sprintf('Open container alerts: %d. Would resolve %d, downgrade %d, keep %d.', count($rows), $counts['resolve'], $counts['downgrade'], $counts['keep']));
+    $blind = collect($rows)->filter(fn ($r) => $r['action'] === 'keep' && $r['exit_code'] === null && $r['server'] !== null)
+        ->groupBy('server')->map(fn ($g) => $g->count().' alert(s), agent '.($g->first()['agent_version'] ?: 'unknown'));
+    if ($blind->isNotEmpty()) {
+        $this->warn('Kept without an exit code (update these agents to '.\App\Support\ContainerExit::REPORTING_AGENT.' or newer, then run this again): '
+            .$blind->map(fn ($v, $k) => "{$k} ({$v})")->implode('; ').'.');
+    }
     if (! $this->option('apply')) {
         $this->warn('Dry run: nothing was changed. Run again with --apply to make these changes.');
 

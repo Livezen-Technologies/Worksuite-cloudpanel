@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Alert;
 use App\Models\Application;
 use App\Models\Container;
+use App\Models\Server;
 use App\Support\ContainerExit;
 
 /**
@@ -15,7 +16,7 @@ use App\Support\ContainerExit;
 class AlertReclassifier
 {
     /**
-     * @return list<array{alert_id: string, organization_id: ?string, title: string, severity: string, action: string, to: ?string, reason: string}>
+     * @return list<array{alert_id: string, organization_id: ?string, title: string, severity: string, action: string, to: ?string, reason: string, exit_code: ?int, restart_policy: ?string, server: ?string, agent_version: ?string}>
      */
     public function plan(?string $organizationId = null): array
     {
@@ -26,10 +27,18 @@ class AlertReclassifier
             ->orderBy('created_at')->get();
         $containers = Container::allTenants()->whereIn('id', $alerts->pluck('resource_id')->filter()->unique())->get()->keyBy('id');
         $apps = Application::allTenants()->whereIn('id', $containers->pluck('application_id')->filter()->unique())->get()->keyBy('id');
+        $servers = Server::allTenants()->whereIn('id', $containers->pluck('server_id')->filter()->unique())->get(['id', 'name', 'agent_version'])->keyBy('id');
 
         foreach ($alerts as $a) {
             $c = $a->resource_id ? $containers->get($a->resource_id) : null;
-            $row = ['alert_id' => $a->id, 'organization_id' => $a->organization_id, 'title' => (string) $a->title, 'severity' => (string) $a->severity, 'to' => null];
+            $row = ['alert_id' => $a->id, 'organization_id' => $a->organization_id, 'title' => (string) $a->title, 'severity' => (string) $a->severity, 'to' => null,
+                'exit_code' => null, 'restart_policy' => null, 'server' => null, 'agent_version' => null];
+            if ($c) {
+                $srv = $servers->get($c->server_id);
+                $facts = ContainerExit::facts($c);
+                $row = array_merge($row, ['exit_code' => $facts['exit_code'], 'restart_policy' => $facts['restart_policy'],
+                    'server' => $srv?->name, 'agent_version' => $srv?->agent_version]);
+            }
             if (! $c) {
                 $rows[] = $row + ['action' => 'resolve', 'reason' => 'The container no longer exists.'];
 
@@ -45,7 +54,13 @@ class AlertReclassifier
             } elseif ($exit['verdict'] === ContainerExit::RUNNING && in_array($a->severity, ['critical', 'emergency'], true)) {
                 $rows[] = array_merge($row, ['action' => 'downgrade', 'to' => 'warning', 'reason' => 'Running but unhealthy: High (warning), never critical or emergency.']);
             } else {
-                $rows[] = $row + ['action' => 'keep', 'reason' => $exit['verdict'] === ContainerExit::UNEXPECTED ? 'Unexpected exit: '.$exit['label'] : 'Unhealthy, already a warning.'];
+                $why = $exit['verdict'] === ContainerExit::UNEXPECTED ? 'Unexpected exit: '.$exit['label'] : 'Unhealthy, already a warning.';
+                if ($exit['reason'] === 'exit_code_unknown') {
+                    // Nothing to prove it either way: unchanged until the server's agent reports the exit detail.
+                    $why = 'Exit code not reported by '.($row['server'] ?? 'its server').' (agent '.($row['agent_version'] ?: 'unknown')
+                        .'); update the agent to '.ContainerExit::REPORTING_AGENT.' or newer and run this again.';
+                }
+                $rows[] = $row + ['action' => 'keep', 'reason' => $why];
             }
         }
 

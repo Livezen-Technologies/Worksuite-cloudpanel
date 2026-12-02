@@ -35,7 +35,8 @@ class ContainerState implements Check
             $app = $c->application_id ? $apps->get($c->application_id) : null;
             $ev = array_filter(['server' => $server->name, 'app' => $app?->name, 'image' => $c->image, 'state' => $c->state, 'health' => $c->health,
                 'started_at' => $c->started_at?->toIso8601ZuluString(), 'restart_count' => $c->restart_count ?? null, 'exit_code' => $c->exit_code ?? null,
-                'oom_killed' => $c->oom_killed ?? null, 'auto_restart_attempts' => $c->auto_restart_attempts ?: null], fn ($v) => $v !== null);
+                'oom_killed' => $c->oom_killed ?? null, 'restart_policy' => \App\Support\ContainerExit::restartPolicy($c),
+                'finished_at' => $c->state !== 'running' ? $c->finished_at?->toIso8601ZuluString() : null, 'auto_restart_attempts' => $c->auto_restart_attempts ?: null], fn ($v) => $v !== null);
             $name = $c->name.' on '.$server->name;
             $exit = \App\Support\ContainerExit::classify($c, $app);
 

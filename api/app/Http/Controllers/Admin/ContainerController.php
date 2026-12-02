@@ -41,6 +41,7 @@ class ContainerController extends Controller
             $project = $c->project ?? $c->application?->project;
 
             return $row + [
+                'restart_policy' => \App\Support\ContainerExit::restartPolicy($c),
                 'application_name' => $c->application?->name,
                 'project_id' => $project?->id,
                 'project_name' => $project?->name,
@@ -60,6 +61,9 @@ class ContainerController extends Controller
             'limits' => ['memory_mb' => $container->spec['memory_mb'] ?? null, 'cpus' => $container->spec['cpus'] ?? null, 'pids' => $container->spec['pids_limit'] ?? null],
             'user' => $container->spec['user'] ?? null,
             'restart_policy' => $container->spec['restart_policy'] ?? null,
+            // Why it last stopped and whether that is expected (agent 1.59+; null values from older agents).
+            'exit' => $container->state === 'running' ? null : \App\Support\ContainerExit::facts($container) + ['verdict' => \App\Support\ContainerExit::classify($container)['verdict'],
+                'label' => \App\Support\ContainerExit::classify($container)['label']],
         ]));
     }
 

@@ -163,7 +163,9 @@ class AgentService
                 // restart policy. Older agents omit these, so keep what we have.
                 'spec' => array_filter([
                     'user' => $c['user'] ?? null,
-                    'restart_policy' => $c['restart_policy'] ?? null,
+                    // Agent 1.59+ inspected the container when restart_count is present; an empty or missing
+                    // policy from it is Docker's default, which behaves as "no" (agent 1.66 sends "no" itself).
+                    'restart_policy' => ($c['restart_policy'] ?? '') !== '' ? $c['restart_policy'] : (array_key_exists('restart_count', $c) ? 'no' : null),
                     'cpus' => $c['cpus'] ?? null,
                     'memory_mb' => $c['mem_limit_mb'] ?? null,
                 ], fn ($v) => $v !== null && $v !== '' && $v !== 0.0) ?: ($row->spec ?? null),
