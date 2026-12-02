@@ -171,6 +171,9 @@ class AgentService
             if ($state === 'running' && ($row->getOriginal('state') !== 'running' || ! $row->started_at)) {
                 $row->started_at = $now;
             }
+            if ($state === 'running') {
+                $row->stopped_by_panel_at = null;   // running again: a later exit is judged on its own
+            }
             // DEVOPS 1c (agent 1.3.0+): restarts, exit code and OOM kills, so a restart loop or an OOM kill is
             // visible to the checks. Older agents omit them, which keeps the last known value.
             if (array_key_exists('restart_count', $c)) {

@@ -66,7 +66,8 @@ class AlertService
                 break;
             case 'container_unhealthy':
                 foreach (Container::whereIn('server_id', $servers->pluck('id'))->get() as $c) {
-                    $results[$c->id] = [$c->health === 'unhealthy', "Container {$c->name} is unhealthy", null, 'Container', $c->id];
+                    // A one-shot container (migrate, init, a job) that fails a health check written for a service is not a finding.
+                    $results[$c->id] = [$c->health === 'unhealthy' && $c->state === 'running' && ! \App\Support\ContainerExit::isOneShot($c), "Container {$c->name} is unhealthy", null, 'Container', $c->id];
                 }
                 break;
             case 'backup_failed':

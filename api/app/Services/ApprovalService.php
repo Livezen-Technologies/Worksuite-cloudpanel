@@ -36,7 +36,9 @@ class ApprovalService
     public function gate(User $user, string $permission, string $action, ?Model $resource, array $payload = [], ?string $approvalId = null): void
     {
         $grant = $this->authorizer->authorize($user, $permission, $resource, true);
-        if ($this->executing !== null || ! $grant['requires_approval'] || ! $this->settingOn()) {
+        // The role's "+approval" is the default; the action's approval type may say always/never or exempt the role.
+        if ($this->executing !== null || ! $this->settingOn()
+            || ! app(ApprovalCenter::class)->requiresApproval($user, $action, (bool) $grant['requires_approval'])) {
             return;
         }
         if ($approvalId) {
@@ -58,12 +60,12 @@ class ApprovalService
             'requested_by' => $user->id,
             'expires_at' => now()->addHours(config('platform.approval_ttl_hours')),
         ]);
-        $this->audit->log('approval.requested', 'Approval', $approval->id, ['action' => $action, 'resource_id' => $resource?->getKey()]);
+        $approval = app(ApprovalCenter::class)->requested($approval, $user);
 
         throw new ApprovalRequired($approval);
     }
 
-    public function approve(Approval $approval, User $approver): Approval
+    public function approve(Approval $approval, User $approver, ?string $notes = null): Approval
     {
         if ($approval->status !== 'pending' || ($approval->expires_at && $approval->expires_at->isPast())) {
             throw ApiException::conflict('This approval is no longer pending.');
@@ -73,7 +75,8 @@ class ApprovalService
         }
         $this->authorizer->authorize($approver, 'approvals.decide', null, true);
 
-        $approval->update(['status' => 'approved', 'decided_by' => $approver->id, 'decided_at' => now()]);
+        $approval->update(['status' => 'approved', 'decided_by' => $approver->id, 'decided_at' => now(), 'decision_notes' => $notes]);
+        app(ApprovalCenter::class)->decided($approval, 'approved', $approver, $notes);
         $executor = $this->executors[$approval->action] ?? null;
         if ($executor) {
             $requester = User::findOrFail($approval->requested_by);
@@ -89,13 +92,17 @@ class ApprovalService
         return $approval->fresh();
     }
 
-    public function reject(Approval $approval, User $approver): Approval
+    public function reject(Approval $approval, User $approver, ?string $notes = null): Approval
     {
         if ($approval->status !== 'pending') {
             throw ApiException::conflict('This approval is no longer pending.');
         }
+        if ($approval->requested_by === $approver->id) {
+            throw ApiException::forbidden('A second person must decide this request. You can cancel it instead.');
+        }
         $this->authorizer->authorize($approver, 'approvals.decide', null, true);
-        $approval->update(['status' => 'rejected', 'decided_by' => $approver->id, 'decided_at' => now()]);
+        $approval->update(['status' => 'rejected', 'decided_by' => $approver->id, 'decided_at' => now(), 'decision_notes' => $notes]);
+        app(ApprovalCenter::class)->decided($approval, 'rejected', $approver, $notes);
 
         return $approval;
     }

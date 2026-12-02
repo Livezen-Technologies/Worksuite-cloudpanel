@@ -46,6 +46,9 @@ export interface SshGrant {
   created_at: string
   can: { approve: boolean; reject: boolean; extend: boolean; revoke: boolean } | null
   events?: SshEvent[]
+  /** Super-administrator access: no expiry, still one recorded and revocable grant. */
+  open_ended?: boolean
+  linux_user?: string | null
 }
 export interface SshEvent { id: number; grant_id: string; server_id: string; user_id: string; actor: string; event: string; from_status: string | null; to_status: string | null; notes: string | null; meta: R | null; ip: string | null; purpose: string | null; created_at: string }
 export interface SshStats { active: number; live_sessions: number; pending: number; expired: number; scheduled: number }
@@ -115,7 +118,7 @@ export function grantColumns(opts: { server?: boolean } = {}): Column<SshGrant>[
     { key: 'user', header: 'User', value: (r) => r.user?.email ?? '', render: (r) => <span className="flex flex-col"><span className="font-medium">{r.user?.name ?? '—'}</span><span className="text-xs text-muted">{r.user?.email}</span></span> },
     { key: 'access_level', header: 'Access level', value: (r) => r.access_level_label, options: ['Restricted monitoring access', 'Standard Linux user', 'Administrator / sudo', 'Custom permission policy'] },
     { key: 'methods', header: 'Methods', value: (r) => r.connection_methods.map((m) => METHOD_LABEL[m] ?? m).join(', '), hidden: true },
-    { key: 'expires', header: 'Expires in', value: (r) => r.expires_in_seconds ?? -1, render: (r) => <Countdown grant={r} /> },
+    { key: 'expires', header: 'Expires in', value: (r) => r.expires_in_seconds ?? -1, render: (r) => r.open_ended && r.status === 'active' ? <span>No time limit</span> : <Countdown grant={r} /> },
     { key: 'status', header: 'Status', value: (r) => r.status, options: ['pending', 'approved', 'active', 'expired', 'revoked', 'rejected'], render: (r) => <SshStatusBadge grant={r} /> },
     { key: 'purpose', header: 'Purpose', className: 'whitespace-normal min-w-[12rem] max-w-[18rem]', value: (r) => `${r.purpose}${r.ticket_ref ? ` (${r.ticket_ref})` : ''}`, render: (r) => <span className="line-clamp-2">{r.purpose}{r.ticket_ref && <span className="text-muted"> · {r.ticket_ref}</span>}</span> },
     { key: 'created_at', header: 'Created', value: (r) => r.created_at, kind: 'date', render: (r) => ago(r.created_at), hidden: true },

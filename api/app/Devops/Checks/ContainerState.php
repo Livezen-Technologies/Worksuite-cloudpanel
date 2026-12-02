@@ -37,6 +37,7 @@ class ContainerState implements Check
                 'started_at' => $c->started_at?->toIso8601ZuluString(), 'restart_count' => $c->restart_count ?? null, 'exit_code' => $c->exit_code ?? null,
                 'oom_killed' => $c->oom_killed ?? null, 'auto_restart_attempts' => $c->auto_restart_attempts ?: null], fn ($v) => $v !== null);
             $name = $c->name.' on '.$server->name;
+            $exit = \App\Support\ContainerExit::classify($c, $app);
 
             if (($c->oom_killed ?? false) === true) {
                 yield CheckResult::fail('container', $c->id, $name, "{$c->name} was killed for running out of memory.", $ev,
@@ -44,10 +45,13 @@ class ContainerState implements Check
             } elseif ($c->state === 'restarting' || (int) ($c->restart_count ?? 0) >= 5 && $c->state !== 'running') {
                 yield CheckResult::fail('container', $c->id, $name, "{$c->name} keeps restarting.", $ev,
                     'Read the container log for the error before it exits, then its configuration (environment, mounts, database reachability).');
+            } elseif ($exit['verdict'] === \App\Support\ContainerExit::EXPECTED) {
+                // Stopped from the panel, or a one-shot (migrate, init, seed, a job) that finished: never an incident.
+                yield CheckResult::ok('container', $c->id, $name, "{$c->name} stopped as expected. ".$exit['label'], $ev);
             } elseif ($app && $app->status === 'running' && in_array($c->state, ['exited', 'dead', 'created'], true)) {
                 yield CheckResult::fail('container', $c->id, $name, "{$c->name} is {$c->state} but its app should be running.", $ev,
                     'Read the last log lines for why it stopped. Docker restarts it only when its restart policy allows.');
-            } elseif ($c->health === 'unhealthy') {
+            } elseif ($c->health === 'unhealthy' && ! \App\Support\ContainerExit::isOneShot($c)) {
                 yield CheckResult::warn('container', $c->id, $name, "{$c->name} fails its health check.", $ev,
                     'The process is up but its health check fails: read the health log and the app log.');
             } elseif ($c->state === 'running' || $app) {

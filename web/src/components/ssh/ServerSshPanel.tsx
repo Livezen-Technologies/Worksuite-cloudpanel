@@ -6,6 +6,7 @@ import { DataTable } from '../DataTable'
 import { Tabs } from '../Tabs'
 import { Icon } from '../Icon'
 import type { R } from '../../lib/util'
+import { SuperAdminAccess } from './SuperAdminAccess'
 import { ActivityLog, CreateSshAccessWizard, EnforcementNotice, durationLabel, grantColumns, METHOD_LABEL, useGrantActions, type SshGrant, type SshOptions, type SshStats } from './sshShared'
 
 const SUB = ['Access keys', 'Live sessions', 'Requests', 'Activity logs', 'Settings'] as const
@@ -34,6 +35,7 @@ export function ServerSshPanel({ serverId }: { serverId: string }) {
         {(can?.request || can?.assign) && <button type="button" className="btn btn-primary" onClick={() => setWizard(true)}><Icon name="plus" size={16} /> Create SSH access</button>}
       </div>
       <EnforcementNotice />
+      <SuperAdminAccess serverId={serverId} />
       <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))' }}>
         <StatTile label="Active access" value={stats?.active ?? '—'} delta={stats?.scheduled ? `${stats.scheduled} scheduled` : 'Open right now'} icon={<Icon name="users" size={16} />} iconTone="g" />
         <StatTile label="Live sessions" value={stats ? stats.live_sessions : '—'} delta="With the gateway, next phase" icon={<Icon name="pulse" size={16} />} iconTone="b" />

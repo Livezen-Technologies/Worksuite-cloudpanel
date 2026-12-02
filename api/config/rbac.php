@@ -46,6 +46,13 @@ return [
         'ssh.connect.web' => ['SSH access: may be granted the web terminal', 'SSH access'],
         'ssh.connect.ssh' => ['SSH access: may be granted external SSH', 'SSH access'],
         'ssh.connect.sftp' => ['SSH access: may be granted SFTP file transfer', 'SSH access'],
+        'ssh.super_access' => ['SSH access: open-ended access without approval, task or time limit (Super Admin role only)', 'SSH access'],
+        // Attention Center and Approval Center (docs/attention-approvals/PLAN.md §4).
+        'attention.view' => ['Attention Center: see cases, rules and activity', 'Attention & approvals'],
+        'attention.manage' => ['Attention Center: acknowledge, assign, comment on and resolve cases', 'Attention & approvals'],
+        'attention.rules' => ['Attention Center: configure automation rules and SLAs', 'Attention & approvals'],
+        'approvals.view' => ['Approval Center: see every request in the organisation', 'Attention & approvals'],
+        'approvals.configure' => ['Approval Center: configure approval types and role exemptions', 'Attention & approvals'],
     ],
 
     'roles' => [
@@ -59,12 +66,13 @@ return [
             'ssh.view' => 'all', 'ssh.view_all' => 'all', 'ssh.request' => 'all', 'ssh.assign' => 'all', 'ssh.approve' => 'all',
             'ssh.extend' => 'all', 'ssh.revoke' => 'all', 'ssh.policies' => 'all',
             'ssh.connect.web' => 'all', 'ssh.connect.ssh' => 'all', 'ssh.connect.sftp' => 'all',
+            'attention.view' => 'all', 'attention.manage' => 'all', 'attention.rules' => 'all', 'approvals.view' => 'all',
         ]],
         'owner' => ['label' => 'Organisation Owner', 'scope' => 'both', 'grants' => [
             'resources.view' => 'own_org', 'servers.view' => 'own_org', 'servers.manage' => 'own_org', 'deploy' => 'own_org',
             'containers.operate' => 'own_org', 'terminal' => 'own_org+approval', 'production.delete' => 'own_org+approval',
             'network_storage.manage' => 'own_org', 'billing.manage' => 'own_org', 'logs.view' => 'own_org', 'audit.view' => 'own_org',
-            'users.manage' => 'own_org', 'settings.manage' => 'own_org', 'approvals.decide' => 'own_org',
+            'users.manage' => 'own_org', 'settings.manage' => 'own_org', 'approvals.decide' => 'own_org', 'approvals.view' => 'own_org',
             'app.manage' => 'own_org', 'app.billing' => 'own_org', 'app.team' => 'own_org',
             'firewall.view' => 'own_org', 'firewall.unblock' => 'own_org', 'firewall.ips' => 'own_org', 'firewall.manage' => 'own_org', 'app.lock' => 'own_org',
         ]],
@@ -77,6 +85,7 @@ return [
             'ssh.view' => 'all', 'ssh.view_all' => 'all', 'ssh.request' => 'all', 'ssh.assign' => 'all', 'ssh.approve' => 'all',
             'ssh.extend' => 'all', 'ssh.revoke' => 'all', 'ssh.policies' => 'all',
             'ssh.connect.web' => 'all', 'ssh.connect.ssh' => 'all', 'ssh.connect.sftp' => 'all',
+            'attention.view' => 'all', 'attention.manage' => 'all', 'attention.rules' => 'all', 'approvals.view' => 'all',
         ]],
         'developer' => ['label' => 'Developer', 'scope' => 'both', 'grants' => [
             'resources.view' => 'assigned', 'deploy' => 'assigned', 'containers.operate' => 'assigned', 'logs.view' => 'assigned',
@@ -88,6 +97,7 @@ return [
             'logs.view' => 'all', 'audit.view' => 'all', 'customers.manage' => 'all',
             'firewall.view' => 'all', 'firewall.unblock' => 'all', 'project_domains.manage' => 'all',
             'ssh.view' => 'all', 'ssh.request' => 'all', 'ssh.connect.web' => 'all', 'ssh.connect.ssh' => 'all', 'ssh.connect.sftp' => 'all',
+            'attention.view' => 'all', 'attention.manage' => 'all', 'approvals.view' => 'all',
         ]],
         'billing' => ['label' => 'Billing Manager', 'scope' => 'both', 'grants' => [
             'billing.manage' => 'all', 'logs.view' => 'read', 'audit.view' => 'read', 'app.billing' => 'own_org',
@@ -98,7 +108,7 @@ return [
         ]],
         'viewer' => ['label' => 'Viewer / Auditor', 'scope' => 'platform', 'grants' => [
             'resources.view' => 'read', 'servers.view' => 'read', 'logs.view' => 'read', 'audit.view' => 'read',
-            'firewall.view' => 'read', 'ssh.view' => 'read', 'ssh.view_all' => 'read',
+            'firewall.view' => 'read', 'ssh.view' => 'read', 'ssh.view_all' => 'read', 'attention.view' => 'read', 'approvals.view' => 'read',
         ]],
     ],
 

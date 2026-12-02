@@ -29,6 +29,8 @@ import { AdminAccount } from './pages/admin/Account'
 import Firewall from './pages/admin/Firewall'
 import Antivirus from './pages/admin/Antivirus'
 import SshAccess from './pages/admin/SshAccess'
+import Attention, { AttentionList, AttentionCase, AttentionRules, AttentionActivity, AttentionSettings } from './pages/admin/Attention'
+import Approvals, { ApprovalDetail, ApprovalSettings } from './pages/admin/Approvals'
 import DnsZones from './pages/admin/DnsZones'
 import WordPress from './pages/admin/WordPress'
 import Migrations from './pages/admin/Migrations'
@@ -117,6 +119,19 @@ export function AppRoutes() {
         <Route path="firewall" element={<Firewall />} />
         <Route path="antivirus" element={<Antivirus />} />
         <Route path="ssh-access" element={<SshAccess />} />
+        <Route path="attention" element={<Attention />} />
+        {(['cases', 'mine', 'critical', 'infrastructure', 'deployments', 'security', 'hosting', 'finance'] as const).map((p) => (
+          <Route key={p} path={`attention/${p}`} element={<AttentionList key={p} preset={p} />} />
+        ))}
+        <Route path="attention/cases/:id" element={<AttentionCase />} />
+        <Route path="attention/rules" element={<AttentionRules />} />
+        <Route path="attention/activity" element={<AttentionActivity />} />
+        <Route path="attention/settings" element={<AttentionSettings />} />
+        <Route path="approvals" element={<Approvals />} />
+        <Route path="approvals/pending" element={<Approvals key="pending" initial="pending" />} />
+        <Route path="approvals/history" element={<Approvals key="history" initial="history" />} />
+        <Route path="approvals/settings" element={<ApprovalSettings />} />
+        <Route path="approvals/:id" element={<ApprovalDetail />} />
         <Route path="dns" element={<DnsZones />} />
         <Route path="project-domains" element={<ProjectDomains />} />
         <Route path="wordpress" element={<WordPress />} />

@@ -189,9 +189,39 @@ Route::middleware(['auth:sanctum,gateway', 'tenant', 'admin.network', 'throttle:
     Route::get('api-tokens', [Admin\ApiTokenController::class, 'index'])->name('api-tokens.index');
     Route::post('api-tokens', [Admin\ApiTokenController::class, 'store'])->name('api-tokens.store');
     Route::delete('api-tokens/{id}', [Admin\ApiTokenController::class, 'destroy'])->name('api-tokens.destroy');
+    // Approval Center (docs/attention-approvals/PLAN.md). Everyone sees their own requests; approvals.view sees all.
+    Route::get('approvals/overview', [Admin\ApprovalController::class, 'overview'])->name('approvals.overview');
+    Route::get('approvals/types', [Admin\ApprovalController::class, 'types'])->middleware('perm:approvals.view|approvals.configure')->name('approvals.types.index');
+    Route::patch('approvals/types/{id}', [Admin\ApprovalController::class, 'updateType'])->whereUuid('id')->middleware('perm:approvals.configure')->name('approvals.types.update');
     Route::get('approvals', [Admin\ApprovalController::class, 'index'])->name('approvals.index');
-    Route::post('approvals/{id}/approve', [Admin\ApprovalController::class, 'approve'])->name('approvals.approve');
-    Route::post('approvals/{id}/reject', [Admin\ApprovalController::class, 'reject'])->name('approvals.reject');
+    Route::get('approvals/{id}', [Admin\ApprovalController::class, 'show'])->whereUuid('id')->name('approvals.show');
+    Route::post('approvals/{id}/approve', [Admin\ApprovalController::class, 'approve'])->whereUuid('id')->middleware('perm:approvals.decide|ssh.approve')->name('approvals.approve');
+    Route::post('approvals/{id}/reject', [Admin\ApprovalController::class, 'reject'])->whereUuid('id')->middleware('perm:approvals.decide|ssh.approve')->name('approvals.reject');
+    Route::post('approvals/{id}/cancel', [Admin\ApprovalController::class, 'cancel'])->whereUuid('id')->name('approvals.cancel');
+    Route::post('approvals/{id}/comment', [Admin\ApprovalController::class, 'comment'])->whereUuid('id')->name('approvals.comment');
+
+    // Attention Center (docs/attention-approvals/PLAN.md).
+    Route::get('attention/counters', [Admin\AttentionController::class, 'counters'])->name('attention.counters');
+    Route::middleware('perm:attention.view')->group(function () {
+        Route::get('attention/overview', [Admin\AttentionController::class, 'overview'])->name('attention.overview');
+        Route::get('attention/cases', [Admin\AttentionController::class, 'index'])->name('attention.cases.index');
+        Route::get('attention/cases/{id}', [Admin\AttentionController::class, 'show'])->whereUuid('id')->name('attention.cases.show');
+        Route::get('attention/activity', [Admin\AttentionController::class, 'activity'])->name('attention.activity');
+        Route::get('attention/rules', [Admin\AttentionController::class, 'rules'])->name('attention.rules.index');
+        Route::get('attention/settings', [Admin\AttentionController::class, 'settings'])->name('attention.settings');
+        Route::get('attention/people', [Admin\AttentionController::class, 'people'])->name('attention.people');
+    });
+    Route::middleware('perm:attention.manage')->group(function () {
+        Route::post('attention/cases/{id}/acknowledge', [Admin\AttentionController::class, 'acknowledge'])->whereUuid('id')->name('attention.cases.acknowledge');
+        Route::post('attention/cases/{id}/assign', [Admin\AttentionController::class, 'assign'])->whereUuid('id')->name('attention.cases.assign');
+        Route::post('attention/cases/{id}/priority', [Admin\AttentionController::class, 'priority'])->whereUuid('id')->name('attention.cases.priority');
+        Route::post('attention/cases/{id}/comment', [Admin\AttentionController::class, 'comment'])->whereUuid('id')->name('attention.cases.comment');
+        Route::post('attention/cases/{id}/resolve', [Admin\AttentionController::class, 'resolve'])->whereUuid('id')->name('attention.cases.resolve');
+    });
+    Route::middleware('perm:attention.rules')->group(function () {
+        Route::patch('attention/rules/{id}', [Admin\AttentionController::class, 'updateRule'])->whereUuid('id')->name('attention.rules.update');
+        Route::patch('attention/settings', [Admin\AttentionController::class, 'updateSettings'])->name('attention.settings.update');
+    });
 
     $view = 'perm:resources.view|servers.view';
 
@@ -665,6 +695,8 @@ Route::middleware(['auth:sanctum,gateway', 'tenant', 'admin.network', 'throttle:
     // SSH Access Management, phase 1 (docs/ssh-access/PLAN.md §8): records, approvals and expiry; nothing reaches a node yet.
     Route::get('servers/{id}/ssh/access', [Admin\SshAccessController::class, 'serverIndex'])->middleware('perm:ssh.view')->name('servers.ssh.access.index');
     Route::post('servers/{id}/ssh/access', [Admin\SshAccessController::class, 'store'])->middleware('perm:ssh.request|ssh.assign')->name('servers.ssh.access.store');
+    Route::get('servers/{id}/ssh/super-access', [Admin\SshAccessController::class, 'superAccessShow'])->middleware('perm:ssh.view')->name('servers.ssh.super-access.show');
+    Route::post('servers/{id}/ssh/super-access', [Admin\SshAccessController::class, 'superAccess'])->middleware('perm:ssh.super_access')->name('servers.ssh.super-access.store');
     Route::get('servers/{id}/ssh/activity', [Admin\SshAccessController::class, 'activity'])->middleware('perm:ssh.view')->name('servers.ssh.activity');
     Route::get('ssh/overview', [Admin\SshAccessController::class, 'overview'])->middleware('perm:ssh.view')->name('ssh.overview');
     Route::get('ssh/options', [Admin\SshAccessController::class, 'options'])->middleware('perm:ssh.view')->name('ssh.options');
