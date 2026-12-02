@@ -124,7 +124,8 @@ class UptimeService
             $s = $this->settings($alert->organization_id);
             $after = (int) $s['escalate_after_minutes'];
 
-            if ($after > 0 && ! $alert->escalated_at && $alert->created_at?->lt(now()->subMinutes($after))) {
+            // Only a critical incident escalates to emergency: a warning that stays open is still a warning.
+            if ($after > 0 && ! $alert->escalated_at && $alert->severity === 'critical' && $alert->created_at?->lt(now()->subMinutes($after))) {
                 $alert->escalated_at = now();
                 $alert->severity = 'emergency';
                 $alert->saveQuietly();
@@ -380,17 +381,20 @@ class UptimeService
     {
         $opened = $closed = 0;
 
+        $apps = \App\Models\Application::allTenants()->get(['id', 'name', 'status'])->keyBy('id');
         foreach (\App\Models\Container::allTenants()->get() as $c) {
-            $bad = $c->health === 'unhealthy' || in_array($c->state, ['exited', 'dead'], true);
-            // Infrastructure the panel depends on is reported, never acted on.
+            // An exit is an incident only when it was not meant to happen: a stop from the panel, a finished one-shot
+            // (migrate, init, seed, a job) or exit 0 with restart "no" is not (App\Support\ContainerExit).
+            $finding = self::containerFinding($c, $c->application_id ? $apps->get($c->application_id) : null);
             $open = $this->incidentFor('container', $c->id);
-            if ($bad && ! $open) {
-                $this->raise($c->organization_id, 'container', $c->id, 'critical',
-                    "{$c->name} is {$c->state}" . ($c->health === 'unhealthy' ? ' and unhealthy' : ''),
-                    "The container stopped serving. Image {$c->image}.");
+            if ($finding && ! $open) {
+                $this->raise($c->organization_id, 'container', $c->id, $finding['severity'], $finding['title'], $finding['message']);
                 $opened++;
-            } elseif (! $bad && $open) {
-                $this->resolve($open, "{$c->name} recovered", "State {$c->state}, health {$c->health}.");
+            } elseif (! $finding && $open) {
+                $exit = \App\Support\ContainerExit::classify($c, $c->application_id ? $apps->get($c->application_id) : null);
+                $exit['verdict'] === \App\Support\ContainerExit::EXPECTED
+                    ? $this->resolve($open, "{$c->name} stopped as expected", $exit['label'].' Not an incident.')
+                    : $this->resolve($open, "{$c->name} recovered", "State {$c->state}, health ".($c->health ?? 'none').'.');
                 $closed++;
             }
         }
@@ -413,6 +417,28 @@ class UptimeService
         $closed += $this->closeOrphanedIncidents();
 
         return ['opened' => $opened, 'closed' => $closed];
+    }
+
+    /**
+     * What, if anything, a container's state is worth an incident for: an unexpected exit is critical, failing health
+     * checks on a long-running container are a warning (never critical, never escalated), and an expected exit or an
+     * unhealthy one-shot is nothing. Null means "no incident".
+     *
+     * @return array{severity: string, title: string, message: string, reason: string}|null
+     */
+    public static function containerFinding(\App\Models\Container $c, ?\App\Models\Application $app = null): ?array
+    {
+        $exit = \App\Support\ContainerExit::classify($c, $app);
+        if ($exit['verdict'] === \App\Support\ContainerExit::UNEXPECTED) {
+            return ['severity' => 'critical', 'title' => "{$c->name} exited unexpectedly", 'reason' => $exit['reason'],
+                'message' => $exit['label'].' Image '.$c->image.'. If it is meant to stop, stop it from the panel or label it '.\App\Support\ContainerExit::EXPECTED_LABEL.'=true.'];
+        }
+        if ($exit['verdict'] === \App\Support\ContainerExit::RUNNING && $c->health === 'unhealthy' && ! \App\Support\ContainerExit::isOneShot($c)) {
+            return ['severity' => 'warning', 'title' => "{$c->name} is unhealthy", 'reason' => 'unhealthy',
+                'message' => "The container is {$c->state} but fails its health check. Image {$c->image}."];
+        }
+
+        return null;
     }
 
     /**
@@ -449,7 +475,7 @@ class UptimeService
     private function incidentFor(string $type, string $id): ?Alert
     {
         return Alert::allTenants()->where('resource_type', $type)->where('resource_id', $id)
-            ->where('status', 'open')->first();
+            ->whereIn('status', ['open', 'acknowledged'])->where(fn ($q) => $q->whereNull('source')->orWhere('source', '<>', 'devops'))->first();
     }
 
     private function raise(?string $orgId, string $type, string $id, string $severity, string $title, string $message): void

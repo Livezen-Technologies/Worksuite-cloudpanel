@@ -131,11 +131,17 @@ class SshAccessTest extends TestCase
         // Development, standard: an approver's own access is approved at once (D10).
         $this->create('super', $this->dev)->assertCreated()->assertJsonPath('data.status', 'active')
             ->assertJsonPath('data.decided_by.id', $this->id('super'));
-        // Production, or administrator level anywhere: a second person, even for a super admin.
-        $p = $this->create('super', $this->prod)->assertCreated()->assertJsonPath('data.status', 'pending')->json('data.id');
-        $s = $this->create('super', $this->dev, ['access_level' => 'admin'])->assertJsonPath('data.status', 'pending')->json('data.id');
-        $this->as('super')->postJson("/api/v1/ssh/access/{$p}/approve")->assertForbidden();
-        $this->as('infra')->postJson("/api/v1/ssh/access/{$s}/approve")->assertOk()->assertJsonPath('data.status', 'active');
+        // Production, or administrator level anywhere: a second person for an approver who is not exempt (infra).
+        $p = $this->create('infra', $this->prod)->assertCreated()->assertJsonPath('data.status', 'pending')->json('data.id');
+        $s = $this->create('infra', $this->dev, ['access_level' => 'admin'])->assertJsonPath('data.status', 'pending')->json('data.id');
+        $this->as('infra')->postJson("/api/v1/ssh/access/{$p}/approve")->assertForbidden();
+        $this->as('devops')->postJson("/api/v1/ssh/access/{$s}/approve")->assertOk()->assertJsonPath('data.status', 'active');
+        // A super admin is exempt from SSH approval by default (Approval Center › Approval types, D8): active at once.
+        $this->create('super', $this->prod, ['access_level' => 'admin'])->assertCreated()->assertJsonPath('data.status', 'active');
+        // Remove the exemption and the super admin needs a second person again.
+        \App\Models\ApprovalType::where('key', 'ssh.temporary_access')->update(['exempt_roles' => []]);
+        $q = $this->create('super', $this->prod)->assertCreated()->assertJsonPath('data.status', 'pending')->json('data.id');
+        $this->as('super')->postJson("/api/v1/ssh/access/{$q}/approve")->assertForbidden();
     }
 
     public function test_assigning_to_someone_else_needs_ssh_assign_and_the_requester_cannot_approve(): void

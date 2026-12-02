@@ -227,10 +227,12 @@ class SshAccessService
             $startsAt = null;
         }
 
-        // Approved at once only when the creator may approve and the policy does not ask for a second person.
-        $autoApprove = ! self::requiresApproval($snapshot, $server, $level) && $this->can($actor, 'ssh.approve', true);
+        // Approved at once only when the creator may approve and either the policy does not ask for a second person or
+        // the creator's role is exempt from SSH approval (Approval Center › Approval types; super_admin by default).
+        $exempt = app(ApprovalCenter::class)->isExempt($actor, app(ApprovalCenter::class)->types()->get('ssh.temporary_access'));
+        $autoApprove = $this->can($actor, 'ssh.approve', true) && (! self::requiresApproval($snapshot, $server, $level) || $exempt);
 
-        return DB::transaction(function () use ($actor, $server, $grantee, $snapshot, $level, $methods, $minutes, $keyId, $projectId, $startsAt, $data, $autoApprove) {
+        $grant = DB::transaction(function () use ($actor, $server, $grantee, $snapshot, $level, $methods, $minutes, $keyId, $projectId, $startsAt, $data, $autoApprove, $exempt) {
             $grant = SshAccessGrant::create([
                 'server_id' => $server->id, 'user_id' => $grantee->id, 'requested_by' => $actor->id,
                 'user_ssh_key_id' => $keyId, 'policy_id' => $snapshot['id'], 'policy_snapshot' => $snapshot,
@@ -240,8 +242,64 @@ class SshAccessService
             ]);
             $this->record($grant, 'created', null, 'pending', null, ['access_level' => $level, 'methods' => $methods, 'duration_minutes' => $minutes, 'purpose' => $grant->purpose, 'ticket_ref' => $grant->ticket_ref, 'starts_at' => $startsAt?->toIso8601ZuluString()], $actor);
             if ($autoApprove) {
-                $this->open($grant, $actor, 'Created by an approver; the policy does not require a second person.', auto: true);
+                $this->open($grant, $actor, $exempt && self::requiresApproval($snapshot, $server, $level)
+                    ? 'Created by an approver whose role is exempt from SSH approval.'
+                    : 'Created by an approver; the policy does not require a second person.', auto: true);
             }
+
+            return $grant->fresh();
+        });
+        if ($grant->status === 'pending') {
+            app(ApprovalCenter::class)->openForSsh($grant, $actor);   // shows in the Approval Center, with a follow-up case
+        }
+
+        return $grant;
+    }
+
+    /** Linux accounts offered for super-administrator access; any valid name may be typed. */
+    public const LINUX_USERS = ['root', 'admin', 'ubuntu'];
+
+    /**
+     * Super-administrator access (docs/attention-approvals/PLAN.md §3): no approval, no task, no expiry, but still one
+     * grant per person and server, keyed to the person's own key, recorded and revocable. Needs ssh.super_access and
+     * the super_admin role. Asking again returns the open grant.
+     */
+    public function superAccess(User $actor, Server $server, array $data): SshAccessGrant
+    {
+        if ($actor->roleName() !== 'super_admin' || ! $this->can($actor, 'ssh.super_access', true)) {
+            throw ApiException::forbidden('Only super administrators have open-ended SSH access. Request temporary access instead.');
+        }
+        $linux = strtolower(trim((string) ($data['linux_user'] ?? 'root')));
+        if (! preg_match('/^[a-z_][a-z0-9_-]{0,31}$/', $linux)) {
+            throw ApiException::validation(['linux_user' => ['Use a Linux account name: lower-case letters, digits, - and _.']]);
+        }
+        $keyId = $data['user_ssh_key_id'] ?? null;
+        if ($keyId && ! UserSshKey::whereKey($keyId)->where('user_id', $actor->id)->exists()) {
+            throw ApiException::validation(['user_ssh_key_id' => ['Choose one of your registered SSH keys.']]);
+        }
+        $snapshot = $this->effectivePolicy($server); // a disabled policy still refuses: fail closed for everyone
+
+        return DB::transaction(function () use ($actor, $server, $linux, $keyId, $snapshot) {
+            $open = SshAccessGrant::where('server_id', $server->id)->where('user_id', $actor->id)->where('open_ended', true)
+                ->where('status', 'active')->lockForUpdate()->first();
+            if ($open) {
+                if ($open->linux_user !== $linux || ($keyId && $open->user_ssh_key_id !== $keyId)) {
+                    $before = $open->linux_user;
+                    $open->update(['linux_user' => $linux, 'user_ssh_key_id' => $keyId ?? $open->user_ssh_key_id]);
+                    $this->record($open, 'super_access_changed', 'active', 'active', null, ['linux_user' => $linux, 'previous_linux_user' => $before], $actor);
+                }
+
+                return $open->fresh();
+            }
+            $grant = SshAccessGrant::create([
+                'server_id' => $server->id, 'user_id' => $actor->id, 'requested_by' => $actor->id, 'user_ssh_key_id' => $keyId,
+                'policy_id' => $snapshot['id'], 'policy_snapshot' => $snapshot, 'access_level' => 'admin',
+                'connection_methods' => array_keys(self::METHODS), 'purpose' => 'Super administrator access',
+                'duration_minutes' => 0, 'status' => 'active', 'open_ended' => true, 'linux_user' => $linux,
+                'activated_at' => now(), 'expires_at' => null, 'decided_by' => $actor->id, 'decided_at' => now(),
+                'decision_notes' => 'Super administrator: no approval, task or time limit required.',
+            ]);
+            $this->record($grant, 'super_access_opened', null, 'active', null, ['linux_user' => $linux, 'open_ended' => true, 'recording' => true], $actor);
 
             return $grant->fresh();
         });
@@ -291,6 +349,9 @@ class SshAccessService
 
         return $this->locked($grant, function (SshAccessGrant $g) use ($actor, $minutes, $notes) {
             $this->expect($g, ['active']);
+            if ($g->open_ended) {
+                throw ApiException::conflict('Super administrator access has no time limit to extend.');
+            }
             $snap = $g->policy_snapshot;
             if ($actor->id === $g->user_id && self::requiresApproval($snap, $g->server, $g->access_level)) {
                 throw ApiException::forbidden('This access needed a second person\'s approval; another approver must extend it.');
@@ -405,7 +466,11 @@ class SshAccessService
                 return false;
             }
             $start = $grant->activated_at ?? $grant->starts_at;
-            if (! $start || $start->gt(now()) || ! $grant->expires_at || $grant->expires_at->lte(now())) {
+            if (! $start || $start->gt(now())) {
+                return false;
+            }
+            // Open-ended: super-administrator access only (role checked again at connect time); otherwise a window.
+            if ($grant->open_ended ? ! $this->holderIsSuperAdmin($user) : (! $grant->expires_at || $grant->expires_at->lte(now()))) {
                 return false;
             }
             $cidrs = $snap['allowed_cidrs'] ?? [];
@@ -420,6 +485,12 @@ class SshAccessService
         } catch (\Throwable) {
             return false;
         }
+    }
+
+    private function holderIsSuperAdmin(User $user): bool
+    {
+        return Membership::allTenants()->where('organization_id', $this->tenant->id())->where('user_id', $user->id)
+            ->where('status', 'active')->value('role') === 'super_admin';
     }
 
     // ---------------------------------------------------------------- internals
@@ -491,6 +562,7 @@ class SshAccessService
         $this->audit->log('ssh.'.$event, 'ssh_access', $g->id, array_filter([
             'server_id' => $g->server_id, 'user_id' => $g->user_id, 'from' => $from, 'to' => $to, 'notes' => $notes,
         ] + $meta, fn ($v) => $v !== null), $g->organization_id, $actor?->id, $actor?->email ?? 'system');
+        app(ApprovalCenter::class)->sshChanged($g, $event, $actor, $notes);   // keeps the Approval Center request in step
 
         return $row;
     }
@@ -520,12 +592,13 @@ class SshAccessService
             'key' => $g->key ? ['id' => $g->key->id, 'name' => $g->key->name, 'fingerprint' => $g->key->fingerprint] : null,
             'policy' => ['id' => $g->policy_snapshot['id'] ?? null, 'name' => $g->policy_snapshot['name'] ?? null],
             'requires_approval' => $g->server ? self::requiresApproval($g->policy_snapshot, $g->server, $g->access_level) : true,
+            'open_ended' => (bool) $g->open_ended, 'linux_user' => $g->linux_user,
             'enforcement' => 'not_enforced', // phase 1: nothing is issued on the server
             'created_at' => $g->created_at?->toIso8601ZuluString(),
             'can' => $viewer ? [
                 'approve' => $status === 'pending' && ! $own && $this->can($viewer, 'ssh.approve', true),
                 'reject' => $status === 'pending' && $viewer->id !== $g->user_id && $this->can($viewer, 'ssh.approve', true),
-                'extend' => $status === 'active' && $this->can($viewer, 'ssh.extend', true) && $g->extensions < (int) ($g->policy_snapshot['max_extensions'] ?? 0),
+                'extend' => $status === 'active' && ! $g->open_ended && $this->can($viewer, 'ssh.extend', true) && $g->extensions < (int) ($g->policy_snapshot['max_extensions'] ?? 0),
                 'revoke' => in_array($status, SshAccessGrant::OPEN, true) && ($own || $this->can($viewer, 'ssh.revoke', true)),
             ] : null,
         ];
@@ -550,7 +623,7 @@ class SshAccessService
         $now = now();
 
         return [
-            'active' => $q()->whereIn('status', ['active', 'approved'])->where('expires_at', '>', $now)
+            'active' => $q()->whereIn('status', ['active', 'approved'])->where(fn ($w) => $w->where('expires_at', '>', $now)->orWhere('open_ended', true))
                 ->where(fn ($w) => $w->whereNull('starts_at')->orWhere('starts_at', '<=', $now))->count(),
             'live_sessions' => 0, // sessions arrive with the gateway (phase 2)
             'pending' => $q()->where('status', 'pending')->count(),

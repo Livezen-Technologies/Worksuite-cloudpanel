@@ -28,6 +28,7 @@ class Container extends Model
             'last_auto_restart_at' => 'datetime',
             'oom_killed' => 'boolean',
             'finished_at' => 'datetime',
+            'stopped_by_panel_at' => 'datetime',
         ];
     }
 
