@@ -142,15 +142,17 @@ describe('Attention and Approval Centers', () => {
     wrap(<HeaderCounts counters={counters} />)
     expect(screen.getByRole('link', { name: 'Attention: 4 open cases, 1 critical' })).toHaveAttribute('href', '/admin/attention')
     expect(screen.getByRole('link', { name: 'Approvals: 3 pending' })).toHaveAttribute('href', '/admin/approvals')
-    const rail = shellSections(navBadges(counters))[0].items
-    const att = rail.find((r) => r.id === 'attention')!
-    expect(att.badge).toBe(4)
-    expect(att.children!.find((c) => c.href === '/admin/attention/security')!.badge).toBe(1)
-    expect(att.children!.find((c) => c.href === '/admin/attention/finance')!.badge).toBeUndefined()
+    const rail = shellSections(navBadges(counters)).flatMap((g) => g.items)
+    // The Attention Center is in the Dashboard menu; Dashboard carries the open-case badge (a dot on the rail).
+    expect(rail.find((r) => r.id === 'attention')).toBeUndefined()
+    const dash = rail.find((r) => r.id === 'dashboard')!
+    expect(dash.badge).toBe(4)
+    expect(dash.children!.find((c) => c.href === '/admin/attention')!.badge).toBe(4)
+    expect(dash.children!.find((c) => c.href === '/admin/attention/security')!.badge).toBe(1)
+    expect(dash.children!.find((c) => c.href === '/admin/attention/finance')!.badge).toBeUndefined()
     expect(rail.find((r) => r.id === 'approvals')!.badge).toBe(3)
     const labels = rail.map((r) => r.label)
-    expect(labels.indexOf('Attention')).toBe(labels.indexOf('Operations') + 1)
-    expect(labels.indexOf('Approvals')).toBe(labels.indexOf('Attention') + 1)
+    expect(labels.indexOf('Approvals')).toBe(labels.indexOf('Operations') + 1)
   })
 
   it('header counters stay hidden without permission', () => {

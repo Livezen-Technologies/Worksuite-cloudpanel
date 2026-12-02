@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { WorkSuiteApp } from '@worksuite/react'
@@ -48,6 +48,33 @@ describe('CloudPanel on the shared WorkSuite shell', () => {
     expect(screen.getByText('Admin')).toBeInTheDocument() // staff console badge
     for (const h of ['Dashboard', 'Deploy', 'Resources', 'Hosting', 'Security', 'Operations', 'Finance', 'Customers', 'Settings']) expect(screen.getAllByText(h).length).toBeGreaterThan(0)
     expect(screen.getByRole('link', { name: 'Applications' })).toHaveAttribute('aria-current', 'page')
+  })
+
+  it('the admin area: the Attention Center under Dashboard, menus in labelled sections, rail dividers', async () => {
+    at('/admin/attention/cases/c1', <AdminLayout />)
+    expect(await screen.findByText('page body')).toBeInTheDocument()
+    const railNav = document.querySelector('aside[data-shell="nav"] > nav')!
+    // No Attention rail entry; Dashboard is lit on an Attention page, and so is the case list in its menu.
+    expect([...railNav.querySelectorAll('a')].map((a) => a.textContent)).not.toContain('Attention')
+    expect(screen.getByRole('link', { name: 'Dashboard' })).toHaveAttribute('aria-current', 'page')
+    const menu = screen.getByRole('navigation', { name: 'Dashboard' })
+    expect(within(menu).getByRole('link', { name: 'All cases' })).toHaveAttribute('aria-current', 'page')
+    expect(within(menu).getByRole('link', { name: 'Attention Center' })).toHaveAttribute('href', '/admin/attention')
+    const headings = [...menu.querySelectorAll('li')].filter((li) => !li.querySelector('a')).map((li) => li.textContent)
+    expect(headings).toEqual(['Overview', 'Monitoring', 'Attention cases', 'Attention setup'])
+    // Dividers between the rail groups are drawn against the rail's own links.
+    const css = [...document.querySelectorAll('style')].map((st) => st.textContent).join('\n')
+    for (const href of ['/admin/applications', '/admin/firewall', '/admin/finance']) {
+      expect(railNav.querySelector(`a[href="${href}"]`), href).not.toBeNull()
+      expect(css).toContain(`a[href="${href}"]`)
+    }
+  })
+
+  it('the admin area: the Attention Center overview lights its own menu item', async () => {
+    at('/admin/attention', <AdminLayout />)
+    expect(await screen.findByText('page body')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Dashboard' })).toHaveAttribute('aria-current', 'page')
+    expect(within(screen.getByRole('navigation', { name: 'Dashboard' })).getByRole('link', { name: 'Attention Center' })).toHaveAttribute('aria-current', 'page')
   })
 
   it('the WorkSuite session follows the panel session, and switching organisation uses the panel API', async () => {
