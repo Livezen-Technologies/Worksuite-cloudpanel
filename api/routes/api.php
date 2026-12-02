@@ -692,6 +692,9 @@ Route::middleware(['auth:sanctum,gateway', 'tenant', 'admin.network', 'throttle:
     // Users, roles, settings, integrations, audit
     Route::middleware('perm:users.manage')->group(function () {
         Route::get('users', [Admin\UserController::class, 'index'])->name('users.index');
+        Route::get('users/stats', [Admin\UserController::class, 'stats'])->name('users.stats');
+        Route::get('users/export', [Admin\UserController::class, 'export'])->middleware('throttle:10,1')->name('users.export');
+        Route::get('users/{id}', [Admin\UserController::class, 'show'])->whereUuid('id')->name('users.show');
         Route::post('users/invite', [Admin\UserController::class, 'store'])->name('users.invite');
         Route::patch('users/{id}', [Admin\UserController::class, 'update'])->name('users.update');
         Route::delete('users/{id}', [Admin\UserController::class, 'destroy'])->name('users.destroy');
@@ -821,6 +824,8 @@ Route::middleware(['auth:sanctum,gateway', 'tenant', 'admin.network', 'throttle:
         Route::post('settings/test-gateway', [Finance\SettingsController::class, 'testGateway'])->middleware($write)->name('settings.test-gateway');
     });
 
+    Route::get('permissions', [Admin\RoleController::class, 'catalog'])->middleware('perm:users.manage|audit.view')->name('permissions.catalog');
+    Route::post('roles/{name}/archive', [Admin\RoleController::class, 'archive'])->middleware('perm:users.manage')->where('name', '[a-z_]+')->name('roles.archive');
     Route::get('roles', [Admin\RoleController::class, 'index'])->middleware('perm:users.manage|audit.view')->name('roles.index');
     Route::get('roles/{name}', [Admin\RoleController::class, 'show'])->middleware('perm:users.manage|audit.view')->where('name', '[a-z_]+')->name('roles.show');
     Route::post('roles', [Admin\RoleController::class, 'store'])->middleware('perm:users.manage')->name('roles.store');

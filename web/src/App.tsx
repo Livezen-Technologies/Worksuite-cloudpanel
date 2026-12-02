@@ -24,7 +24,10 @@ import { ProjectDomains } from './pages/admin/ProjectDomains'
 import { Images, Networks, Volumes, Domains, Databases } from './pages/admin/Resources'
 import { FileManager } from './pages/admin/FileManager'
 import { Backups, Monitoring, Logs, Automation } from './pages/admin/Operations'
-import { Users, Settings } from './pages/admin/Admin'
+import { Settings } from './pages/admin/Admin'
+import { UsersTeams } from './pages/admin/iam/UsersTeams'
+import { UserDetails } from './pages/admin/iam/UserDetails'
+import { RoleManager, RolePage } from './pages/admin/iam/RoleManager'
 import { AdminAccount } from './pages/admin/Account'
 import Firewall from './pages/admin/Firewall'
 import Antivirus from './pages/admin/Antivirus'
@@ -169,7 +172,10 @@ export function AppRoutes() {
         <Route path="uptime" element={<Uptime />} />
         <Route path="logs" element={<Logs />} />
         <Route path="automation" element={<Automation />} />
-        <Route path="users" element={<Users />} />
+        <Route path="users" element={<UsersTeams />} />
+        <Route path="users/:id" element={<UserDetails />} />
+        <Route path="roles" element={<RoleManager />} />
+        <Route path="roles/:name" element={<RolePage />} />
         <Route path="settings" element={<Settings />} />
         <Route path="services" element={<ServicesPage />} />
         <Route path="account" element={<AdminAccount />} />

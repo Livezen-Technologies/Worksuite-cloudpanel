@@ -8,13 +8,17 @@ use App\Models\Membership;
 use App\Models\Permission;
 use App\Models\Role;
 use App\Services\AuditLogger;
+use App\Support\PermissionCatalog;
 use App\Support\Rbac;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 
-/** USR-002: roles and their permission matrix; staff can create, edit, copy and delete custom roles. */
+/**
+ * USR-002: roles and their permission matrix; staff can create, edit, copy, archive and delete custom roles.
+ * Role Manager (docs/iam/PLAN.md phase 1): System and Template roles are fixed; nobody grants more than they hold.
+ */
 class RoleController extends Controller
 {
     public const CONSTRAINTS = ['all', 'own_org', 'assigned', 'read'];
@@ -23,28 +27,46 @@ class RoleController extends Controller
 
     private static function isCustom(Role $role): bool
     {
-        return ! array_key_exists($role->name, config('rbac.roles'));
+        return PermissionCatalog::kind($role->name) === 'custom';
+    }
+
+    private static function summary(Role $r, int $members): array
+    {
+        return [
+            'name' => $r->name, 'label' => $r->label, 'scope' => $r->scope, 'description' => $r->description,
+            'custom' => self::isCustom($r), 'kind' => PermissionCatalog::kind($r->name),
+            'archived' => $r->archived_at !== null, 'archived_at' => $r->archived_at?->toIso8601ZuluString(),
+            'service' => in_array($r->name, config('iam.service_roles'), true), 'members' => $members,
+        ];
+    }
+
+    /** GET /permissions: every permission as modules x actions (the matrix rows and columns). */
+    public function catalog()
+    {
+        return $this->data(PermissionCatalog::modules());
     }
 
     public function index()
     {
         $members = Membership::allTenants()->selectRaw('role, count(*) as n')->groupBy('role')->pluck('n', 'role');
 
-        return $this->data(Role::withCount('permissions')->orderBy('label')->get()->map(fn ($r) => [
-            'name' => $r->name, 'label' => $r->label, 'scope' => $r->scope, 'description' => $r->description, 'permission_count' => $r->permissions_count,
-            'custom' => self::isCustom($r), 'members' => (int) ($members[$r->name] ?? 0),
-        ]));
+        $rank = ['system' => 0, 'template' => 1, 'custom' => 2];
+
+        return $this->data(Role::withCount('permissions')->orderBy('label')->get()
+            ->sortBy(fn ($r) => [$r->archived_at ? 1 : 0, $rank[PermissionCatalog::kind($r->name)], $r->label])->values()
+            ->map(fn ($r) => self::summary($r, (int) ($members[$r->name] ?? 0)) + ['permission_count' => $r->permissions_count]));
     }
 
     public function show(string $name)
     {
         $role = Role::with('permissions')->where('name', $name)->firstOrFail();
         $granted = $role->permissions->keyBy('name');
+        $members = Membership::allTenants()->where('role', $role->name)->count();
 
-        return $this->data([
-            'name' => $role->name, 'label' => $role->label, 'scope' => $role->scope, 'description' => $role->description, 'custom' => self::isCustom($role),
+        return $this->data(self::summary($role, $members) + [
             'permissions' => Permission::orderBy('group')->get()->map(fn ($p) => [
                 'name' => $p->name, 'label' => $p->label, 'group' => $p->group,
+                ...array_combine(['module', 'module_label', 'action', 'cell'], PermissionCatalog::place($p->name, $p->label)),
                 'granted' => $granted->has($p->name),
                 'constraint' => $granted[$p->name]->pivot->constraint ?? null,
                 'requires_approval' => (bool) ($granted[$p->name]->pivot->requires_approval ?? false),
@@ -76,10 +98,10 @@ class RoleController extends Controller
     /** Nobody can hand out a permission they do not hold themselves. */
     private function sync(Request $request, Role $role, array $grants): void
     {
-        $mine = $this->rbac->permissionsFor($request->user()->roleName());
-        $over = array_values(array_diff(array_column($grants, 'name'), $mine));
+        // No privilege escalation: the permission itself, at no wider reach, and with approval where yours needs it.
+        $over = $this->rbac->uncovered($request->user()->roleName(), collect($grants)->keyBy('name')->all());
         if ($over) {
-            throw ApiException::validation(['permissions' => ['You can only grant permissions you have yourself: '.implode(', ', $over).'.']]);
+            throw ApiException::validation(['permissions' => ['You can only grant permissions you have yourself, as far as yours reach and with approval where yours needs it: '.implode(', ', $over).'.']]);
         }
         $ids = Permission::whereIn('name', array_column($grants, 'name'))->pluck('id', 'name');
         DB::table('role_permissions')->where('role_id', $role->id)->delete();
@@ -117,6 +139,9 @@ class RoleController extends Controller
         if (! self::isCustom($role)) {
             throw ApiException::conflict('Built-in roles can’t be changed. Copy it to make your own version.');
         }
+        if ($role->archived_at) {
+            throw ApiException::conflict('This role is archived. Restore it before changing it.');
+        }
         $v = $request->validate($this->rules());
         DB::transaction(function () use ($request, $role, $v) {
             $role->update(['label' => $v['label'], 'scope' => $v['scope'], 'description' => $v['description'] ?? null]);
@@ -127,12 +152,27 @@ class RoleController extends Controller
         return $this->show($name);
     }
 
+    /** Archives (or restores) a custom role: it stays on the people who hold it but can't be given to anyone else. */
+    public function archive(Request $request, string $name)
+    {
+        $this->guard($request);
+        $v = $request->validate(['archived' => 'required|boolean']);
+        $role = Role::where('name', $name)->firstOrFail();
+        if (! self::isCustom($role)) {
+            throw ApiException::conflict('System and template roles can’t be archived.');
+        }
+        $role->forceFill(['archived_at' => $v['archived'] ? now() : null])->save();
+        $this->audit->log($v['archived'] ? 'role.archive' : 'role.restore', 'roles', $role->id, ['name' => $name]);
+
+        return $this->show($name);
+    }
+
     public function destroy(Request $request, string $name)
     {
         $this->guard($request);
         $role = Role::where('name', $name)->firstOrFail();
         if (! self::isCustom($role)) {
-            throw ApiException::conflict('Built-in roles can’t be deleted.');
+            throw ApiException::conflict('System and template roles can’t be deleted.');
         }
         $n = Membership::allTenants()->where('role', $name)->count();
         if ($n) {
