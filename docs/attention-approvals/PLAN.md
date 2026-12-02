@@ -128,6 +128,8 @@ key file. They contain no password and no key material.
 
 ## 5. Owner decisions
 
+**Owner, 2026-12-02: "accept all" — D1–D12 accepted as recommended below.**
+
 | # | Question | Recommendation |
 |---|---|---|
 | D1 | Who may use open-ended SSH access? | `super_admin` only, enforced by role as well as by permission (phase 1 does this). Never through a custom role. |
