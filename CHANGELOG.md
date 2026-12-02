@@ -9,6 +9,21 @@ Dates are the dates the work landed on `main`.
 
 ## [Unreleased]
 
+## [1.65.0] — 2026-12-02
+
+### Added
+- **Users & Teams overview** (owner spec "Centralized User, Role & Permission Management", phase 1 — `docs/iam/PLAN.md`). Cards for total, active, invited and suspended members; tabs for All users, Active users, Invitations and Suspended; a role filter, search and **Export CSV** (`GET /api/v1/users/stats`, `GET /api/v1/users/export`; the export is audited and safe to open in a spreadsheet). The service account is labelled "Service" and counted apart. Row actions (role change, resend invite, password and two-factor reset, suspend, remove) work as before.
+- **Role Manager** (Settings › Role Manager, `/admin/roles`) replaces the narrow Roles card: every role with a **System**, **Template** or **Custom** badge and how many people have it; create, duplicate, archive, restore and delete custom roles. System roles (Super Admin, Organisation Owner, the enterprise service account) and templates can't be changed, archived or deleted — duplicate them to make your own.
+- **Permission matrix** on each role's page: modules down the side, actions across (View, Manage, Create, Edit, Delete, Execute, Approve, Configure, plus each module's own actions), with a box only where the module supports the action, "N of M permissions enabled", per-module and global Select all / Clear, and reach (everything, own organisation, assigned, read only) and approval per permission. Permissions you don't hold are greyed out. New permissions (such as Attention and Approvals) appear automatically (`GET /api/v1/permissions`).
+- **User details page** (`/admin/users/{id}`) with Overview, Roles, Permissions, Apps, Security and Activity tabs, built from what the panel records (role, effective permissions, assigned projects and apps, sign-in and two-factor, passkeys, sessions and API tokens, SSH access, the latest audit entries). Tabs without data say so.
+- Role changes and member removals are written to the audit log.
+
+### Security
+- **No privilege escalation when giving a role.** Inviting someone or changing their role now needs your own role to hold everything that role grants, at least as far and with approval where yours needs it. Only platform staff can give a staff role. Before, an organisation owner could make a member Infrastructure Admin, DevOps or Viewer — a staff role that sees every customer.
+- **Nobody acts on a member whose role reaches further than theirs** (change role, suspend, reset, remove). Before, an organisation owner could remove a Super Admin.
+- **The last active Super Admin can't be demoted, suspended or removed** (including removing yourself).
+- **Custom roles can't widen a grant or drop an approval** the author's own role has: reach and approval are now checked, not only the permission name.
+
 ## [1.64.1] — 2026-12-02
 
 ### Changed

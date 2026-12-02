@@ -1,0 +1,459 @@
+# Users, roles and permissions: audit and plan
+
+Owner spec of 2026-12-02: "Centralized User, Role & Permission Management". This document has two parts:
+
+- an audit of what three codebases already have, read on 2026-12-02;
+- a phased plan to standardise on one model without building a second identity or authorization service.
+
+The codebases audited:
+
+| Codebase | Version read |
+|---|---|
+| CloudPanel (this repo) | `main` at `ea7d00b`, 1.63.2 |
+| WorkSuite Cloud / OneAuth (`worksuite-cloud`) | `origin/main` at `806a000` |
+| WorkSuite Enterprise Server (`LHCP`) | `origin/main`, read only |
+
+The audit used the code only. Nothing was run against production.
+
+Phase 1 of this plan (Panel only) ships in the same pull request. See §8.
+
+---
+
+## 1. What exists today
+
+### 1.1 CloudPanel
+
+**Roles and permissions**
+
+- Tables: `roles`, `permissions` and `role_permissions`.
+  - Each grant on `role_permissions` carries a `constraint`: `all`, `own_org`, `assigned` or `read`.
+  - A grant can also need a second approver (`requires_approval`).
+- `config/rbac.php` defines 37 permissions and 9 roles. `ReferenceDataSeeder` syncs them into the tables.
+- Super Admin's `'*'` is expanded at seed time into every permission that exists then.
+- Enforcement:
+  - `perm:` route middleware: `RequirePermission` → `Authorizer` (346 route uses).
+  - `Authorizer::authorize` also applies the token-ability check, the `read` constraint (no writes) and the `assigned` constraint (application members only).
+  - `Rbac` memoises the matrix for one request.
+
+**Membership**
+
+- `memberships` holds `(organization_id, user_id, role, status, invite_token_hash)`: one role per person per organisation.
+- Platform staff are members of a staff organisation and hold a `platform`-scoped role.
+- `Controller::seesAllTenants()` treats a platform-scoped role as cross-tenant.
+
+**Custom roles (USR-002)**
+
+- `RoleController` can create, edit, copy and delete custom roles.
+- Built-in roles are fixed.
+- There was already a "grant only what you hold" check, but it compared permission names only.
+
+**Users & Teams page**
+
+- The table (`Admin.tsx` `Users`) has inline role change, invite, resend invite, password reset, two-factor reset, suspend, reactivate and remove.
+- The narrow "Roles" card listed roles with a per-role capability list.
+
+**Invitations**
+
+- An invitation is a membership row with a hashed token. The link lasts 14 days from `updated_at`.
+- `InviteController` accepts it: an existing account just joins, and a new one sets a password.
+
+**OneAuth staff SSO** (`WscStaffSso`)
+
+- Sign-in uses OIDC plus a signed provisioning JWT (`POST /auth/wsc/provision`) carrying `sub=staff:<id>` and a role.
+- Linking: by `wsc_sub`, else by email. The user is flagged `managed_by_wsc`, and the panel then refuses local role changes for them.
+- Back-channel logout is supported.
+
+**Approvals**
+
+- `ApprovalService::gate` holds an action for a second approver when the role grant is `+approval` and the organisation setting is on.
+- Panel 1.64.0 (`feat/attention-approvals`, merged while this was written) added the Approval Center, `approvals.view`, `approvals.configure`, `attention.*` and `ssh.super_access`.
+
+**SSH access** (`docs/ssh-access/PLAN.md`)
+
+- 15 `ssh.*` permissions: request, assign, approve, extend, revoke, policies, emergency, and connect web/ssh/sftp.
+- Time-boxed grants with an event log.
+
+**Service account**
+
+- `php artisan enterprise:service-account` creates a *user* (`cloud-admin-enterprise@service.invalid`) with role `enterprise_service` in the staff organisation, plus an API token.
+- It shows in Users & Teams next to the people.
+
+**Project access**
+
+- `project_members` (owner, developer, viewer) and `application_members` (the `assigned` constraint).
+
+### 1.2 WorkSuite Cloud / OneAuth (`worksuite-cloud`, Hono API)
+
+**Identities: two populations**
+
+- Customers:
+  - `wscloud_customer_users`, with a BIGINT id that becomes the OIDC `sub` (a bare number).
+  - Statuses: INVITED, ACTIVE, SUSPENDED.
+  - MFA: TOTP, recovery codes and passkeys (013), plus federated Google, Microsoft, Apple and Facebook (040/041).
+- Staff:
+  - `wscloud_admins`, with `sub = staff:<id>`.
+  - The admin MFA and passkey tables (086).
+- `wscloud_identity_links` joins a staff row and a customer row.
+
+**Organisations**
+
+- `wscloud_accounts` (PERSONAL or BUSINESS) and `wscloud_account_members` (role OWNER, ADMIN or MEMBER; status ACTIVE or SUSPENDED).
+- Organisation rules live in `routes/portal/members.ts`: only an owner manages owners, and the last owner is kept.
+- Partners: `wscloud_partner_users` with 7 roles, and `wscloud_partner_access`.
+- There are no teams or groups.
+
+**Invitations**
+
+- Table `wscloud_invitations` (026).
+- Statuses: PENDING, ACCEPTED, REVOKED and EXPIRED.
+- Tokens are stored as an HMAC and last 7 days.
+- Endpoints exist for invite, resend (with a 60 s throttle), revoke, accept, decline, lookup-by-token and accept-new.
+- Duplicate invitations and duplicate members are refused.
+- Sign-in and sign-up give the same answer whether or not an account exists, so they don't reveal which emails have accounts.
+
+**OIDC**
+
+- Client table: `wscloud_oauth_clients`, extended over migrations 009 → 092.
+- Scopes include `wsc_orgs`, `wsc_staff` and `wsc_tenants`.
+- Claims:
+  - Customers get `wsc_orgs` (id, name, type, role, url).
+  - Staff get `wsc_roles`, `wsc_app` and `wsc_app_role`.
+  - Some at+jwt resources get `tenant_id`.
+  - **No token carries a customer's per-app role or permissions.**
+
+**Staff app access**
+
+- Table `wscloud_admin_app_access(admin_id, app_id, role)`, using each app's own role codes (from `wscloud_launcher_apps.roles`).
+- Delivered through a signed provisioning outbox (`staffApps.ts`).
+- `IMPLIED_ROLES` gives **every Cloud Admin SUPER_ADMIN the Panel role `super_admin`** without a grant row. The same applies to aistudio, updates and licenses.
+
+**Cloud Admin's own RBAC**
+
+- Tables: `wscloud_admin_roles` and `wscloud_admin_role_permissions`.
+- Built-in roles: SUPER_ADMIN (locked), ADMIN, SUPPORT and VIEWER, plus custom roles.
+- About 70 permission keys, checked with `need()` in 158 places.
+- About 15 hard-coded `SUPER_ADMIN` decision points.
+
+**Launcher and entitlements**
+
+- Launcher endpoints:
+  - `GET /launcher/v1/apps` is public and not filtered per person.
+  - `GET /api/v1/me/apps` is per person.
+- Customer entitlements are organisation-level:
+  - `wscloud_account_apps` turns an app on or off.
+  - A signed entitlements document comes from `GET /api/v1/entitlements`.
+  - Customers have no per-app role.
+
+**Audit**
+
+- `wscloud_audit_log` records admin and role changes, app access, invitations and members.
+- It is not tamper-evident.
+
+**Missing**
+
+- An authorization or decision endpoint.
+- A permission catalogue per app.
+- Groups and resource scopes.
+- A service-account principal, other than `client_credentials` clients.
+
+### 1.3 Enterprise Server (`LHCP`, CodeIgniter 4)
+
+This app has the most mature IAM of the three.
+
+**Data model**
+
+- Core tables: `roles` (with `parent_id` inheritance and `is_system`), `permissions` (`module.feature.action`), `role_permissions` and `user_roles`.
+  - `user_roles` carries an `org_id`, so roles can be granted per company.
+- Per-user overrides: `user_permissions`, with allow/deny, `expires_at` and `scope`.
+- Catalogue: `permission_features` and `permission_aliases`, with risk, implies and deprecation.
+- Governance: `permission_approvals`, `permission_reviews` and `permission_changes`. The last is an append-only change log with revert.
+
+**Size and registration**
+
+- About 1,270 permission slugs across about 99 modules.
+- Each module registers through its own migrations, plus `Config/PermissionManifest.php` (5 modules).
+- 26 module `RoleManifest.php` templates are managed by `php spark roles:templates`, which runs as a dry run unless `--apply`:
+  - `--sync` never grants.
+  - `--import` grants only the non-sensitive permissions unless `--authorize` is given.
+
+**Evaluation** (`Core/Libraries/Rbac.php`)
+
+- Effective permissions combine roles, their ancestors, directory groups and personal allows, then apply group denies and personal denies.
+- The `super-admin` role becomes `*`.
+- Data scopes: own, branch, company and all.
+
+**Guards**
+
+- `GrantCeiling`: nobody hands out more than they hold.
+- `AccountGuards`: no suspending the last administrator, no acting on someone who outranks you, and at least two `permissions.manage` holders per company.
+- `auth:break-glass` gives console-only recovery.
+
+**UI**
+
+- Permission Manager: matrix, roles, users, simulator, audit, approvals, reviews, compare and bulk (`web/src/pages/permissions/`).
+- `UserIamTabs` and `OverrideEditor`.
+
+**Pickable** (`Core/Libraries/Pickable.php`)
+
+- Hides suspended users and leavers in every picker.
+
+**OneAuth**
+
+- OIDC sign-in (`CloudOidc`) with `wsc_orgs`. Linking is never automatic.
+- Seat sync maps the Cloud role owner/admin → `admin` and member → `user`.
+- `auth_wscloud_policy` is one of local, optional, preferred or required.
+- **No roles or permissions come from the token.**
+
+---
+
+## 2. Gap table (spec section → state today)
+
+P = Panel, C = worksuite-cloud (OneAuth / Cloud Admin), E = Enterprise Server.
+
+| Spec | State | Where |
+|---|---|---|
+| §1 Navigation | Partial | P: Users & Teams only. **Phase 1 adds Role Manager.** Permission Manager, Access Management and Security are spread over Settings, SSH and Approvals. |
+| §2 Users & Teams dashboard | **Done (phase 1)** | P: stat cards, tabs, search, role filter and CSV export (`UserController::stats/export`, `iam/UsersTeams.tsx`). Saved views come from the shared DataTable. Bulk actions and the application filter are not built. |
+| §3 SSO invite wizard (look up a OneAuth account) | Missing | P: invites by email only. C: has invitation lookup and accept-new, but only for organisation membership. |
+| §4 Invitation statuses | Partial | P: invited, active or suspended, from one `invite_token_hash`, with no expiry state shown. C: PENDING, ACCEPTED, REVOKED and EXPIRED (026). Nobody has Sent, Failed or Awaiting approval. |
+| §5 Role Manager | **Done (phase 1)**, partial vs. spec | P: `iam/RoleManager.tsx` has the System/Template/Custom badges and create, duplicate, edit, archive and delete. Import, export, compare, revision history and several roles per person are missing. E has all of these but import/export. |
+| §6 Permission matrix | **Done (phase 1)** for P | P: `PermissionCatalog` + `config/iam.php` give modules × actions, "N of M enabled", Select all / Clear, and reach and approval per cell. E has its own matrix. C has none for apps. |
+| §7 Resource-level scopes | Partial | P: `own_org` and `assigned` constraints plus `project_members`. E: company scope plus own/branch/company/all data scopes. C: none. |
+| §8 SSH + approval matrix | Mostly there (P) | P: `ssh.*`, `+approval` grants and SSH policies. 1.64.0 added `ssh.super_access` (Super Admin without approval, task or time limit). |
+| §9 User details page | **Done (phase 1)**, partial | P: Overview, Roles, Permissions, Apps, Security and Activity. Resources, invitation history and approval history are not shown yet. |
+| §10 Architecture split | Partial | C: OneAuth = identity, Cloud Admin = staff and organisations. No authorization service. |
+| §11 Permission registration | Missing centrally | E: manifests + `permissions:sync` (local). P: `config/rbac.php` (local). C: only role-code lists per launcher app. |
+| §12 Overrides (Inherit/Allow/Deny) | E only | E: `user_permissions` + `OverrideEditor`. P: none. |
+| §13 Attention/approval automation | In progress | P: Attention Center and Approval Center shipped in 1.64.0. The IAM-specific rules (invite reminders, privileged user without MFA, inactive 30 days) are not built. |
+| §14 API | Partial | P now has `GET /users`, `/users/stats`, `/users/export`, `/users/{id}`, `/roles*`, `POST /roles/{n}/archive` and `GET /permissions`. `authorization/check`, `permissions/sync` and `effective-permissions` are missing. |
+| §15 Tables | Partial | Each app has its own roles and permissions tables. There is no `applications`/`application_modules` registry and no teams, `access_requests` or `authorization_audit_logs` tables. |
+| §16 Shared components | Missing | Each app has its own. Phase 1 builds the Panel set (PermissionMatrix, UsersTeams, UserDetails) so it can be lifted into `@worksuite/react` later. |
+| §17 Migration + security audit | Started | See §7 (Security findings). |
+
+---
+
+## 3. Where authorization should live
+
+**Recommendation:** worksuite-cloud owns the *catalogue* and the *assignments*. Each app keeps the *decision* locally.
+
+### worksuite-cloud
+
+worksuite-cloud already holds:
+
+- the identities;
+- the organisations;
+- staff app access (`wscloud_admin_app_access`);
+- the provisioning outbox;
+- the only cross-app RBAC with a UI (Cloud Admin roles).
+
+Extend it with:
+
+1. A **Permission Registry**. Apps push `{application, version, modules[], permissions[], role_templates[]}` (§4).
+2. **App role assignments for customers as well as staff.** Generalise `wscloud_admin_app_access(admin_id, app_id, role)` into `app_role_assignments(principal, org, app, role, scope)`.
+3. A **change feed**. Use the existing provisioning outbox with new events (`role.upsert`, `assignment.upsert`, `assignment.revoke`), signed like the staff provisioning JWT. Each app applies changes through its own writers, so local guards and audit still run.
+
+### Each app
+
+Each app keeps evaluating permissions in-process:
+
+- Panel: `Authorizer`
+- Enterprise Server: `Rbac` + `GrantCeiling`
+
+**Why not a central `POST /authorization/check` on every request:**
+
+- it adds latency and becomes a single point of failure for every app;
+- Enterprise Server runs on customer premises and must work offline.
+
+A central check endpoint can still exist for low-volume callers, such as the API gateway and the launcher.
+
+### Identity
+
+- Keep one WorkSuite principal id.
+- OneAuth already emits distinct `sub` formats: `staff:<id>` for staff, `<id>` for customers, and `client_id` for services.
+- The registry should key everything by `(issuer, sub)`, which is what apps already store as `wsc_sub` or `wscloud_identity_links`.
+- Unifying staff and customer tables is not required for this plan.
+
+---
+
+## 4. Permission-registration contract (proposal)
+
+An app pushes its catalogue on deploy or install. A CI step can do it, or the app calls `POST /api/v1/applications/{app_id}/permissions/sync` with a client-credentials token whose scope is `oneauth.registry.write`.
+
+```json
+{
+  "application": "worksuite-cloudpanel",
+  "version": "1.65.0",
+  "modules": [{ "key": "servers", "label": "Servers", "order": 20 }],
+  "permissions": [
+    { "name": "servers.view", "module": "servers", "action": "view", "label": "View servers & agents",
+      "risk": "low", "constraints": ["all", "own_org", "assigned", "read"] },
+    { "name": "ssh.connect.ssh", "module": "ssh", "action": "connect_ssh", "label": "External SSH", "risk": "high" }
+  ],
+  "role_templates": [
+    { "key": "devops", "label": "DevOps Engineer", "kind": "template", "scope": "platform",
+      "grants": { "servers.view": "all", "terminal": "all+approval" } }
+  ],
+  "deprecated": [{ "name": "old.perm", "alias_of": "new.perm" }]
+}
+```
+
+**Rules**
+
+- Names are stable `module.action` or `module.feature.action` strings. They are never reused after deprecation, and an alias keeps an old name working.
+- New permissions are **denied by default** to every role except the app's system admin role.
+- The registry records the version and diff. Template changes are queued for review, like Enterprise Server's `module_role_reviews`, and are never auto-granted.
+- Each app's source of truth stays in its repo:
+  - Panel: `config/rbac.php` + `config/iam.php`.
+  - Enterprise Server: the PermissionManifests and RoleManifests.
+  - The sync is generated from them, so nobody edits permissions in two places.
+- The Panel's `config/iam.php` `placement` (module, action, label) is already this shape. Enterprise Server's `permissions:registry` command already generates a catalogue.
+
+---
+
+## 5. Phases and rollout order
+
+| Phase | Scope | App(s) |
+|---|---|---|
+| **1 (this PR)** | Users & Teams overview, Role Manager, permission matrix, user details, and server-side guards: no escalation, last Super Admin, protected system roles. | Panel |
+| 2 | Panel: invite wizard (look up a OneAuth account first; §3), invitation statuses including expiry, revoke and failed delivery (§4), bulk actions, per-user Allow/Deny overrides (Enterprise Server's evaluation order), effective-permissions explainer, role revision history, export/import of a role as JSON. | Panel |
+| 3 | worksuite-cloud: Permission Registry tables and the sync endpoint, customer app-role assignments, registry UI in Cloud Admin, change feed via the provisioning outbox. Panel and Enterprise Server push their catalogues read-only, with no enforcement change. | C, P, E |
+| 4 | Assignments flow from OneAuth to apps. Panel first: staff are already provisioned, so this generalises `managed_by_wsc` from a role code to a role plus scopes. Then Enterprise Server: generalise SeatSync's owner/admin/member mapping, applied through `RoleAssignments` so `GrantCeiling` and `ChangeLog` still run. | P, E |
+| 5 | Shared components move into `@worksuite/react`: UserManagementTable, PermissionMatrix, RoleManager, UserDetailsLayout, EffectivePermissionViewer, AuditTimeline. Then the rollout to the other apps, in this order: AI Studio, Downloads/Update Center, Developer Portal (staff-only apps already on the outbox), Mail, Desk, IoT, Finance admin, then the business apps that live inside Enterprise Server (CRM, HR, Payroll, POS, Inventory, …), which inherit from Enterprise Server. | all |
+| 6 | Attention rules for IAM (§13): invite reminders, privileged user without MFA, inactive staff for 30 days, excessive permissions, temporary grants expiring. These build on the 1.64.0 Attention Center. | P, then C |
+
+---
+
+## 6. Owner decisions (D-list, with recommendations)
+
+**Owner, 2026-12-02: "accept all" — D1–D10 accepted as recommended below.**
+
+1. **D1: where the central registry lives.**
+   - Recommend: worksuite-cloud (OneAuth / Cloud Admin) owns the catalogue and assignments, and apps keep deciding locally (§3).
+   - Rejected: a new standalone authz service, which would mean another deploy and another single point of failure.
+2. **D2: Cloud Admin SUPER_ADMIN implies Panel `super_admin`** (`IMPLIED_ROLES.panel`).
+   - Recommend: stop the implication.
+   - Give Panel Super Admin through an explicit app-access row instead, and keep implied access at most as `viewer`.
+   - This is the likely source of the "Super Admin (7 people)" in the screenshot.
+3. **D3: service accounts.**
+   - Recommend: mark them as a separate principal type. Phase 1 already flags the `enterprise_service` role and `*.invalid` emails as "Service" in the UI and counts them separately.
+   - Phase 2 should move them out of `memberships` into a `service_accounts` table that has an owner, a rotation date and no sign-in.
+4. **D4: several roles per person.**
+   - Recommend: yes, in phase 2/3, using union semantics (most permissive grant; approval kept if any role needs it).
+   - Enterprise Server already does this. The Panel stores one role per membership today.
+5. **D5: archived custom roles.**
+   - Phase 1 behaviour: people who hold an archived role keep it, but it can't be given again or edited.
+   - Alternative: block archiving while anyone holds the role, as delete does. Recommend keeping the phase 1 behaviour.
+6. **D6: reach ranking for the escalation guard.**
+   - Phase 1 treats `all` and `own_org` as the same reach, because cross-tenant power comes from a *platform* role's scope, and that is checked separately. `assigned` and `read` rank lower.
+   - Recommend keeping this.
+7. **D7: who may manage staff.**
+   - Today only `super_admin`, plus `owner` within its own organisation, hold `users.manage`; Infrastructure Admin and DevOps can't manage people.
+   - Recommend adding a "People admin" template (users.manage plus read-only operations) so day-to-day user admin doesn't need a Super Admin.
+8. **D8: OneAuth-provisioned role changes and the last Super Admin.**
+   - Today a OneAuth disable or role push can demote or suspend the Panel's last local Super Admin, because the provisioning path bypasses the new guard.
+   - Recommend allowing it (revocation must win), but raising an attention case and keeping `php artisan` break-glass, mirroring Enterprise Server's `auth:break-glass`.
+9. **D9: invitation lifetime.**
+   - Panel: 14 days from `updated_at`, so any update restarts the clock.
+   - OneAuth: 7 days.
+   - Recommend 7 days everywhere, with an explicit `invite_expires_at` (phase 2).
+10. **D10: Classic and Pro themes.**
+    - The Panel has light/dark (the WorkSuite theme) but no Classic/Pro variant today.
+    - Recommend that the shared components get the variant when they move to `@worksuite/react` (phase 5), rather than the Panel inventing one.
+
+---
+
+## 7. Security findings (§17), from the code only
+
+Severity is a judgement. Findings marked **fixed** are fixed in this PR, with tests in `api/tests/Feature/IamUsersRolesTest.php`.
+
+1. **High (fixed): a customer organisation owner could give a member a staff role.**
+   - `PATCH /users/{id}` and `POST /users/invite` accepted any existing role. With `infra_admin`, `devops` or `viewer` (platform scope), the member would count as staff in `seesAllTenants()` and see every customer.
+   - Now a platform role needs a platform actor. In addition, the actor's own role must cover the role's permissions, reach and approval.
+2. **High (fixed): an owner could remove a Super Admin.**
+   - `DELETE /users/{id}` skipped the "only a Super Admin can change a Super Admin" check that the other member actions had.
+   - Now every member action refuses a target whose role reaches further than the actor's.
+3. **Low (fixed): custom roles could drop an approval or widen a read grant.**
+   - The "grant only what you hold" check compared names only. A staff custom role holding `users.manage` and an approval-gated terminal could create a role with terminal and no approval. Read-only logs could become full logs.
+   - Only Super Admins and custom platform roles with `users.manage` can define roles, so the exposure was small.
+   - Now reach and approval are compared too (`Rbac::uncovered`).
+4. **Medium (fixed): no last-Super-Admin protection.**
+   - Only the last *owner* was protected.
+   - Now demoting, suspending or removing the last active Super Admin returns 409, and that includes removing yourself.
+5. **Medium (open, D2): Super Admin sprawl.**
+   - Every Cloud Admin SUPER_ADMIN is implicitly a Panel `super_admin` (`worksuite-cloud` `api/src/auth/staffApps.ts` `IMPLIED_ROLES`). The same applies to aistudio, updates and licenses.
+   - The count therefore follows Cloud Admin's Super Admin count, and the Panel can't lower it locally: `managed_by_wsc` blocks local changes.
+   - The code doesn't say how many there are. The production count was **not** queried.
+6. **Medium (open, D3): a service account sits among humans.**
+   - `enterprise_service` is a user with a membership in the staff organisation, and its API token lasts 365 days by default.
+   - It shows and counts as a member. Its email is `cloud-admin-enterprise@service.invalid`.
+   - Phase 1 labels it, but it should become its own principal type.
+7. **Medium (open): `seesAllTenants()` reads the *first* membership row.**
+   - It takes the first row of any organisation (`Controller.php`), not the current one.
+   - A person with both a staff membership and a customer membership could be treated as staff, or not, depending on row order.
+   - Fix: use the current organisation's membership (phase 2; it touches every cross-tenant check, so it needs its own PR).
+8. **Low (open): an invited existing user is a member before accepting.**
+   - The membership is created `active` with an invite hash, and `User::membership()` ignores the hash.
+   - An existing account can switch into the organisation before accepting.
+   - Fix in phase 2, with the invitation statuses.
+9. **Low (open): invitation expiry uses `updated_at`.**
+   - Any change, such as a role change, extends the link (`InviteController::membership`). See D9.
+10. **Low (open): a role change for a OneAuth-managed user is refused locally, but provisioning has no guard.**
+    - The provisioning path bypasses the role guards. See D8.
+11. **Info: enforcement is server-side throughout the Panel.**
+    - Checks run through route middleware and `Authorizer`. The UI hides or greys out controls only for convenience.
+    - The Rbac cache lives for one request, and role writes call `flush()`, so no stale authorization cache survives a change.
+12. **Info: duplicate accounts.**
+    - The Panel links OneAuth staff by `wsc_sub`, else by email (case-insensitive). A pre-existing local account with the same email is adopted.
+    - That is acceptable only because OneAuth emails are verified. Enterprise Server deliberately never auto-links.
+    - Recommend a one-off report of Panel users with `managed_by_wsc = false` whose email matches a Cloud admin. Run it in phase 3, against a copy, not production.
+
+---
+
+## 8. Phase 1: what this PR builds (Panel 1.65.0)
+
+**API**
+
+The existing role backend was extended; there is no parallel model.
+
+- `config/iam.php`: system and service roles, matrix actions, and the module placement of every permission. A permission added later without a placement still shows: module = first part of its name, action = the rest. The attention and approvals permissions from 1.64.0 therefore appear without changes.
+- `App\Support\PermissionCatalog`: modules × actions, and the System/Template/Custom kind.
+- `GET /permissions` returns the catalogue.
+- `GET /roles` and `GET /roles/{name}` now include `kind`, `archived`, `service`, `members` and each permission's module and action.
+- `POST /roles/{name}/archive` archives or restores a custom role. The new `roles.archived_at` column comes from migration `2026_12_10_090000`.
+- `GET /users` gains `status=active|invited|suspended` and `search`.
+- New: `GET /users/stats`, `GET /users/export` (CSV, formula-safe, audited) and `GET /users/{id}` (details).
+- Guards:
+  - `Rbac::uncovered` / `roleCovers`;
+  - `UserController::guardAssignable` / `guardOutranks` / `guardLastOwner` (Super Admin);
+  - `RoleController::sync` (reach and approval).
+- Role changes and removals are now written to the audit log.
+
+**Web**
+
+- `pages/admin/iam/UsersTeams.tsx`:
+  - stat cards and tabs (All, Active, Invitations, Suspended);
+  - search, role filter and CSV export;
+  - inline role change and the manage dialog (row actions unchanged).
+- `pages/admin/iam/RoleManager.tsx`:
+  - role list with type tabs, stat cards and badges;
+  - new, duplicate, archive and delete;
+  - the role page with the matrix, a "Reach & approval" panel and a sticky save bar;
+  - system and template roles are read-only.
+- `pages/admin/iam/PermissionMatrix.tsx`:
+  - only the actions each module supports;
+  - "N of M enabled", per-module tri-state, Select all / Clear, and a search box;
+  - permissions the signed-in person lacks are greyed out (the server enforces it anyway).
+- `pages/admin/iam/UserDetails.tsx`: Overview, Roles, Permissions, Apps, Security and Activity, with honest empty states.
+- Navigation: Settings › Role Manager (`/admin/roles`). The old narrow Roles card and the `RoleEditor` modal are gone.
+
+**Deferred to phase 2 or later**
+
+- Invite wizard with OneAuth lookup.
+- Invitation statuses.
+- Overrides.
+- Resource scopes.
+- Several roles per person.
+- Teams.
+- Role revision history, import/export and compare.
+- Bulk actions.
+- The central registry (phase 3).
