@@ -15,7 +15,7 @@ Dates are the dates the work landed on `main`.
 - **Stopped containers show why they stopped.** The container list shows the last exit code next to "exited" (red
   for a non-zero code or an OOM kill), and the container drawer and an Attention case about a container show the last
   exit (code, OOM kill, when), the restart policy, Docker's restart count and the panel's assessment. Servers whose
-  agent is older than 1.59.0 show "Not reported".
+  agent is older than 1.59.0 show "Not reported" (#281).
 - `attention:reclassify-alerts` lists each alert's exit code and restart policy, and names the servers whose agent
   reports no exit code (with the agent version), so the alerts it has to keep can be cleared by updating those agents
   and running it again.
@@ -27,7 +27,7 @@ Dates are the dates the work landed on `main`.
   empty policy from any agent 1.59.0 or newer the same way. Exit code 0 with restart policy "no" or "on-failure"
   resolves as a finished one-shot; a non-zero exit, an OOM kill, or a stopped "always"/"unless-stopped" service stays
   critical with the exit code in the alert. Agents older than 1.59.0 still report nothing, and their containers are
-  judged exactly as before.
+  judged exactly as before (#281).
 
 ## [1.65.2] — 2026-12-02
 
