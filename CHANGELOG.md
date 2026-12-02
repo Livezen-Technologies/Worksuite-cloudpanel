@@ -9,6 +9,12 @@ Dates are the dates the work landed on `main`.
 
 ## [Unreleased]
 
+## [1.65.3] — 2026-12-02
+
+### Changed
+- **The Attention Center is in the Dashboard menu, and the menus are split into labelled sections** (owner, 2026-12-02). Attention no longer has its own rail entry: the Dashboard menu lists Overview and Attention Center (with the open-case count), then Monitoring, Uptime and AI DevOps, then every Attention view (all, mine, critical, by area) and its setup (automation rules, activity logs, settings). The Dashboard rail icon shows the dot when cases are open, and it is lit on every Attention page. Attention URLs are unchanged.
+- The rail is grouped — Overview (Dashboard) · Infrastructure (Deploy, Resources, Hosting) · Operations & security (Security, Operations, Approvals) · Business (Finance, Customers) — with dividers on the rail and captions in the phone menu. The longer section menus have small headings: Deploy (Applications, Containers), Resources (Compute, Data & storage, Networking), Hosting (Domains, Sites & mail, Sales & partners), Finance (Overview, Billing, Setup), Customers (Customers, Directory) and Settings (People & access, Panel). No page was removed or renamed.
+
 ## [1.65.2] — 2026-12-02
 
 ### Changed
