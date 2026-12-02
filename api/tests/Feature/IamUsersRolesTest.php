@@ -30,15 +30,16 @@ class IamUsersRolesTest extends TestCase
     public function test_an_admin_cannot_give_a_role_with_more_access_than_their_own(): void
     {
         [$org, $super, $admin] = $this->peopleAdmin();
-        [$dev] = $this->member($org, 'viewer');
         $this->api($super)->postJson('/api/v1/roles', ['label' => 'Reader', 'scope' => 'platform', 'permissions' => [['name' => 'logs.view', 'constraint' => 'read']]])->assertCreated();
+        $this->api($super)->postJson('/api/v1/roles', ['label' => 'Auditor', 'scope' => 'platform', 'permissions' => [['name' => 'audit.view', 'constraint' => 'read']]])->assertCreated();
+        [$dev] = $this->member($org, 'custom_auditor');
 
         // Billing Manager holds billing.manage, DevOps holds servers.manage: the people admin has neither.
         $this->api($admin)->patchJson("/api/v1/users/{$dev->id}", ['role' => 'billing'])->assertForbidden();
         $this->api($admin)->patchJson("/api/v1/users/{$dev->id}", ['role' => 'devops'])->assertForbidden();
         $this->api($admin)->patchJson("/api/v1/users/{$dev->id}", ['role' => 'super_admin'])->assertForbidden();
         $this->api($admin)->postJson('/api/v1/users/invite', ['email' => 'new@example.test', 'role' => 'billing'])->assertForbidden();
-        $this->assertSame('viewer', Membership::allTenants()->where('user_id', $dev->id)->value('role'));
+        $this->assertSame('custom_auditor', Membership::allTenants()->where('user_id', $dev->id)->value('role'));
 
         // A read-only role is inside what the people admin holds.
         $this->api($admin)->patchJson("/api/v1/users/{$dev->id}", ['role' => 'custom_reader'])->assertOk()->assertJsonPath('data.role', 'custom_reader');
@@ -161,8 +162,9 @@ class IamUsersRolesTest extends TestCase
         $this->assertEqualsCanonicalizing(['view', 'manage'], array_column($servers['permissions'], 'action'));
 
         // A permission added later without a placement still lands in a sensible module.
-        Permission::create(['name' => 'attention.view', 'label' => 'Attention Center: see cases', 'group' => 'Attention']);
-        $mod = collect($this->api($token)->getJson('/api/v1/permissions')->json('data.modules'))->firstWhere('key', 'attention');
+        Permission::create(['name' => 'widgets.view', 'label' => 'Widgets: see them', 'group' => 'Widgets']);
+        $mod = collect($this->api($token)->getJson('/api/v1/permissions')->json('data.modules'))->firstWhere('key', 'widgets');
+        $this->assertSame('Widgets', $mod['label']);
         $this->assertSame('view', $mod['permissions'][0]['action']);
     }
 

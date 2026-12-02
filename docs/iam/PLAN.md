@@ -66,7 +66,7 @@ Phase 1 of this plan (Panel only) ships in the same pull request. See §8.
 **Approvals**
 
 - `ApprovalService::gate` holds an action for a second approver when the role grant is `+approval` and the organisation setting is on.
-- The `feat/attention-approvals` branch (1.64.0) adds the Approval Center, `approvals.view`, `approvals.configure`, `attention.*` and `ssh.super_access`.
+- Panel 1.64.0 (`feat/attention-approvals`, merged while this was written) added the Approval Center, `approvals.view`, `approvals.configure`, `attention.*` and `ssh.super_access`.
 
 **SSH access** (`docs/ssh-access/PLAN.md`)
 
@@ -219,12 +219,12 @@ P = Panel, C = worksuite-cloud (OneAuth / Cloud Admin), E = Enterprise Server.
 | §5 Role Manager | **Done (phase 1)**, partial vs. spec | P: `iam/RoleManager.tsx` has the System/Template/Custom badges and create, duplicate, edit, archive and delete. Import, export, compare, revision history and several roles per person are missing. E has all of these but import/export. |
 | §6 Permission matrix | **Done (phase 1)** for P | P: `PermissionCatalog` + `config/iam.php` give modules × actions, "N of M enabled", Select all / Clear, and reach and approval per cell. E has its own matrix. C has none for apps. |
 | §7 Resource-level scopes | Partial | P: `own_org` and `assigned` constraints plus `project_members`. E: company scope plus own/branch/company/all data scopes. C: none. |
-| §8 SSH + approval matrix | Mostly there (P) | P: `ssh.*`, `+approval` grants and SSH policies. The `feat/attention-approvals` branch adds `ssh.super_access` (Super Admin without approval, task or time limit). |
+| §8 SSH + approval matrix | Mostly there (P) | P: `ssh.*`, `+approval` grants and SSH policies. 1.64.0 added `ssh.super_access` (Super Admin without approval, task or time limit). |
 | §9 User details page | **Done (phase 1)**, partial | P: Overview, Roles, Permissions, Apps, Security and Activity. Resources, invitation history and approval history are not shown yet. |
 | §10 Architecture split | Partial | C: OneAuth = identity, Cloud Admin = staff and organisations. No authorization service. |
 | §11 Permission registration | Missing centrally | E: manifests + `permissions:sync` (local). P: `config/rbac.php` (local). C: only role-code lists per launcher app. |
 | §12 Overrides (Inherit/Allow/Deny) | E only | E: `user_permissions` + `OverrideEditor`. P: none. |
-| §13 Attention/approval automation | In progress | P: `feat/attention-approvals` (1.64.0). The IAM-specific rules (invite reminders, privileged user without MFA, inactive 30 days) are not built. |
+| §13 Attention/approval automation | In progress | P: Attention Center and Approval Center shipped in 1.64.0. The IAM-specific rules (invite reminders, privileged user without MFA, inactive 30 days) are not built. |
 | §14 API | Partial | P now has `GET /users`, `/users/stats`, `/users/export`, `/users/{id}`, `/roles*`, `POST /roles/{n}/archive` and `GET /permissions`. `authorization/check`, `permissions/sync` and `effective-permissions` are missing. |
 | §15 Tables | Partial | Each app has its own roles and permissions tables. There is no `applications`/`application_modules` registry and no teams, `access_requests` or `authorization_audit_logs` tables. |
 | §16 Shared components | Missing | Each app has its own. Phase 1 builds the Panel set (PermissionMatrix, UsersTeams, UserDetails) so it can be lifted into `@worksuite/react` later. |
@@ -319,7 +319,7 @@ An app pushes its catalogue on deploy or install. A CI step can do it, or the ap
 | 3 | worksuite-cloud: Permission Registry tables and the sync endpoint, customer app-role assignments, registry UI in Cloud Admin, change feed via the provisioning outbox. Panel and Enterprise Server push their catalogues read-only, with no enforcement change. | C, P, E |
 | 4 | Assignments flow from OneAuth to apps. Panel first: staff are already provisioned, so this generalises `managed_by_wsc` from a role code to a role plus scopes. Then Enterprise Server: generalise SeatSync's owner/admin/member mapping, applied through `RoleAssignments` so `GrantCeiling` and `ChangeLog` still run. | P, E |
 | 5 | Shared components move into `@worksuite/react`: UserManagementTable, PermissionMatrix, RoleManager, UserDetailsLayout, EffectivePermissionViewer, AuditTimeline. Then the rollout to the other apps, in this order: AI Studio, Downloads/Update Center, Developer Portal (staff-only apps already on the outbox), Mail, Desk, IoT, Finance admin, then the business apps that live inside Enterprise Server (CRM, HR, Payroll, POS, Inventory, …), which inherit from Enterprise Server. | all |
-| 6 | Attention rules for IAM (§13): invite reminders, privileged user without MFA, inactive staff for 30 days, excessive permissions, temporary grants expiring. These build on `feat/attention-approvals`. | P, then C |
+| 6 | Attention rules for IAM (§13): invite reminders, privileged user without MFA, inactive staff for 30 days, excessive permissions, temporary grants expiring. These build on the 1.64.0 Attention Center. | P, then C |
 
 ---
 
@@ -413,7 +413,7 @@ Severity is a judgement. Findings marked **fixed** are fixed in this PR, with te
 
 The existing role backend was extended; there is no parallel model.
 
-- `config/iam.php`: system and service roles, matrix actions, and the module placement of every permission. A permission added later without a placement still shows: module = first part of its name, action = the rest. The attention and approvals permissions from `feat/attention-approvals` therefore appear without changes.
+- `config/iam.php`: system and service roles, matrix actions, and the module placement of every permission. A permission added later without a placement still shows: module = first part of its name, action = the rest. The attention and approvals permissions from 1.64.0 therefore appear without changes.
 - `App\Support\PermissionCatalog`: modules × actions, and the System/Template/Custom kind.
 - `GET /permissions` returns the catalogue.
 - `GET /roles` and `GET /roles/{name}` now include `kind`, `archived`, `service`, `members` and each permission's module and action.
