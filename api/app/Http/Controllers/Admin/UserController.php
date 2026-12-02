@@ -92,15 +92,9 @@ class UserController extends Controller
         $m = Membership::with('user')->where('user_id', $id)->firstOrFail();
         $user = $m->user;
         $role = Role::where('name', $m->role)->first();
-        $rbac = app(Rbac::class);
-        $grants = $rbac->matrix()[$m->role] ?? [];
-        $perms = \App\Models\Permission::whereIn('name', array_keys($grants))->orderBy('name')->get(['name', 'label'])
-            ->map(function ($p) use ($grants) {
-                [$module, $moduleLabel, $action, $cell] = PermissionCatalog::place($p->name, $p->label);
-
-                return ['name' => $p->name, 'label' => $p->label, 'module' => $module, 'module_label' => $moduleLabel, 'action' => $action, 'cell' => $cell,
-                    'constraint' => $grants[$p->name]['constraint'], 'requires_approval' => $grants[$p->name]['requires_approval'], 'source' => 'role'];
-            })->values();
+        $perms = collect(self::explain($m)['permissions'])->filter(fn ($p) => $p['effective'] !== null)
+            ->map(fn ($p) => ['name' => $p['name'], 'label' => $p['label'], 'module' => $p['module'], 'module_label' => $p['module_label'], 'action' => $p['action'], 'cell' => $p['cell'],
+                'constraint' => $p['effective']['constraint'], 'requires_approval' => $p['effective']['requires_approval'], 'source' => $p['source']])->values();
         $projects = \DB::table('project_members')->join('projects', 'projects.id', '=', 'project_members.project_id')
             ->where('project_members.user_id', $id)->where('projects.organization_id', $m->organization_id)
             ->orderBy('projects.name')->get(['projects.id', 'projects.name', 'project_members.role', 'project_members.created_at']);
@@ -132,7 +126,9 @@ class UserController extends Controller
                 'sessions' => $sessions, 'ssh_access' => $ssh,
             ],
             'activity' => $activity,
-            'can_manage' => $request->user()->id !== $id && app(Rbac::class)->roleCovers($request->user()->roleName(), $m->role) && ! $user->managed_by_wsc,
+            'can_manage' => $request->user()->id !== $id && $this->outranks($request, $m) && ! $user->managed_by_wsc,
+            'can_override' => $request->user()->id !== $id && $this->outranks($request, $m) && ! self::isService($m),
+            'overrides' => count(app(Rbac::class)->overrides($m->organization_id, $m->user_id)),
         ]);
     }
 
@@ -308,9 +304,20 @@ class UserController extends Controller
         if ($role->scope === 'platform' && ! $this->seesAllTenants($request)) {
             throw ApiException::forbidden('Only platform staff can give a staff role.');
         }
-        if (! app(Rbac::class)->roleCovers($actor, $roleName)) {
+        if (Rbac::notCovered($request->user()->effectivePermissions(), app(Rbac::class)->matrix()[$roleName] ?? []) !== []) {
             throw ApiException::forbidden('You can’t give a role with more access than your own ('.$role->label.').');
         }
+    }
+
+    /** Whether the actor's effective permissions cover everything the member effectively holds (role plus overrides). */
+    private function outranks(Request $request, Membership $membership): bool
+    {
+        if ($membership->role === 'super_admin' && $request->user()->roleName() !== 'super_admin') {
+            return false;
+        }
+        $target = app(Rbac::class)->effective($membership->organization_id, $membership->user_id, $membership->role);
+
+        return Rbac::notCovered($request->user()->effectivePermissions(), $target) === [];
     }
 
     /** Nobody acts on a member whose role reaches further than their own (a Super Admin by an owner, and so on). */
@@ -320,7 +327,7 @@ class UserController extends Controller
         if ($membership->role === 'super_admin' && $actor !== 'super_admin') {
             throw ApiException::forbidden('Only a Super Admin can change a Super Admin.');
         }
-        if (! app(Rbac::class)->roleCovers($actor, $membership->role)) {
+        if (! $this->outranks($request, $membership)) {
             throw ApiException::forbidden('This member’s role has more access than yours; ask someone with at least the same access.');
         }
     }
@@ -331,9 +338,149 @@ class UserController extends Controller
         if ($membership->role === 'owner' && $newRole !== 'owner' && Membership::where('role', 'owner')->count() <= 1) {
             throw ApiException::conflict('An organisation needs at least one owner.');
         }
-        if ($membership->role === 'super_admin' && $newRole !== 'super_admin' && $membership->status === 'active' && ! $membership->invite_token_hash
-            && Membership::allTenants()->where('role', 'super_admin')->where('status', 'active')->whereNull('invite_token_hash')->count() <= 1) {
+        if ($membership->role === 'super_admin' && $newRole !== 'super_admin' && self::isFullSuperAdmin($membership) && self::fullSuperAdmins() <= 1) {
             throw ApiException::conflict('This is the last active Super Admin. Make someone else a Super Admin first.');
         }
+    }
+
+    /**
+     * Active, accepted Super Admin memberships that can still manage people (no unexpired Deny of users.manage):
+     * the platform must keep at least one, or nobody could undo a mistake without the console.
+     */
+    private static function fullSuperAdmins(): int
+    {
+        return Membership::allTenants()->where('role', 'super_admin')->where('status', 'active')->whereNull('invite_token_hash')
+            ->whereNotExists(fn ($q) => self::deniesUsersManage($q->selectRaw('1')->from('user_permission_overrides as o')
+                ->whereColumn('o.organization_id', 'memberships.organization_id')->whereColumn('o.user_id', 'memberships.user_id')))
+            ->count();
+    }
+
+    private static function isFullSuperAdmin(Membership $m): bool
+    {
+        return $m->role === 'super_admin' && $m->status === 'active' && ! $m->invite_token_hash
+            && ! self::deniesUsersManage(\DB::table('user_permission_overrides as o')->where('o.organization_id', $m->organization_id)->where('o.user_id', $m->user_id))->exists();
+    }
+
+    private static function deniesUsersManage($q)
+    {
+        return $q->where('o.permission', 'users.manage')->where('o.effect', 'deny')
+            ->where(fn ($w) => $w->whereNull('o.expires_at')->orWhere('o.expires_at', '>', now()));
+    }
+
+    private static function isService(Membership $m): bool
+    {
+        return in_array($m->role, config('iam.service_roles'), true);
+    }
+
+    /**
+     * Effective Permissions: every permission with what the role gives, the person's override and the result, and
+     * why (Rbac::evaluate). Expired overrides are left out: they no longer count.
+     */
+    private static function explain(Membership $m): array
+    {
+        $rbac = app(Rbac::class);
+        $staff = $rbac->scopeOf($m->role) === 'platform';
+        $ceiling = $rbac->customerCeiling();
+        $names = \App\Models\User::whereIn('id', collect($rbac->overrides($m->organization_id, $m->user_id))->pluck('created_by')->filter()->unique())->pluck('name', 'id');
+        $rows = \App\Models\Permission::orderBy('name')->get(['name', 'label'])->map(function ($p) use ($rbac, $m, $staff, $ceiling, $names) {
+            [$module, $moduleLabel, $action, $cell] = PermissionCatalog::place($p->name, $p->label);
+            $e = $rbac->evaluate($m->organization_id, $m->user_id, $m->role, $p->name);
+            $o = $e['override'];
+
+            return ['name' => $p->name, 'label' => $p->label, 'module' => $module, 'module_label' => $moduleLabel, 'action' => $action, 'cell' => $cell,
+                'role_grant' => $e['role_grant'], 'effective' => $e['grant'], 'source' => $e['source'], 'reason' => $e['reason'],
+                'override' => $o ? ['effect' => $o['effect'], 'constraint' => $o['constraint'], 'requires_approval' => (bool) $o['requires_approval'], 'reason' => $o['reason'],
+                    'expires_at' => $o['expires_at'] ? \Illuminate\Support\Carbon::parse($o['expires_at'])->toIso8601ZuluString() : null,
+                    'set_by' => $names[$o['created_by']] ?? null, 'updated_at' => $o['updated_at'] ? \Illuminate\Support\Carbon::parse($o['updated_at'])->toIso8601ZuluString() : null] : null,
+                'role_only' => Rbac::roleOnly($p->name), 'outside_entitlement' => ! $staff && ! isset($ceiling[$p->name]) && ! $e['role_grant']];
+        });
+
+        return [
+            'user_id' => $m->user_id, 'role' => $m->role, 'role_scope' => $rbac->scopeOf($m->role), 'service_account' => self::isService($m),
+            'managed_by_wsc' => (bool) $m->user?->managed_by_wsc,
+            'order' => ['platform restriction', 'organisation / app entitlement', 'explicit deny', 'personal allow', 'role'],
+            'summary' => [
+                'effective' => $rows->whereNotNull('effective')->count(), 'from_role' => $rows->where('source', 'role')->count(),
+                'allowed' => $rows->where('source', 'allow')->count(), 'denied' => $rows->where('source', 'deny')->count(), 'total' => $rows->count(),
+            ],
+            'permissions' => $rows->values()->all(),
+        ];
+    }
+
+    /** GET /users/{id}/effective-permissions: the Effective Permissions view. */
+    public function effective(Request $request, string $id)
+    {
+        $m = Membership::with('user')->where('user_id', $id)->firstOrFail();
+
+        return $this->data(self::explain($m) + ['can_override' => $request->user()->id !== $id && $this->outranks($request, $m) && ! self::isService($m)]);
+    }
+
+    /**
+     * PUT /users/{id}/overrides/{permission}: Inherit (remove the override), Allow or Deny one permission for one person.
+     * Guards: never yourself, never someone who outranks you, never a service account; an Allow can't exceed what you
+     * hold yourself, can't add a role-only permission, can't cross the customer entitlement boundary and can't be
+     * given to an account managed in WorkSuite Cloud (a Deny can: restricting is always safe); the last Super Admin
+     * who can manage people keeps users.manage.
+     */
+    public function override(Request $request, string $id, string $permission)
+    {
+        $data = $request->validate([
+            'effect' => 'required|in:inherit,allow,deny',
+            'constraint' => ['nullable', 'required_if:effect,allow', \Illuminate\Validation\Rule::in(RoleController::CONSTRAINTS)],
+            'requires_approval' => 'boolean',
+            'reason' => 'required_unless:effect,inherit|nullable|string|min:3|max:300',
+            'expires_at' => 'nullable|date|after:now',
+        ]);
+        \App\Models\Permission::where('name', $permission)->firstOrFail();
+        if ($id === $request->user()->id) {
+            throw ApiException::conflict('You can’t change your own permissions; ask another administrator.');
+        }
+        $m = Membership::with('user')->where('user_id', $id)->firstOrFail();
+        $this->guardOutranks($request, $m);
+        if (self::isService($m)) {
+            throw ApiException::conflict('Service accounts take their role only; change the role instead.');
+        }
+        $rbac = app(Rbac::class);
+        if ($data['effect'] === 'allow') {
+            if ($m->user?->managed_by_wsc) {
+                throw ApiException::conflict('This person’s access is managed in WorkSuite Cloud. You can deny a permission here, but grants come from WorkSuite Cloud.');
+            }
+            if (Rbac::roleOnly($permission)) {
+                throw ApiException::validation(['effect' => ['Only a role can give this permission.']]);
+            }
+            if ($rbac->scopeOf($m->role) !== 'platform' && ! isset($rbac->customerCeiling()[$permission])) {
+                throw ApiException::validation(['effect' => ['Customer accounts can’t hold this permission (outside the organisation’s entitlement).']]);
+            }
+            $want = [$permission => ['constraint' => $data['constraint'], 'requires_approval' => (bool) ($data['requires_approval'] ?? false)]];
+            if (Rbac::notCovered($request->user()->effectivePermissions(), $want) !== []) {
+                throw ApiException::forbidden('You can only allow what you hold yourself, as far as yours reaches and with approval where yours needs it.');
+            }
+        }
+        if ($data['effect'] === 'deny' && $permission === 'users.manage' && self::isFullSuperAdmin($m) && self::fullSuperAdmins() <= 1) {
+            throw ApiException::conflict('This is the last active Super Admin who can manage people. Make someone else a Super Admin first.');
+        }
+
+        $before = \DB::table('user_permission_overrides')->where('organization_id', $m->organization_id)->where('user_id', $m->user_id)->where('permission', $permission)->first();
+        \DB::transaction(function () use ($data, $m, $permission, $before, $request) {
+            $q = \DB::table('user_permission_overrides')->where('organization_id', $m->organization_id)->where('user_id', $m->user_id)->where('permission', $permission);
+            if ($data['effect'] === 'inherit') {
+                $q->delete();
+            } else {
+                $row = ['effect' => $data['effect'], 'constraint' => $data['effect'] === 'allow' ? $data['constraint'] : null,
+                    'requires_approval' => $data['effect'] === 'allow' && ($data['requires_approval'] ?? false), 'reason' => $data['reason'],
+                    'expires_at' => isset($data['expires_at']) ? \Illuminate\Support\Carbon::parse($data['expires_at']) : null,
+                    'created_by' => $request->user()->id, 'updated_at' => now()];
+                $before ? $q->update($row) : \DB::table('user_permission_overrides')->insert($row + ['id' => (string) Str::uuid(),
+                    'organization_id' => $m->organization_id, 'user_id' => $m->user_id, 'permission' => $permission, 'created_at' => now()]);
+            }
+            app(\App\Services\AuditLogger::class)->log('users.permission_override', 'users', $m->user_id, [
+                'email' => $m->user?->email, 'permission' => $permission, 'from' => $before->effect ?? 'inherit', 'to' => $data['effect'],
+                'constraint' => $data['constraint'] ?? null, 'requires_approval' => (bool) ($data['requires_approval'] ?? false),
+                'expires_at' => $data['expires_at'] ?? null, 'reason' => $data['reason'] ?? null,
+            ]);
+        });
+        $rbac->flush();
+
+        return $this->effective($request, $id);
     }
 }

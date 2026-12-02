@@ -85,6 +85,7 @@ The organisation is the token user's current organisation (`users.current_organi
 | CRUD | /alert-rules ; GET /alerts ; POST /alerts/{id}/ack | |
 | CRUD | /scheduled-jobs ; POST /scheduled-jobs/{id}/run ; CRUD /maintenance-windows | |
 | GET | /users ; POST /users/invite ; PATCH /users/{id} {role} ; DELETE /users/{id} | |
+| GET | /users/{id}/effective-permissions ; PUT\|PATCH /users/{id}/overrides/{permission} {effect: inherit\|allow\|deny, constraint, requires_approval, expires_at, reason} | users.manage. Per-person overrides and the evaluation order: docs/iam/PLAN.md §9. |
 | GET | /roles ; GET /roles/{name} → permission matrix | |
 | GET/PATCH | /settings | general + security policies |
 | POST | /settings/smtp/test | `{to?}` (defaults to your own email; 6 per minute). Sends a test email with the saved SMTP settings. Returns 409 without a host, or 502 with the SMTP server's error. Audited. |

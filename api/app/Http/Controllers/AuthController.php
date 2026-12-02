@@ -271,7 +271,7 @@ class AuthController extends Controller
             'user' => $user->toArray() + ['mfa_recovery_codes_left' => $user->mfa_enabled ? \App\Support\RecoveryCodes::remaining($user) : null],
             'organization' => $user->currentOrganization,
             'role' => $role,
-            'permissions' => $rbac->permissionsFor($role),
+            'permissions' => array_keys($user->effectivePermissions()),
             'impersonated_by' => ($staff = \App\Support\Impersonation::staffFor($user)) ? ['name' => $staff->name, 'email' => $staff->email, 'expires_at' => $user->currentAccessToken()?->expires_at?->toIso8601ZuluString()] : null,
             'mfa_setup_required' => (bool) ($user->currentOrganization?->setting('security.require_mfa')) && ! $user->hasSecondFactor(),
             'organizations' => $user->memberships()->with('organization:id,name,slug')->get()->map(fn ($m) => ['id' => $m->organization_id, 'name' => $m->organization?->name, 'role' => $m->role]),

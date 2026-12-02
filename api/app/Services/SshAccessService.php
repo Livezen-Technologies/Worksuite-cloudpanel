@@ -73,7 +73,7 @@ class SshAccessService
     public function holderCan(User $user, string $permission): bool
     {
         $role = Membership::allTenants()->where('organization_id', $this->tenant->id())->where('user_id', $user->id)->where('status', 'active')->value('role');
-        $grant = $this->rbac->grant($role, $permission);
+        $grant = $this->rbac->effectiveGrant($this->tenant->id(), $user->id, $role, $permission);
 
         return $grant !== null && $grant['constraint'] !== 'read';
     }

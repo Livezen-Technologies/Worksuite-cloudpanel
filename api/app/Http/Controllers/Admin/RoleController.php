@@ -98,8 +98,9 @@ class RoleController extends Controller
     /** Nobody can hand out a permission they do not hold themselves. */
     private function sync(Request $request, Role $role, array $grants): void
     {
-        // No privilege escalation: the permission itself, at no wider reach, and with approval where yours needs it.
-        $over = $this->rbac->uncovered($request->user()->roleName(), collect($grants)->keyBy('name')->all());
+        // No privilege escalation: the permission itself, at no wider reach, and with approval where yours needs it
+        // (measured on the actor's effective permissions, so their own Deny overrides count).
+        $over = Rbac::notCovered($request->user()->effectivePermissions(), collect($grants)->keyBy('name')->all());
         if ($over) {
             throw ApiException::validation(['permissions' => ['You can only grant permissions you have yourself, as far as yours reach and with approval where yours needs it: '.implode(', ', $over).'.']]);
         }

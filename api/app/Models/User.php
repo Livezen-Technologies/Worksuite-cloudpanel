@@ -59,10 +59,16 @@ class User extends Authenticatable
         return $this->membership()?->role;
     }
 
-    /** Permission grant for the user's role in the current org, or null. */
+    /** Effective permission grant in the current org (role, then this person's Allow / Deny overrides), or null. */
     public function grant(string $permission): ?array
     {
-        return app(Rbac::class)->grant($this->roleName(), $permission);
+        return app(Rbac::class)->effectiveGrant($this->current_organization_id, $this->id, $this->roleName(), $permission);
+    }
+
+    /** Every permission this person effectively holds in the current org: name => grant. */
+    public function effectivePermissions(): array
+    {
+        return app(Rbac::class)->effective($this->current_organization_id, $this->id, $this->roleName());
     }
 
     public function hasPermission(string $permission): bool

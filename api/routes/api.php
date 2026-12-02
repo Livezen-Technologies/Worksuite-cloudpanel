@@ -731,6 +731,8 @@ Route::middleware(['auth:sanctum,gateway', 'tenant', 'admin.network', 'throttle:
         Route::get('users/stats', [Admin\UserController::class, 'stats'])->name('users.stats');
         Route::get('users/export', [Admin\UserController::class, 'export'])->middleware('throttle:10,1')->name('users.export');
         Route::get('users/{id}', [Admin\UserController::class, 'show'])->whereUuid('id')->name('users.show');
+        Route::get('users/{id}/effective-permissions', [Admin\UserController::class, 'effective'])->whereUuid('id')->name('users.effective-permissions');
+        Route::match(['put', 'patch'], 'users/{id}/overrides/{permission}', [Admin\UserController::class, 'override'])->whereUuid('id')->where('permission', '[a-z_]+(\.[a-z_]+)*')->name('users.overrides.update');
         Route::post('users/invite', [Admin\UserController::class, 'store'])->name('users.invite');
         Route::patch('users/{id}', [Admin\UserController::class, 'update'])->name('users.update');
         Route::delete('users/{id}', [Admin\UserController::class, 'destroy'])->name('users.destroy');
