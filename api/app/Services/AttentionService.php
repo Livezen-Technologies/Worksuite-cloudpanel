@@ -39,7 +39,8 @@ class AttentionService
     ];
 
     /** Time to resolve per priority, minutes (owner decision D6; editable under Attention › Settings). */
-    public const DEFAULT_SLA = ['critical' => 60, 'high' => 240, 'medium' => 1440, 'low' => 4320];
+    // Owner 2026-12-02: one 4-hour SLA for every priority (still editable per organisation).
+    public const DEFAULT_SLA = ['critical' => 240, 'high' => 240, 'medium' => 240, 'low' => 240];
 
     public function __construct(private Tenant $tenant, private AuditLogger $audit) {}
 
