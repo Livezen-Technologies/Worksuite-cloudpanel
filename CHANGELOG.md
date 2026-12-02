@@ -14,6 +14,11 @@ Dates are the dates the work landed on `main`.
 ### Changed
 - **Tab rows end with a "More" menu instead of scrolling sideways** (owner, 2026-12-02). The shared `Tabs` component shows the tabs that fit the width and puts the rest in a More menu at the end, recalculating as the window resizes, so long rows such as the server page (17 tabs) work on laptops, tablets and phones. The selected tab always stays visible. This applies to every page that uses `Tabs`.
 
+## [1.65.1] — 2026-12-02
+
+### Fixed
+- **The Attention Center opens cases again on production.** Since 1.64.0 `attention:sync` failed every minute on PostgreSQL ("FOR UPDATE is not allowed with aggregate functions") when numbering a new case, so no case was ever opened. Numbering now locks the organisation row instead. A unit test keeps `lockForUpdate()` away from aggregates, since the SQLite test suite cannot see this.
+
 ## [1.65.0] — 2026-12-02
 
 ### Added

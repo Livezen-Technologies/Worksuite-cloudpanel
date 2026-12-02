@@ -275,7 +275,12 @@ class AttentionService
         }
 
         $case = DB::transaction(function () use ($rule, $fingerprint, $data, $now, $suppressed) {
-            $number = (int) AttentionCase::lockForUpdate()->max('number') + 1;
+            // Serialise numbering on the organisation row: PostgreSQL refuses FOR UPDATE with an
+            // aggregate ("FOR UPDATE is not allowed with aggregate functions"), SQLite ignores it.
+            if ($orgId = $this->tenant->organization()?->id) {
+                Organization::whereKey($orgId)->lockForUpdate()->first();
+            }
+            $number = (int) AttentionCase::max('number') + 1;
 
             return AttentionCase::create([
                 'number' => $number, 'attention_rule_id' => $rule->id, 'rule_key' => $rule->key, 'fingerprint' => $fingerprint,
