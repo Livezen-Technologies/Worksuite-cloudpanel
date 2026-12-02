@@ -9,6 +9,11 @@ Dates are the dates the work landed on `main`.
 
 ## [Unreleased]
 
+## [1.63.2] — 2026-12-02
+
+### Fixed
+- **The app launcher loads again.** Since 1.62.0 the shell fetched the public launcher feed (`account.worksuitecloud.com/launcher/v1/apps`) with cookies, and browsers refuse a credentialed request when the feed answers `Access-Control-Allow-Origin: *`, so the launcher showed "Applications could not be loaded". The feed is now fetched without credentials.
+
 ## [1.63.1] — 2026-12-02
 
 ### Changed

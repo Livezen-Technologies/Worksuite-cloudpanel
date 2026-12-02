@@ -80,7 +80,9 @@ export function createLocalSessionClient(opts: LocalSessionOptions): LocalSessio
   }
 
   const feed = opts.launcherFeed ?? DEFAULT_LAUNCHER_FEED
-  const http = createHttp({ fetcher: (input, init) => fetch(input, { ...init, credentials: 'include' }) })
+  // The launcher feed is public and answers `Access-Control-Allow-Origin: *`; browsers refuse a
+  // credentialed request against `*`, so it is fetched without cookies ("Applications could not be loaded").
+  const http = createHttp({ fetcher: (input, init) => fetch(input, { ...init, credentials: 'omit' }) })
   const registry = createRegistryClient(async () => feed, http, { cacheKey: 'ws.registry.v1-feed', onLaunch: (id) => void base.preferences.touchRecentApp(id) })
 
   let read = new Set<string>()
