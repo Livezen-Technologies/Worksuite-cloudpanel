@@ -407,3 +407,24 @@ Every action is WP-CLI, run by the agent in a short-lived `wordpress:cli` contai
 | POST | `/wordpress/{id}/staging/push` | Run on the staging site; it must be `ready`. The live site gets a restore point (`reason: push`). Then `stg_` is copied to the live prefix, the live `wp-content` goes to the Trash (its restore dumps are kept), staging's `wp-content` is copied in, `search-replace` runs back, and `blog_public` returns to the live setting. |
 | POST | `/wordpress/{id}/staging/delete` | `wp.drop_tables` (the agent drops only `stg…_` prefixes), then the staging app is retired and its row removed. |
 | POST | `/wordpress/{id}/login-link` | WP-012 returns `{job_id, url, expires_in: 60}`. It writes the must-use plugin `wp-content/mu-plugins/ws-login.php` and stores `sha256(token):expiry` in the option `ws_login_token`. The plugin checks the token with `hash_equals`, deletes the option on any use, signs in the first administrator and redirects to wp-admin. Audited. |
+
+## SSH access management (phase 1, docs/ssh-access)
+
+Temporary, approved, logged access to a server. Phase 1 keeps the record, the approvals and the expiry; it issues
+nothing on the server (no account, certificate, shell or SSH login).
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/servers/{id}/ssh/access` | `ssh.view` | `{data, meta, stats, policy, server}`; without `ssh.view_all` only accesses you hold or asked for |
+| POST | `/servers/{id}/ssh/access` | `ssh.request` (self) / `ssh.assign` | `access_level` monitoring\|standard\|admin\|custom, `connection_methods[]` web\|ssh\|sftp, `duration_minutes` 15\|30\|60\|120\|240\|480\|1440, `purpose` (≥10 chars), optional `user_id`, `ticket_ref`, `project_id`, `user_ssh_key_id` (required for ssh/sftp), `starts_at` (≤7 days). 201 with `status` pending, approved (scheduled) or active |
+| GET | `/servers/{id}/ssh/activity`, `/ssh/activity` | `ssh.view` | filters `user_id`, `grant_id`, `event`, `from`, `to`, `search`; `format=csv` |
+| GET | `/ssh/overview`, `/ssh/options`, `/ssh/access`, `/ssh/access/{id}` | `ssh.view` | list filters `status` (all, open, pending, approved, active, expired, revoked, rejected), `server_id`, `user_id`, `search` |
+| POST | `/ssh/access/{id}/approve` `{notes?}`, `/reject` `{notes}` | `ssh.approve` | never the grantee or the requester; 409 when not pending |
+| POST | `/ssh/access/{id}/extend` `{minutes, notes?}` | `ssh.extend` | active only; policy caps total time and number of extensions |
+| POST | `/ssh/access/{id}/revoke` `{reason}` | own, or `ssh.revoke` | |
+| POST | `/ssh/access/revoke-all` `{reason, confirm: "REVOKE ALL"}` | `ssh.emergency` | `{data: {revoked}}` |
+| GET / POST / PATCH | `/ssh/policies`, `/ssh/policies/{id}` | `ssh.view` / `ssh.policies` | scope environment\|server_group\|server; the default policy cannot be disabled |
+
+`php artisan ssh:expire` (every minute) starts scheduled accesses and expires ended ones and requests nobody
+decided within `platform.approval_ttl_hours`. Every action writes an `ssh_access_events` row and a hash-chained
+`audit_logs` entry (`ssh.*`).

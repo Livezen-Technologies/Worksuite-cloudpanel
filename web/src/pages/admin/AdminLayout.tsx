@@ -55,9 +55,10 @@ export const ADMIN_SECTIONS: AdminSection[] = [
     { label: 'Sales leads', to: '/admin/leads', icon: 'file' },
     { label: 'Partner provisioning', to: '/admin/partners', icon: 'share' },
   ] },
-  { id: 'security', label: 'Security', icon: 'shield', desc: 'Firewall and antivirus', items: [
+  { id: 'security', label: 'Security', icon: 'shield', desc: 'Firewall, antivirus and SSH access', items: [
     { label: 'Firewall', to: '/admin/firewall', icon: 'shield' },
     { label: 'Antivirus', to: '/admin/antivirus', icon: 'shield' },
+    { label: 'SSH Access Management', to: '/admin/ssh-access', icon: 'user' },
   ] },
   { id: 'operations', label: 'Operations', icon: 'pulse', desc: 'Backups, logs and scheduled work', items: [
     { label: 'Backups', to: '/admin/backups', icon: 'archive' },

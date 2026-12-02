@@ -662,6 +662,23 @@ Route::middleware(['auth:sanctum,gateway', 'tenant', 'admin.network', 'throttle:
     Route::post('servers/{id}/firewall/preview', [Admin\ServerFirewallController::class, 'preview'])->middleware('perm:firewall.manage')->name('servers.firewall.preview');
     Route::post('servers/{id}/firewall/apply', [Admin\ServerFirewallController::class, 'apply'])->middleware('perm:firewall.manage')->name('servers.firewall.apply');
     Route::post('servers/{id}/firewall/disable', [Admin\ServerFirewallController::class, 'disable'])->middleware('perm:firewall.manage')->name('servers.firewall.disable');
+    // SSH Access Management, phase 1 (docs/ssh-access/PLAN.md §8): records, approvals and expiry; nothing reaches a node yet.
+    Route::get('servers/{id}/ssh/access', [Admin\SshAccessController::class, 'serverIndex'])->middleware('perm:ssh.view')->name('servers.ssh.access.index');
+    Route::post('servers/{id}/ssh/access', [Admin\SshAccessController::class, 'store'])->middleware('perm:ssh.request|ssh.assign')->name('servers.ssh.access.store');
+    Route::get('servers/{id}/ssh/activity', [Admin\SshAccessController::class, 'activity'])->middleware('perm:ssh.view')->name('servers.ssh.activity');
+    Route::get('ssh/overview', [Admin\SshAccessController::class, 'overview'])->middleware('perm:ssh.view')->name('ssh.overview');
+    Route::get('ssh/options', [Admin\SshAccessController::class, 'options'])->middleware('perm:ssh.view')->name('ssh.options');
+    Route::get('ssh/activity', [Admin\SshAccessController::class, 'activity'])->middleware('perm:ssh.view')->name('ssh.activity');
+    Route::get('ssh/access', [Admin\SshAccessController::class, 'index'])->middleware('perm:ssh.view')->name('ssh.access.index');
+    Route::post('ssh/access/revoke-all', [Admin\SshAccessController::class, 'revokeAll'])->middleware('perm:ssh.emergency')->name('ssh.access.revoke-all');
+    Route::get('ssh/access/{id}', [Admin\SshAccessController::class, 'show'])->whereUuid('id')->middleware('perm:ssh.view')->name('ssh.access.show');
+    Route::post('ssh/access/{id}/approve', [Admin\SshAccessController::class, 'approve'])->whereUuid('id')->middleware('perm:ssh.approve')->name('ssh.access.approve');
+    Route::post('ssh/access/{id}/reject', [Admin\SshAccessController::class, 'reject'])->whereUuid('id')->middleware('perm:ssh.approve')->name('ssh.access.reject');
+    Route::post('ssh/access/{id}/extend', [Admin\SshAccessController::class, 'extend'])->whereUuid('id')->middleware('perm:ssh.view')->name('ssh.access.extend');
+    Route::post('ssh/access/{id}/revoke', [Admin\SshAccessController::class, 'revoke'])->whereUuid('id')->middleware('perm:ssh.view')->name('ssh.access.revoke');
+    Route::get('ssh/policies', [Admin\SshAccessController::class, 'policies'])->middleware('perm:ssh.view')->name('ssh.policies.index');
+    Route::post('ssh/policies', [Admin\SshAccessController::class, 'storePolicy'])->middleware('perm:ssh.policies')->name('ssh.policies.store');
+    Route::patch('ssh/policies/{id}', [Admin\SshAccessController::class, 'updatePolicy'])->whereUuid('id')->middleware('perm:ssh.policies')->name('ssh.policies.update');
     Route::get('firewall/blocked', [Admin\FirewallController::class, 'blocked'])->middleware('perm:firewall.view')->name('firewall.blocked');
     Route::post('firewall/blocked/refresh', [Admin\FirewallController::class, 'refreshBlocked'])->middleware('perm:firewall.view')->name('firewall.blocked.refresh');
     Route::post('firewall/blocked/unblock', [Admin\FirewallController::class, 'unblock'])->middleware('perm:firewall.unblock|firewall.ips|firewall.manage')->name('firewall.blocked.unblock');

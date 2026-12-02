@@ -33,6 +33,19 @@ return [
         'app.billing' => ['Customer panel: billing', 'Customer panel'],
         'app.team' => ['Customer panel: team & tokens', 'Customer panel'],
         'enterprise.deploy' => ['Enterprise: provision and operate WorkSuite Server deployments (Cloud Admin service API)', 'Enterprise'],
+        // SSH Access Management (docs/ssh-access/PLAN.md §7). Own accesses are always visible and revocable with ssh.view.
+        'ssh.view' => ['SSH access: see the SSH tab, your own accesses and their logs', 'SSH access'],
+        'ssh.view_all' => ['SSH access: see everyone\'s accesses and logs', 'SSH access'],
+        'ssh.request' => ['SSH access: create or request temporary access for yourself', 'SSH access'],
+        'ssh.assign' => ['SSH access: give temporary access to someone else', 'SSH access'],
+        'ssh.approve' => ['SSH access: approve or reject requests', 'SSH access'],
+        'ssh.extend' => ['SSH access: extend an active access', 'SSH access'],
+        'ssh.revoke' => ['SSH access: revoke anyone\'s access', 'SSH access'],
+        'ssh.policies' => ['SSH access: configure access policies', 'SSH access'],
+        'ssh.emergency' => ['SSH access: emergency revoke of every open access', 'SSH access'],
+        'ssh.connect.web' => ['SSH access: may be granted the web terminal', 'SSH access'],
+        'ssh.connect.ssh' => ['SSH access: may be granted external SSH', 'SSH access'],
+        'ssh.connect.sftp' => ['SSH access: may be granted SFTP file transfer', 'SSH access'],
     ],
 
     'roles' => [
@@ -43,6 +56,9 @@ return [
             'logs.view' => 'all', 'audit.view' => 'all', 'approvals.decide' => 'all',
             'firewall.view' => 'all', 'firewall.unblock' => 'all', 'firewall.ips' => 'all', 'firewall.manage' => 'all', 'app.lock' => 'all',
             'project_domains.manage' => 'all',
+            'ssh.view' => 'all', 'ssh.view_all' => 'all', 'ssh.request' => 'all', 'ssh.assign' => 'all', 'ssh.approve' => 'all',
+            'ssh.extend' => 'all', 'ssh.revoke' => 'all', 'ssh.policies' => 'all',
+            'ssh.connect.web' => 'all', 'ssh.connect.ssh' => 'all', 'ssh.connect.sftp' => 'all',
         ]],
         'owner' => ['label' => 'Organisation Owner', 'scope' => 'both', 'grants' => [
             'resources.view' => 'own_org', 'servers.view' => 'own_org', 'servers.manage' => 'own_org', 'deploy' => 'own_org',
@@ -58,6 +74,9 @@ return [
             'logs.view' => 'all', 'audit.view' => 'all', 'approvals.decide' => 'all',
             'firewall.view' => 'all', 'firewall.unblock' => 'all', 'firewall.ips' => 'all', 'firewall.manage' => 'all', 'app.lock' => 'all',
             'project_domains.manage' => 'all',
+            'ssh.view' => 'all', 'ssh.view_all' => 'all', 'ssh.request' => 'all', 'ssh.assign' => 'all', 'ssh.approve' => 'all',
+            'ssh.extend' => 'all', 'ssh.revoke' => 'all', 'ssh.policies' => 'all',
+            'ssh.connect.web' => 'all', 'ssh.connect.ssh' => 'all', 'ssh.connect.sftp' => 'all',
         ]],
         'developer' => ['label' => 'Developer', 'scope' => 'both', 'grants' => [
             'resources.view' => 'assigned', 'deploy' => 'assigned', 'containers.operate' => 'assigned', 'logs.view' => 'assigned',
@@ -68,6 +87,7 @@ return [
             'resources.view' => 'all', 'servers.view' => 'all', 'deploy' => 'all', 'terminal' => 'all+approval',
             'logs.view' => 'all', 'audit.view' => 'all', 'customers.manage' => 'all',
             'firewall.view' => 'all', 'firewall.unblock' => 'all', 'project_domains.manage' => 'all',
+            'ssh.view' => 'all', 'ssh.request' => 'all', 'ssh.connect.web' => 'all', 'ssh.connect.ssh' => 'all', 'ssh.connect.sftp' => 'all',
         ]],
         'billing' => ['label' => 'Billing Manager', 'scope' => 'both', 'grants' => [
             'billing.manage' => 'all', 'logs.view' => 'read', 'audit.view' => 'read', 'app.billing' => 'own_org',
@@ -78,7 +98,7 @@ return [
         ]],
         'viewer' => ['label' => 'Viewer / Auditor', 'scope' => 'platform', 'grants' => [
             'resources.view' => 'read', 'servers.view' => 'read', 'logs.view' => 'read', 'audit.view' => 'read',
-            'firewall.view' => 'read',
+            'firewall.view' => 'read', 'ssh.view' => 'read', 'ssh.view_all' => 'read',
         ]],
     ],
 
