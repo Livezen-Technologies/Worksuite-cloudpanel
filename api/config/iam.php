@@ -13,7 +13,13 @@ return [
     // Roles that stand for software rather than a person; their members are shown as service accounts.
     'service_roles' => ['enterprise_service'],
 
+    // Permissions only a role can give: a personal Allow override is refused and ignored (docs/iam/PLAN.md §9).
+    // A Deny override still applies to them: restricting is always safe.
+    'role_only' => ['ssh.super_access', 'enterprise.deploy'],
+
     // The matrix columns, in order. A permission whose action is not one of these shows under "Other".
+    // The first eight are the standard actions; the rest are the spec's extended actions (§6), shown only for the
+    // modules that have a permission for them.
     'actions' => [
         'view' => 'View',
         'manage' => 'Manage',
@@ -23,6 +29,13 @@ return [
         'execute' => 'Execute',
         'approve' => 'Approve',
         'configure' => 'Configure',
+        'assign' => 'Assign',
+        'import' => 'Import',
+        'export' => 'Export',
+        'publish' => 'Publish',
+        'restore' => 'Restore',
+        'manage_permissions' => 'Manage permissions',
+        'bypass_approval' => 'Bypass approval',
     ],
 
     // Module rows, in order: key => label. Permissions not placed below fall back to their rbac group.
@@ -76,6 +89,7 @@ return [
         'ssh.connect.web' => ['ssh', 'connect_web', 'Web terminal'],
         'ssh.connect.ssh' => ['ssh', 'connect_ssh', 'External SSH'],
         'ssh.connect.sftp' => ['ssh', 'connect_sftp', 'SFTP'],
+        'ssh.super_access' => ['ssh', 'bypass_approval', 'No approval, task or time limit'],
         'customers.manage' => ['customers', 'manage', 'Manage'],
         'billing.manage' => ['billing', 'manage', 'Manage'],
         'app.manage' => ['customer_panel', 'manage', 'Apps & domains'],

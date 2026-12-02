@@ -9,7 +9,8 @@ import { Tabs } from '../../../components/Tabs'
 import { ago } from '../../../lib/format'
 import type { R } from '../../../lib/util'
 import { ManageMember } from './UsersTeams'
-import { Avatar, KindBadge, REACH, memberStatus, signIn, toRole, type RoleKind } from './shared'
+import { EffectivePermissions } from './EffectivePermissions'
+import { Avatar, KindBadge, memberStatus, signIn, toRole, type RoleKind } from './shared'
 
 type Tab = 'overview' | 'roles' | 'permissions' | 'apps' | 'security' | 'activity'
 const when = (v: unknown) => (v ? ago(String(v)) : 'never')
@@ -38,7 +39,6 @@ export function UserDetails() {
   const all = roles.rows.map(toRole)
   const roleLabel = (n: string) => all.find((x) => x.name === n)?.label ?? n
   const perms = (d.permissions ?? []) as R[]
-  const modules = perms.reduce<Record<string, R[]>>((a, p) => ((a[String(p.module_label)] ??= []).push(p), a), {})
   const sec = (d.security ?? {}) as R
   const sessions = (sec.sessions ?? []) as R[]
   const ssh = (sec.ssh_access ?? {}) as Record<string, number>
@@ -71,7 +71,7 @@ export function UserDetails() {
             <Facts rows={[
               ['Role', <span key="r" className="inline-flex flex-wrap items-center gap-1.5"><Link to={`/admin/roles/${d.role}`}>{String(d.role_label)}</Link><KindBadge kind={d.role_kind as RoleKind} /></span>],
               ['Authentication', `${signIn(d)}${Number(sec.passkeys) ? ` · ${sec.passkeys} passkey${Number(sec.passkeys) === 1 ? '' : 's'}` : ''}`],
-              ['Permissions', `${perms.length} from the role`], ['Projects', projects.length ? `${projects.length} project${projects.length === 1 ? '' : 's'}` : 'none assigned'],
+              ['Permissions', `${perms.length} effective${Number(d.overrides) ? ` · ${d.overrides} personal override${Number(d.overrides) === 1 ? '' : 's'}` : ' · all from the role'}`], ['Projects', projects.length ? `${projects.length} project${projects.length === 1 ? '' : 's'}` : 'none assigned'],
               ['Managed in', d.managed_by_wsc ? 'WorkSuite Cloud (role and status are set there)' : 'This panel'],
             ]} />
           </Card>
@@ -91,29 +91,7 @@ export function UserDetails() {
           </div>
         </Card>
       )}
-      {tab === 'permissions' && (
-        <Card title="Effective permissions" subtitle={`Everything ${d.name} can do here comes from the ${d.role_label} role. Per-person Allow / Deny overrides are a later phase.`}>
-          {perms.length === 0 ? <Empty compact>This role has no permissions.</Empty> : (
-            <div className="flex flex-col gap-3">
-              {Object.entries(modules).map(([m, list]) => (
-                <section key={m} className="rounded-xl border border-line">
-                  <header className="px-4 py-2 bg-head rounded-t-xl text-sm font-semibold">{m} <span className="text-muted font-normal">· {list.length}</span></header>
-                  <ul className="m-0 p-0 list-none">
-                    {list.map((p) => (
-                      <li key={String(p.name)} className="flex flex-wrap items-center gap-2 px-4 py-2 border-t border-line text-sm">
-                        <span className="flex-1 min-w-[200px]">{String(p.label)} <span className="font-mono text-[11px] text-muted">{String(p.name)}</span></span>
-                        <Badge tone={p.constraint === 'read' ? 'n' : 'g'}>{REACH[String(p.constraint)] ?? String(p.constraint)}</Badge>
-                        {p.requires_approval && <Badge tone="y">needs approval</Badge>}
-                        <span className="text-xs text-muted">via role</span>
-                      </li>
-                    ))}
-                  </ul>
-                </section>
-              ))}
-            </div>
-          )}
-        </Card>
-      )}
+      {tab === 'permissions' && <EffectivePermissions userId={String(d.id)} name={String(d.name)} />}
       {tab === 'apps' && (
         <div className="grid gap-4 lg:grid-cols-2">
           <Card title="WorkSuite applications" subtitle="Access to other WorkSuite apps is granted in WorkSuite Cloud.">

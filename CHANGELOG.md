@@ -9,6 +9,32 @@ Dates are the dates the work landed on `main`.
 
 ## [Unreleased]
 
+## [1.67.0] — 2026-12-02
+
+### Added
+- **Per-person permission overrides (IAM phase 2).** On a member's page, Permissions now shows every permission with
+  three choices: Inherit (the role decides), Allow or Deny, each with a reach, an optional approval requirement, an
+  optional expiry and a required reason that goes into the audit log. The API is
+  `PUT|PATCH /api/v1/users/{id}/overrides/{permission}` (#PR).
+- **Effective Permissions.** `GET /api/v1/users/{id}/effective-permissions` and the Permissions tab explain each
+  result in the order the panel decides it: platform restriction → organisation/app entitlement → explicit deny →
+  personal allow → role (#PR).
+- The permission matrix recognises the spec's extended actions (Assign, Import, Export, Publish, Restore, Manage
+  permissions, Bypass approval); a column shows only when a module has a permission for it. SSH "no approval, task or
+  time limit" now sits under Bypass approval (#PR).
+
+### Security
+- Every permission check (route middleware, `Authorizer`, `/me`, API-token abilities, SSH grantee checks, the
+  assignee pickers) now uses the person's effective permissions, so a Deny takes effect on the next request. Writes
+  flush the per-request cache.
+- No escalation through overrides: you can only Allow what you effectively hold (same reach, approval kept), never for
+  yourself, never on someone whose effective access exceeds yours, never on a service account, never for a role-only
+  permission (`ssh.super_access`, `enterprise.deploy`), and never beyond the customer entitlement for a customer
+  account. People managed in WorkSuite Cloud can be denied locally but not granted. Role edits and role assignment
+  measure the actor's effective permissions too.
+- The last active Super Admin who can still manage people is protected: denying them `users.manage`, demoting,
+  suspending or removing them returns 409.
+
 ## [1.66.0] — 2026-12-02
 
 ### Added
