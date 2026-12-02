@@ -9,6 +9,59 @@ Dates are the dates the work landed on `main`.
 
 ## [Unreleased]
 
+## [1.64.1] — 2026-12-02
+
+### Changed
+- **Attention cases are due 4 hours after they open, whatever their priority** (owner, 2026-12-02; was 1 h / 4 h / 24 h / 72 h for Critical / High / Medium / Low). An organisation can still set its own times under Attention › Settings. Open cases of organisations without their own times are re-dated to first seen + 4 hours.
+
+## [1.64.0] — 2026-12-02
+
+### Fixed
+- **Containers that stop on purpose no longer raise critical or emergency alerts** (`docs/attention-approvals/`).
+  The uptime check made every exited container critical, kept it open for as long as Docker kept the row, escalated
+  it to emergency after an hour and re-sent "Still down" every 30 minutes. A container exit is now classified
+  (`App\Support\ContainerExit`): a stop from the panel, an app that is stopped or asleep, exit code 0 of a one-shot
+  (name or compose service with migrate, init, setup, seed, job, cron, task; the label
+  `worksuite.panel.expected-exit=true` or `worksuite.panel.scheduled-job=true`; a `docker compose run` container),
+  and exit code 0 with restart policy "no" or "on-failure" are expected and never alert. A non-zero exit, an OOM
+  kill, or the exit of a restart-always/unless-stopped service stays Critical ("exited unexpectedly"). An unhealthy
+  running container is a warning, never critical, and one-shots are not judged on health. Open alerts for expected
+  exits resolve on the next check (within 5 minutes). Only critical incidents escalate to emergency.
+  - `php artisan attention:reclassify-alerts` lists what it would resolve or downgrade among the open container
+    alerts; it is a dry run unless `--apply` is given (`--org=` limits it to one organisation).
+  - Stopping a container from the panel records `stopped_by_panel_at`; starting or restarting it clears it.
+
+### Added
+- **Attention Center** (Admin › Attention): one case per problem instead of a stream of alerts. Alerts, failed or
+  stuck deployments and waiting approvals open cases, deduplicated by subject; a case resolves itself when its
+  signal recovers, and a recurrence within the rule's cooldown reopens it. Cases carry a priority, an owner, a due
+  time from the SLA (critical 1 h, high 4 h, medium 24 h, low 72 h by default), and a full history. A case inside a
+  maintenance window is kept but marked and left out of the counters.
+  - Overview with six counters (open, critical, overdue, assigned to me, auto-resolved in 24 h, pending approval)
+    and tabs; preset lists (all, mine, critical, infrastructure, deployments, security & SSH, hosting & domains,
+    finance & billing); case detail (acknowledge, assign, priority, comment, resolve with a note); 17 automation
+    rules seeded from the spec (priority, threshold, critical threshold, duration, cooldown, auto-resolve, on/off;
+    a saved threshold also updates the matching monitoring rule); activity log; SLA settings.
+  - `attention:sync` runs every minute.
+- **Approval Center** (Admin › Approvals): every request that needs a second person in one place, with four counters
+  (pending, urgent, approved today, rejected today), pending/approved/rejected/history tabs, request detail with
+  history, approve (optional note) and reject (note required), and cancel by the requester. The requester can
+  never decide. 31 approval types from the spec, eight of them wired to existing gated actions (SSH temporary
+  access, server removal, application delete, container remove, container terminal, database delete, host
+  network, volume delete); each type can require approval per role, always or never, exempt roles (super
+  administrators by default) and set an expiry. A waiting request opens an Attention case that closes when the
+  request is decided, cancelled or expires.
+  - SSH access requests go through the Approval Center: the grant and its approval row stay in step.
+- **Super Administrator Access** on the server SSH tab: a super administrator records open-ended access with no
+  approval, task description or time limit, as a chosen Linux user and tied to their own key. It is still one
+  recorded, revocable grant. The panel shows ready-to-copy external SSH commands (macOS/Linux, Windows, key only,
+  SFTP, and `ssh -J` through the gateway), never a password or key. Connect stays disabled until the SSH gateway
+  arrives (SSH phase 2).
+- Header counters for open cases (critical highlighted) and pending approvals, and live badges in the Attention and
+  Approvals menus.
+- New permissions `attention.view`, `attention.manage`, `attention.rules`, `approvals.view`, `approvals.configure`
+  and `ssh.super_access`, enforced on every route.
+
 ## [1.63.2] — 2026-12-02
 
 ### Fixed

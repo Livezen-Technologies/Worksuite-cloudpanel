@@ -41,7 +41,7 @@ class SshAccessController extends Controller
             // Status filters follow the clock, as the rows do (an active row past its end is expired).
             'status' => fn ($q, $v) => match ($v) {
                 'open' => $q->whereIn('status', SshAccessGrant::OPEN)->where(fn ($w) => $w->whereNull('expires_at')->orWhere('expires_at', '>', $now)),
-                'active' => $q->whereIn('status', ['active', 'approved'])->where('expires_at', '>', $now)->where(fn ($w) => $w->whereNull('starts_at')->orWhere('starts_at', '<=', $now)),
+                'active' => $q->whereIn('status', ['active', 'approved'])->where(fn ($w) => $w->where('expires_at', '>', $now)->orWhere('open_ended', true))->where(fn ($w) => $w->whereNull('starts_at')->orWhere('starts_at', '<=', $now)),
                 'approved' => $q->where('status', 'approved')->where('starts_at', '>', $now),
                 'expired' => $q->where(fn ($w) => $w->where('status', 'expired')->orWhere(fn ($x) => $x->whereIn('status', ['active', 'approved'])->where('expires_at', '<=', $now))),
                 default => $q->where('status', $v),
@@ -87,6 +87,47 @@ class SshAccessController extends Controller
         $grant = $this->ssh->create($request->user(), $server, $data);
 
         return $this->data($this->ssh->present($grant->load(['server', 'user', 'requester', 'decider', 'revoker', 'key']), $request->user()), 201);
+    }
+
+    /** GET /servers/{id}/ssh/super-access: the super-administrator panel (open grant, Linux users, commands). */
+    public function superAccessShow(Request $request, string $id)
+    {
+        $server = Server::findOrFail($id);
+        $user = $request->user();
+        $available = $user->roleName() === 'super_admin' && $this->ssh->can($user, 'ssh.super_access', true);
+        $grant = $available ? SshAccessGrant::where('server_id', $server->id)->where('user_id', $user->id)->where('open_ended', true)
+            ->where('status', 'active')->with(['server', 'user', 'requester', 'decider', 'revoker', 'key'])->first() : null;
+
+        return $this->data($this->superPayload($server, $user, $available, $grant, $request->query('linux_user'), $request->query('user_ssh_key_id')));
+    }
+
+    /** POST /servers/{id}/ssh/super-access: open (or return) the open-ended access; recorded, revocable. */
+    public function superAccess(Request $request, string $id)
+    {
+        $server = Server::findOrFail($id);
+        $data = $request->validate(['linux_user' => 'required|string|max:32', 'user_ssh_key_id' => 'nullable|uuid']);
+        $grant = $this->ssh->superAccess($request->user(), $server, $data)->load(['server', 'user', 'requester', 'decider', 'revoker', 'key']);
+
+        return $this->data($this->superPayload($server, $request->user(), true, $grant), 201);
+    }
+
+    private function superPayload(Server $server, User $user, bool $available, ?SshAccessGrant $grant, ?string $linux = null, ?string $keyId = null): array
+    {
+        $keys = UserSshKey::where('user_id', $user->id)->orderBy('name')->get(['id', 'name', 'fingerprint']);
+        $key = $grant?->key ?? ($keyId ? $keys->firstWhere('id', $keyId) : $keys->first());
+        $linuxUser = $grant?->linux_user ?? (is_string($linux) && preg_match('/^[a-z_][a-z0-9_-]{0,31}$/', $linux) ? $linux : 'root');
+
+        return [
+            'available' => $available,
+            'grant' => $grant ? $this->ssh->present($grant, $user) : null,
+            'linux_users' => SshAccessService::LINUX_USERS,
+            'linux_user' => $linuxUser,
+            'keys' => $keys->values(),
+            'key' => $key ? ['id' => $key->id, 'name' => $key->name, 'fingerprint' => $key->fingerprint] : null,
+            'commands' => $available ? \App\Support\SshCommands::for($server, $linuxUser, $key?->name) : [],
+            'recording' => true,
+            'connect' => ['enabled' => false, 'message' => 'Connect arrives with the SSH gateway (next phase). Today the panel records and governs access but opens no shell on the host.'],
+        ];
     }
 
     /** GET /ssh/access: every access the viewer may see. */
@@ -207,7 +248,7 @@ class SshAccessController extends Controller
     public function overview(Request $request)
     {
         $user = $request->user();
-        $open = $this->ssh->scopeVisible(SshAccessGrant::query(), $user)->whereIn('status', ['active', 'approved'])->where('expires_at', '>', now())
+        $open = $this->ssh->scopeVisible(SshAccessGrant::query(), $user)->whereIn('status', ['active', 'approved'])->where(fn ($w) => $w->where('expires_at', '>', now())->orWhere('open_ended', true))
             ->selectRaw('server_id, COUNT(*) AS n')->groupBy('server_id')->pluck('n', 'server_id');
         $servers = Server::whereIn('id', $open->keys())->get(['id', 'name', 'environment', 'maintenance', 'last_heartbeat_at', 'docker_error', 'cpu_pct', 'ram_pct', 'disk_pct']);
 

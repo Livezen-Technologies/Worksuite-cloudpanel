@@ -13,8 +13,8 @@ describe('admin on the shared layout', () => {
   it('lights the longest matching item; `end` items only match exactly', () => {
     expect(currentItem('/admin')).toEqual({ section: 0, to: '/admin' })
     expect(currentItem('/admin/applications/42')).toEqual({ section: 1, to: '/admin/applications' })
-    expect(currentItem('/admin/finance/invoices')).toEqual({ section: 6, to: '/admin/finance/invoices' })
-    expect(currentItem('/admin/customers/companies')).toEqual({ section: 7, to: '/admin/customers/companies' })
-    expect(currentItem('/admin/customers/123')).toEqual({ section: 7, to: undefined })
+    expect(currentItem('/admin/finance/invoices')).toEqual({ section: 8, to: '/admin/finance/invoices' })
+    expect(currentItem('/admin/customers/companies')).toEqual({ section: 9, to: '/admin/customers/companies' })
+    expect(currentItem('/admin/customers/123')).toEqual({ section: 9, to: undefined })
   })
 })

@@ -23,6 +23,11 @@ class Approval extends Model
             'result' => 'array',
             'decided_at' => 'datetime',
             'expires_at' => 'datetime',
+            'cancelled_at' => 'datetime',
         ];
     }
+
+    public function requester() { return $this->belongsTo(User::class, 'requested_by'); }
+    public function decider() { return $this->belongsTo(User::class, 'decided_by'); }
+    public function actions() { return $this->hasMany(ApprovalAction::class); }
 }

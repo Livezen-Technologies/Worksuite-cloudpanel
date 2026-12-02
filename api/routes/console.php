@@ -171,6 +171,31 @@ Artisan::command('edge:watchdog', function (\App\Services\EdgeWatchdogService $w
     $this->info(isset($r['skipped']) ? 'Skipped: '.$r['skipped'] : 'Edges probed: '.count($r['probed']).'; changes: '.(implode(', ', $r['changes']) ?: 'none'));
 })->purpose('XNODE-4: probe the enterprise edges and drop/restore their Cloudflare A records');
 
+Artisan::command('attention:sync', function (\App\Services\AttentionService $attention, \App\Services\ApprovalCenter $approvals) {
+    $expired = $approvals->expireAll();
+    $s = $attention->syncAll();
+    $this->info("Cases opened {$s['opened']}, reopened {$s['reopened']}, resolved {$s['resolved']}; alerts linked {$s['linked']}; approvals expired {$expired}.");
+})->purpose('Attention Center: link alerts, deployments and approvals to cases, resolve what recovered (docs/attention-approvals/PLAN.md)');
+
+Artisan::command('attention:reclassify-alerts {--apply : Change the alerts; without it nothing is written} {--org= : One organisation id}', function (\App\Services\AlertReclassifier $reclassifier) {
+    $rows = $reclassifier->plan($this->option('org') ?: null);
+    $counts = array_count_values(array_column($rows, 'action')) + ['resolve' => 0, 'downgrade' => 0, 'keep' => 0];
+    if ($rows) {
+        $this->table(['alert', 'severity', 'action', 'title', 'reason'], array_map(fn ($r) => [substr($r['alert_id'], 0, 8), $r['severity'],
+            $r['action'].($r['to'] ? " → {$r['to']}" : ''), \Illuminate\Support\Str::limit($r['title'], 50), \Illuminate\Support\Str::limit($r['reason'], 90)], $rows));
+    }
+    $this->line(sprintf('Open container alerts: %d. Would resolve %d, downgrade %d, keep %d.', count($rows), $counts['resolve'], $counts['downgrade'], $counts['keep']));
+    if (! $this->option('apply')) {
+        $this->warn('Dry run: nothing was changed. Run again with --apply to make these changes.');
+
+        return 0;
+    }
+    $done = $reclassifier->apply($rows);
+    $this->info("Resolved {$done['resolved']}, downgraded {$done['downgraded']}.");
+
+    return 0;
+})->purpose('One-off: resolve or downgrade open container alerts that the exit classification would not raise (dry run unless --apply)');
+
 Artisan::command('alerts:evaluate', function (AlertService $alerts) {
     $stats = $alerts->evaluateAll();
     $this->info("Alerts opened: {$stats['opened']}, resolved: {$stats['resolved']}");
@@ -598,6 +623,7 @@ Schedule::call(fn () => app(\App\Services\FileShareService::class)->prune())->ho
 Schedule::command('scheduled-jobs:run-due')->everyMinute()->withoutOverlapping();
 Schedule::command('backups:run-due')->everyMinute()->withoutOverlapping();
 Schedule::command('alerts:evaluate')->everyMinute()->withoutOverlapping();
+Schedule::command('attention:sync')->everyMinute()->withoutOverlapping();
 // DEVOPS phase 1a: read-only checks into incidents (docs/devops-agent/PLAN.md). DEVOPS_CHECKS_ENABLED=false stops them.
 Schedule::command('devops:check fast')->everyTwoMinutes()->withoutOverlapping()->when(fn () => (bool) config('devops.enabled'));
 Schedule::command('devops:check slow')->everyFifteenMinutes()->withoutOverlapping()->when(fn () => (bool) config('devops.enabled'));

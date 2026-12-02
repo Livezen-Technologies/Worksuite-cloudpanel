@@ -222,8 +222,9 @@ class CommandBus
             ->where(fn ($q) => $q->where('docker_id', $p['container_id'])->orWhere('name', $p['container_id']))->first() : null;
 
         match ($command->type) {
-            'container.start', 'container.unpause', 'container.restart' => $container?->update(['state' => 'running', 'started_at' => $command->type === 'container.unpause' ? $container->started_at : now()]),
-            'container.stop' => $container?->update(['state' => 'exited']),
+            'container.start', 'container.unpause', 'container.restart' => $container?->update(['state' => 'running', 'stopped_by_panel_at' => null, 'started_at' => $command->type === 'container.unpause' ? $container->started_at : now()]),
+            // An intended stop: the monitoring never treats this exit as an incident (App\Support\ContainerExit).
+            'container.stop' => $container?->update(['state' => 'exited', 'stopped_by_panel_at' => now()]),
             'container.pause' => $container?->update(['state' => 'paused']),
             'container.remove' => $container?->delete(),
             'container.logs' => $container?->update(['last_logs' => is_array($command->output) ? ($command->output['logs'] ?? json_encode($command->output)) : null, 'logs_fetched_at' => now()]),

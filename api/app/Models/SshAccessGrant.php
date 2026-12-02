@@ -29,6 +29,7 @@ class SshAccessGrant extends Model
             'policy_snapshot' => 'array',
             'duration_minutes' => 'integer',
             'extensions' => 'integer',
+            'open_ended' => 'boolean',
             'starts_at' => 'datetime',
             'activated_at' => 'datetime',
             'expires_at' => 'datetime',

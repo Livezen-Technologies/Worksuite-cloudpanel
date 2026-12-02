@@ -2,7 +2,7 @@ import { useLocation, useNavigate } from 'react-router'
 import { AppShell, Icons, type NavSection } from '@worksuite/react'
 import { ICONS } from '../../components/Icon'
 import { PageBody } from '../../components/PageBody'
-import { useList } from '../../api/hooks'
+import { useList, useOne } from '../../api/hooks'
 import type { R } from '../../lib/util'
 import { RouterLink } from '../../lib/panelClient'
 
@@ -66,6 +66,26 @@ export const ADMIN_SECTIONS: AdminSection[] = [
     { label: 'Automation', to: '/admin/automation', icon: 'clock' },
     { label: 'Cron & scheduler', to: '/admin/cron', icon: 'clock' },
   ] },
+  { id: 'attention', label: 'Attention', icon: 'warn', desc: 'Cases that need a person: incidents, failed work, waiting requests', items: [
+    { label: 'Overview', to: '/admin/attention', end: true, icon: 'grid' },
+    { label: 'All cases', to: '/admin/attention/cases', icon: 'inbox' },
+    { label: 'My assigned cases', to: '/admin/attention/mine', icon: 'user' },
+    { label: 'Critical incidents', to: '/admin/attention/critical', icon: 'warn' },
+    { label: 'Infrastructure', to: '/admin/attention/infrastructure', icon: 'server' },
+    { label: 'Deployments', to: '/admin/attention/deployments', icon: 'rocket' },
+    { label: 'Security & SSH', to: '/admin/attention/security', icon: 'shield' },
+    { label: 'Hosting & domains', to: '/admin/attention/hosting', icon: 'globe' },
+    { label: 'Finance & billing', to: '/admin/attention/finance', icon: 'wallet' },
+    { label: 'Automation rules', to: '/admin/attention/rules', icon: 'clock' },
+    { label: 'Activity logs', to: '/admin/attention/activity', icon: 'file' },
+    { label: 'Settings', to: '/admin/attention/settings', icon: 'gear' },
+  ] },
+  { id: 'approvals', label: 'Approvals', icon: 'check', desc: 'Requests that need a second person', items: [
+    { label: 'Overview', to: '/admin/approvals', end: true, icon: 'grid' },
+    { label: 'Pending', to: '/admin/approvals/pending', icon: 'clock' },
+    { label: 'History', to: '/admin/approvals/history', icon: 'archive' },
+    { label: 'Approval types', to: '/admin/approvals/settings', icon: 'gear' },
+  ] },
   { id: 'finance', label: 'Finance', icon: 'wallet', desc: 'Invoices, payments, refunds, subscriptions and revenue', items: [
     { label: 'Overview', to: '/admin/finance', end: true, icon: 'wallet' },
     { label: 'Invoices', to: '/admin/finance/invoices', icon: 'file' },
@@ -95,17 +115,67 @@ export const ADMIN_SECTIONS: AdminSection[] = [
   ] },
 ]
 
+/** Live counts shown beside menu pages (Attention and Approvals), keyed by page path. */
+export type NavBadges = Record<string, number | undefined>
+
 /**
  * ADMIN_SECTIONS as the shell's navigation: each section is one entry of the labelled rail, its pages the section
  * menu beside it ("settings" sits at the bottom of the rail).
  */
-export const SHELL_SECTIONS: NavSection[] = [{
-  id: 'admin',
-  items: ADMIN_SECTIONS.map((s) => ({
-    id: s.id, label: s.label, icon: ICONS[s.icon] ?? Icons.LayoutGrid,
-    children: s.items.map((i) => ({ id: i.to, label: i.label, href: i.to, icon: ICONS[i.icon ?? 'grid'] ?? Icons.LayoutGrid })),
-  })),
-}]
+export function shellSections(badges: NavBadges = {}): NavSection[] {
+  const badge = (n?: number) => (n ? n : undefined)
+  return [{
+    id: 'admin',
+    items: ADMIN_SECTIONS.map((s) => ({
+      id: s.id, label: s.label, icon: ICONS[s.icon] ?? Icons.LayoutGrid, badge: badge(badges[`section:${s.id}`]),
+      children: s.items.map((i) => ({ id: i.to, label: i.label, href: i.to, icon: ICONS[i.icon ?? 'grid'] ?? Icons.LayoutGrid, badge: badge(badges[i.to]) })),
+    })),
+  }]
+}
+export const SHELL_SECTIONS: NavSection[] = shellSections()
+
+export interface HeaderCounters {
+  attention?: { open: number; critical: number; overdue: number; assigned_to_me: number; by_category: Record<string, number> }
+  approvals?: { pending: number; urgent: number; approved_today: number; rejected_today: number; awaiting_me: number }
+}
+
+/** Counts for the Attention and Approvals menus, from GET /attention/counters. */
+export function navBadges(c?: HeaderCounters): NavBadges {
+  const a = c?.attention
+  const p = c?.approvals
+  const cat = a?.by_category ?? {}
+  return {
+    'section:attention': a?.open, 'section:approvals': p?.pending,
+    '/admin/attention/cases': a?.open, '/admin/attention/mine': a?.assigned_to_me, '/admin/attention/critical': a?.critical,
+    '/admin/attention/infrastructure': cat.infrastructure, '/admin/attention/deployments': cat.deployments, '/admin/attention/security': cat.security,
+    '/admin/attention/hosting': cat.hosting, '/admin/attention/finance': cat.finance, '/admin/approvals/pending': p?.pending,
+  }
+}
+
+/** Header counters: open cases (critical highlighted) and pending approvals, each a link; hidden without permission. */
+export function HeaderCounts({ counters }: { counters?: HeaderCounters }) {
+  const a = counters?.attention
+  const p = counters?.approvals
+  if (!a && !p) return null
+  const pill = 'inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-white/20 px-2.5 py-1 text-xs font-semibold text-white no-underline hover:bg-white/10'
+  // Phones keep the header for search and the menu; the same counts show as badges in the Attention and Approvals menus.
+  return (
+    <span className="hidden items-center gap-1.5 md:flex">
+      {a && (
+        <RouterLink href="/admin/attention" className={pill} aria-label={`Attention: ${a.open} open cases, ${a.critical} critical`}>
+          <span aria-hidden="true" className={`h-2 w-2 rounded-full ${a.critical ? 'bg-danger' : a.open ? 'bg-warning' : 'bg-success'}`} />
+          <span>Attention</span> {a.open}{a.critical ? <span className="text-danger">· {a.critical}</span> : null}
+        </RouterLink>
+      )}
+      {p && (
+        <RouterLink href="/admin/approvals" className={pill} aria-label={`Approvals: ${p.pending} pending`}>
+          <span aria-hidden="true" className={`h-2 w-2 rounded-full ${p.urgent ? 'bg-danger' : p.pending ? 'bg-warning' : 'bg-success'}`} />
+          <span>Approvals</span> {p.pending}
+        </RouterLink>
+      )}
+    </span>
+  )
+}
 
 /** The menu link of the page in view: the longest matching item (an `end` item only matches exactly). */
 export function currentItem(pathname: string): { section: number; to?: string } {
@@ -152,6 +222,7 @@ export function AdminLayout() {
   const { pathname } = useLocation()
   const navigate = useNavigate()
   const cur = currentItem(pathname)
+  const counters = useOne<HeaderCounters>('/attention/counters', undefined, { refetchInterval: 30000 }).item
   return (
     <AppShell
       appName="CloudPanel"
@@ -159,7 +230,8 @@ export function AdminLayout() {
       // Owner 2026-12-02: every page uses the full width (no centred max-width column).
       fluid
       homeHref="/admin"
-      navigation={SHELL_SECTIONS}
+      navigation={shellSections(navBadges(counters))}
+      headerActions={<HeaderCounts counters={counters} />}
       // A page outside the menu (e.g. one customer) still lights its section's rail entry.
       isNavActive={(item) => (cur.to ? item.id === cur.to : item.id === ADMIN_SECTIONS[cur.section]?.id)}
       linkComponent={RouterLink}
