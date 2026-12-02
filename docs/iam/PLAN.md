@@ -217,15 +217,15 @@ P = Panel, C = worksuite-cloud (OneAuth / Cloud Admin), E = Enterprise Server.
 | §3 SSO invite wizard (look up a OneAuth account) | Missing | P: invites by email only. C: has invitation lookup and accept-new, but only for organisation membership. |
 | §4 Invitation statuses | Partial | P: invited, active or suspended, from one `invite_token_hash`, with no expiry state shown. C: PENDING, ACCEPTED, REVOKED and EXPIRED (026). Nobody has Sent, Failed or Awaiting approval. |
 | §5 Role Manager | **Done (phase 1)**, partial vs. spec | P: `iam/RoleManager.tsx` has the System/Template/Custom badges and create, duplicate, edit, archive and delete. Import, export, compare, revision history and several roles per person are missing. E has all of these but import/export. |
-| §6 Permission matrix | **Done (phase 1)** for P | P: `PermissionCatalog` + `config/iam.php` give modules × actions, "N of M enabled", Select all / Clear, and reach and approval per cell. E has its own matrix. C has none for apps. |
+| §6 Permission matrix | **Done (phase 1)** for P; extended actions recognised in phase 2 (1.67.0) | P: `PermissionCatalog` + `config/iam.php` give modules × actions, "N of M enabled", Select all / Clear, and reach and approval per cell. E has its own matrix. C has none for apps. |
 | §7 Resource-level scopes | Partial | P: `own_org` and `assigned` constraints plus `project_members`. E: company scope plus own/branch/company/all data scopes. C: none. |
 | §8 SSH + approval matrix | Mostly there (P) | P: `ssh.*`, `+approval` grants and SSH policies. 1.64.0 added `ssh.super_access` (Super Admin without approval, task or time limit). |
 | §9 User details page | **Done (phase 1)**, partial | P: Overview, Roles, Permissions, Apps, Security and Activity. Resources, invitation history and approval history are not shown yet. |
 | §10 Architecture split | Partial | C: OneAuth = identity, Cloud Admin = staff and organisations. No authorization service. |
 | §11 Permission registration | Missing centrally | E: manifests + `permissions:sync` (local). P: `config/rbac.php` (local). C: only role-code lists per launcher app. |
-| §12 Overrides (Inherit/Allow/Deny) | E only | E: `user_permissions` + `OverrideEditor`. P: none. |
+| §12 Overrides (Inherit/Allow/Deny) | **Done for P (phase 2, 1.67.0)** | P: `user_permission_overrides`, `Rbac::evaluate`, Effective Permissions tab (§9). E: `user_permissions` + `OverrideEditor`. |
 | §13 Attention/approval automation | In progress | P: Attention Center and Approval Center shipped in 1.64.0. The IAM-specific rules (invite reminders, privileged user without MFA, inactive 30 days) are not built. |
-| §14 API | Partial | P now has `GET /users`, `/users/stats`, `/users/export`, `/users/{id}`, `/roles*`, `POST /roles/{n}/archive` and `GET /permissions`. `authorization/check`, `permissions/sync` and `effective-permissions` are missing. |
+| §14 API | Partial | P now has `GET /users`, `/users/stats`, `/users/export`, `/users/{id}`, `/roles*`, `POST /roles/{n}/archive` and `GET /permissions`. Phase 2 added `GET /users/{id}/effective-permissions` and `PUT /users/{id}/overrides/{permission}`. `authorization/check` and `permissions/sync` are missing. |
 | §15 Tables | Partial | Each app has its own roles and permissions tables. There is no `applications`/`application_modules` registry and no teams, `access_requests` or `authorization_audit_logs` tables. |
 | §16 Shared components | Missing | Each app has its own. Phase 1 builds the Panel set (PermissionMatrix, UsersTeams, UserDetails) so it can be lifted into `@worksuite/react` later. |
 | §17 Migration + security audit | Started | See §7 (Security findings). |
@@ -315,7 +315,7 @@ An app pushes its catalogue on deploy or install. A CI step can do it, or the ap
 | Phase | Scope | App(s) |
 |---|---|---|
 | **1 (this PR)** | Users & Teams overview, Role Manager, permission matrix, user details, and server-side guards: no escalation, last Super Admin, protected system roles. | Panel |
-| 2 | Panel: invite wizard (look up a OneAuth account first; §3), invitation statuses including expiry, revoke and failed delivery (§4), bulk actions, per-user Allow/Deny overrides (Enterprise Server's evaluation order), effective-permissions explainer, role revision history, export/import of a role as JSON. | Panel |
+| 2 (slice 1 shipped in 1.67.0, see §9) | Panel: invite wizard (look up a OneAuth account first; §3), invitation statuses including expiry, revoke and failed delivery (§4), bulk actions, per-user Allow/Deny overrides (Enterprise Server's evaluation order), effective-permissions explainer, role revision history, export/import of a role as JSON. | Panel |
 | 3 | worksuite-cloud: Permission Registry tables and the sync endpoint, customer app-role assignments, registry UI in Cloud Admin, change feed via the provisioning outbox. Panel and Enterprise Server push their catalogues read-only, with no enforcement change. | C, P, E |
 | 4 | Assignments flow from OneAuth to apps. Panel first: staff are already provisioned, so this generalises `managed_by_wsc` from a role code to a role plus scopes. Then Enterprise Server: generalise SeatSync's owner/admin/member mapping, applied through `RoleAssignments` so `GrantCeiling` and `ChangeLog` still run. | P, E |
 | 5 | Shared components move into `@worksuite/react`: UserManagementTable, PermissionMatrix, RoleManager, UserDetailsLayout, EffectivePermissionViewer, AuditTimeline. Then the rollout to the other apps, in this order: AI Studio, Downloads/Update Center, Developer Portal (staff-only apps already on the outbox), Mail, Desk, IoT, Finance admin, then the business apps that live inside Enterprise Server (CRM, HR, Payroll, POS, Inventory, …), which inherit from Enterprise Server. | all |
@@ -457,3 +457,69 @@ The existing role backend was extended; there is no parallel model.
 - Role revision history, import/export and compare.
 - Bulk actions.
 - The central registry (phase 3).
+
+---
+
+## 9. Phase 2, slice 1: overrides and Effective Permissions (Panel 1.67.0)
+
+Phase 2 is too large for one pull request. This slice ships the authorization half (overrides, evaluation order,
+Effective Permissions, the guards). The invitation half is listed under "Still to do in phase 2" below.
+
+**Evaluation order** (`App\Support\Rbac::evaluate`, spec §12), per permission, for one person in one organisation:
+
+1. **Platform restriction.** No active membership → nothing. Service accounts take their role only (an override row
+   is ignored). A *role-only* permission (`config('iam.role_only')`: `ssh.super_access`, `enterprise.deploy`) is never
+   added by an Allow.
+2. **Organisation / app entitlement.** A person whose role is not a staff (`platform`) role can't be allowed a
+   permission outside the *customer ceiling*: the union of what the customer roles (`rbac.customer_roles`: owner,
+   developer, billing) hold. Role grants themselves are not cut (they were checked when the role was assigned), so
+   existing custom roles behave exactly as before.
+3. **Explicit Deny** → nothing, whatever the role says.
+4. **Personal Allow** → the override's reach and approval (it replaces the role's grant for that permission).
+5. **Role** → the role's grant.
+
+Expired overrides (`expires_at` in the past) are ignored on read; there is no job.
+
+**Where it's enforced.** `User::grant()` now returns the effective grant, so the `perm:` middleware, `Authorizer`,
+`/me` (`permissions`), API-token ability validation, `SshAccessService::holderCan` (the grantee check) and the SSH and
+Attention assignee pickers all see overrides. `Rbac` is bound `scoped` (one memo per request) and every override or
+role write calls `flush()`. A Deny wins over a token's abilities, because the grant check runs first.
+
+**Guards** (`UserController::override`, tests in `api/tests/Feature/IamOverridesTest.php`):
+
+- never on yourself; never on someone whose *effective* access exceeds yours (`outranks`, which replaced the
+  role-only `roleCovers` in every member action);
+- an Allow must be covered by the actor's effective grants (same reach or narrower; approval kept where theirs needs
+  it), and role creation and role assignment now measure the actor's effective permissions too;
+- never on a service account; never an Allow for a role-only permission; never an Allow beyond the customer ceiling;
+- an Allow for someone managed in WorkSuite Cloud is refused (a Deny is allowed: restricting is always safe);
+- the last active, accepted Super Admin without a Deny of `users.manage` is protected from that Deny and from demotion,
+  suspension and removal (409);
+- reason required (3–300 characters) for Allow and Deny; every change goes to the hash-chained audit log as
+  `users.permission_override` with from/to, reach, approval, expiry and reason.
+
+**Web.** `pages/admin/iam/EffectivePermissions.tsx` replaces the read-only list on the member's Permissions tab:
+counts, the evaluation order, search and a filter, per module rows with the role's grant, an Inherit / Allow / Deny
+segmented control and the result with its reason. Allow and Deny open a drawer (reach, approval, expiry, reason).
+The matrix's column list gained the spec's extended actions (they appear only when a module uses them).
+
+### Still to do in phase 2
+
+| Item | Notes |
+|---|---|
+| Invite wizard with OneAuth look-up (§3) | Needs a OneAuth admin look-up endpoint that doesn't allow enumeration (worksuite-cloud change). |
+| Invitation statuses, `invite_expires_at` (D9: 7 days), revoke, failed delivery (§4) | Also fixes security findings 8 and 9 (§7). |
+| Bulk actions on Users & Teams | Suspend, change role, remove, resend: each through the same guards. |
+| Role revision history, export/import as JSON, compare (§5) | A `role_revisions` table written by `RoleController::sync`. |
+| Overrides in the Users & Teams list and an "expiring overrides" attention rule | The rule belongs with phase 6. |
+| `seesAllTenants()` reads the first membership (finding 7) | Own PR: it touches every cross-tenant check. |
+
+### New owner decisions (phase 2)
+
+| # | Question | Recommendation |
+|---|---|---|
+| D11 | Can the panel grant extra permissions to someone managed in WorkSuite Cloud? | **No; Deny only** (built). Grants come from OneAuth once phase 4 ships assignments; a local Deny is always safe and lets an admin react at once. |
+| D12 | Which permissions are role-only? | `ssh.super_access` and `enterprise.deploy` (built, `config/iam.php` `role_only`). Add any future "break-glass" permission here. |
+| D13 | Customer entitlement boundary | The union of the customer roles' permissions, applied to overrides only (built). Cutting existing role grants could silently remove access from custom roles in production, so it is left to the registry (phase 3). |
+| D14 | Does a personal Allow with a narrower reach than the role narrow it? | **Yes** (built): the override replaces the role's grant for that permission, so "Allow, read only" is a way to narrow. A Deny removes it. |
+| D15 | Should overrides need a second approver (like `+approval` role grants)? | Not now: the reason, the audit entry and the escalation guard cover it. Revisit with the Approval Center's approval types if the owner wants four-eyes on privileged Allows. |
