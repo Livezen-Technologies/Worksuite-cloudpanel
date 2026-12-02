@@ -20,10 +20,10 @@ Dates are the dates the work landed on `main`.
   member or already invited is refused with the reason.
 - **Bulk actions on Users & Teams.** Select people to suspend, reactivate, change role, resend or revoke invitations,
   or export them; every row goes through the same checks as the single action and the results list who was skipped
-  and why (`POST /api/v1/users/bulk`).
+  and why (`POST /api/v1/users/bulk`) (#284).
 - **Role revision history, export/import and compare.** Custom roles keep a revision for every change, with what was
   added or removed and by whom; any role exports as JSON and imports as a new custom role (unknown permissions are
-  refused); Compare shows only the permissions two roles grant differently.
+  refused); Compare shows only the permissions two roles grant differently (#284).
 
 ### Fixed
 - **Security finding 7:** staff powers (`seesAllTenants`) now come from the membership of the organisation the request
