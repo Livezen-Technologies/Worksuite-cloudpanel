@@ -17,8 +17,8 @@ Dates are the dates the work landed on `main`.
   - A server must confirm its SSH configuration before external SSH or SFTP access can be given on it. The server's SSH tab shows this state, with "Enable SSH enforcement".
   - Each access gets its own account on the server, created on activation and removed with its sessions at expiry or revocation.
   - The holder downloads a certificate that ends with the access ("Get certificate"), after entering a two-factor code for production, sudo or MFA-policy access.
-  - Revocations the server doesn't confirm within 2 minutes raise a critical alert (#PR).
-- New endpoints: `GET|POST /servers/{id}/ssh/enforcement` and `POST /ssh/access/{id}/certificate` (#PR).
+  - Revocations the server doesn't confirm within 2 minutes raise a critical alert (#283).
+- New endpoints: `GET|POST /servers/{id}/ssh/enforcement` and `POST /ssh/access/{id}/certificate` (#283).
 
 ### Changed
 - The SSH screens say whether access is enforced or records only, and policy hints describe what is now enforced (source addresses in the certificate, MFA at certificate download).
