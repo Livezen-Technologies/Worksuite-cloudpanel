@@ -1,40 +1,33 @@
 @import "tailwindcss";
+/* WorkSuite UI: design tokens, theme and the shared shell (AppShell, launcher, auth-ui) for the signed-in area. */
+@import "@worksuite/react/styles.css";
+@source "./";
 /* The WorkSuite auth kit (copied from worksuite-cloud components/auth into src/auth-kit; src/vendor would be gitignored): scoped to .ws-auth, so it changes nothing outside the sign-in pages. */
 @import "./auth-kit/tokens.css";
-/* The shared WorkSuite admin layout (/admin): its tokens/helpers and its Tailwind classes. */
-@import "@worksuite/admin-shell/shell.css";
-@source "../node_modules/@worksuite/admin-shell/src";
 
-@custom-variant dark (&:where(.dark, .dark *));
-
+/* The panel's colour names, mapped onto the WorkSuite tokens. Light and dark switch with the shared theme
+   (`data-theme` and `.dark` on <html>, set by the WorkSuite ThemeProvider). Pages still read these names;
+   new code uses the WorkSuite utilities directly (bg-surface, text-fg-muted, bg-primary…). */
 :root {
-  /* The WorkSuite family look (shared with WorkSuite IoT): slate neutrals, blue accent. */
-  --bg: #F8FAFC; --side: #FFFFFF; --card: #FFFFFF; --head: #F8FAFC;
-  --text: #0F172A; --muted: #475569; --line: #E2E8F0; --track: #F1F5F9;
-  --sel: #EFF6FF; --accent: #2563EB; --accent-hover: #1D4ED8; --accent-fg: #1D4ED8;
-  --g-bg: #F0FDF4; --g-fg: #15803D; --y-bg: #FEFCE8; --y-fg: #854D0E;
-  --r-bg: #FEF2F2; --r-fg: #B91C1C; --b-bg: #EFF6FF; --b-fg: #1D4ED8;
-  --n-bg: #F9FAFB; --n-fg: #4B5563; --danger: #DC2626; --danger-line: #FECACA;
+  --bg: var(--ws-color-background); --side: var(--ws-color-surface); --card: var(--ws-color-surface);
+  --head: var(--ws-color-surface-sunken); --text: var(--ws-color-fg); --muted: var(--ws-color-fg-muted);
+  --line: var(--ws-color-border); --track: var(--ws-color-surface-active); --sel: var(--ws-color-primary-soft);
+  --accent: var(--ws-color-primary); --accent-hover: var(--ws-color-primary-hover); --accent-fg: var(--ws-color-link);
+  --g-bg: var(--ws-color-success-soft); --g-fg: var(--ws-color-success);
+  --y-bg: var(--ws-color-warning-soft); --y-fg: var(--ws-color-warning);
+  --r-bg: var(--ws-color-danger-soft); --r-fg: var(--ws-color-danger);
+  --b-bg: var(--ws-color-info-soft); --b-fg: var(--ws-color-info);
+  --n-bg: var(--ws-color-surface-sunken); --n-fg: var(--ws-color-fg-muted);
+  --danger: var(--ws-color-danger); --danger-line: color-mix(in srgb, var(--ws-color-danger) 35%, transparent);
+  /* Control surfaces: secondary buttons and inputs, cards. */
+  --ctl-bg: var(--ws-color-surface); --ctl-hover: var(--ws-color-surface-hover); --ctl-ring: var(--ws-color-border-input); --card-ring: var(--ws-color-border);
+  /* Code, terminal output and editor syntax keep their own palette (dark code blocks in both themes). */
   --code-bg: #111827; --code-fg: #E5E7EB;
-  /* Control surfaces: secondary buttons and inputs (white + gray-300 ring), cards (shadow + faint ring). */
-  --ctl-bg: #FFFFFF; --ctl-hover: #F8FAFC; --ctl-ring: #CBD5E1; --card-ring: #E2E8F0;
-  /* Editor syntax colours (file manager), each at 4.5:1 or more on --card. */
   --tok-kw: #7C3AED; --tok-st: #047857; --tok-cm: #64748B; --tok-nu: #B45309; --tok-va: #1D4ED8; --tok-tg: #BE185D;
-  /* The top bar stays dark in both themes, as the canvas specifies. */
-  --header-bg: #0F1115; --header-fg: #F3F4F6; --header-line: #2D313A;
-  color-scheme: light;
 }
 .dark {
-  --bg: #0B1120; --side: #0F172A; --card: #111827; --head: #0F172A;
-  --text: #F1F5F9; --muted: #94A3B8; --line: #1E293B; --track: #1E293B;
-  --sel: #172554; --accent: #3B82F6; --accent-hover: #60A5FA; --accent-fg: #93C5FD;
-  --g-bg: rgb(74 222 128 / .1); --g-fg: #4ADE80; --y-bg: rgb(250 204 21 / .1); --y-fg: #FACC15;
-  --r-bg: rgb(248 113 113 / .1); --r-fg: #F87171; --b-bg: rgb(96 165 250 / .1); --b-fg: #60A5FA;
-  --n-bg: rgb(156 163 175 / .1); --n-fg: #D1D5DB; --danger: #F87171; --danger-line: rgb(248 113 113 / .3);
-  --code-bg: #030712; --code-fg: #E5E7EB;
-  --ctl-bg: #111827; --ctl-hover: #1E293B; --ctl-ring: #334155; --card-ring: #1E293B;
+  --code-bg: #030712;
   --tok-kw: #C4B5FD; --tok-st: #6EE7B7; --tok-cm: #94A3B8; --tok-nu: #FCD34D; --tok-va: #93C5FD; --tok-tg: #F9A8D4;
-  color-scheme: dark;
 }
 
 
@@ -71,27 +64,17 @@
 }
 
 @theme {
-  --spacing-1: var(--space-1);
-  --spacing-2: var(--space-2);
-  --spacing-3: var(--space-3);
-  --spacing-4: var(--space-4);
-  --spacing-5: var(--space-5);
-  --spacing-6: var(--space-6);
-  --radius-sm: var(--radius-sm);
-  --radius-md: var(--radius-md);
-  --radius-lg: var(--radius-lg);
-  --radius-xl: var(--radius-xl);
   --shadow-card: var(--shadow-card);
   --shadow-pop: var(--shadow-pop);
   --shadow-over: var(--shadow-over);
 
-  --font-sans: Inter, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, monospace;
   --color-bg: var(--bg);
   --color-side: var(--side);
   --color-card: var(--card);
   --color-head: var(--head);
-  --color-fg: var(--text);
+  /* No --color-fg / --color-danger here: WorkSuite's tokens define them (same colours), and an override would
+     resolve once at the root, so the shell's console bar (tokens re-scoped to dark) would get the page's text colour. */
   --color-muted: var(--muted);
   --color-line: var(--line);
   --color-track: var(--track);
@@ -109,13 +92,12 @@
   --color-b-fg: var(--b-fg);
   --color-n-bg: var(--n-bg);
   --color-n-fg: var(--n-fg);
-  --color-danger: var(--danger);
   --color-danger-line: var(--danger-line);
   --color-code: var(--code-bg);
   --color-code-fg: var(--code-fg);
 }
 
-html, body { background: var(--bg); color: var(--text); font-family: var(--font-sans); margin: 0; }
+html, body { background: var(--bg); color: var(--text); margin: 0; }
 /* In the base layer so .btn / .btn-primary (components layer) can recolour link-buttons. */
 @layer base { a { color: var(--accent-fg); } }
 /* Fields draw their own ring (border + soft halo); this unlayered rule would otherwise add a second one. */

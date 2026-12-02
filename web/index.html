@@ -9,7 +9,8 @@
     <title>WorkSuite Cloud</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" />
-    <script>try{var t=localStorage.getItem('dmp.theme');if(t==='dark'||(!t&&matchMedia('(prefers-color-scheme: dark)').matches))document.documentElement.classList.add('dark')}catch(e){}</script>
+    <!-- The shared WorkSuite theme (ws-theme), applied before first paint; the previous dmp.theme choice carries over once. -->
+    <script>(function(){try{var k='ws-theme',o=localStorage.getItem('dmp.theme');if(!localStorage.getItem(k)&&o){localStorage.setItem(k,o);}localStorage.removeItem('dmp.theme');var m=localStorage.getItem(k)||'system',d=m==='dark'||(m==='system'&&matchMedia('(prefers-color-scheme: dark)').matches),r=document.documentElement;r.dataset.theme=d?'dark':'light';r.classList.toggle('dark',d);r.style.colorScheme=d?'dark':'light'}catch(e){}})();</script>
   </head>
   <body>
     <div id="root"></div>

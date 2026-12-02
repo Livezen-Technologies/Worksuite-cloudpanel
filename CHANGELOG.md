@@ -12,6 +12,55 @@ Dates are the dates the work landed on `main`.
 ### Added
 - **AI DevOps agent: audit and implementation plan** (`docs/devops-agent/PLAN.md`). Docs only: maps the owner's AI DevOps Agent & MCP spec onto what the panel already has, and sets out phases 1–3 and the owner decisions.
 
+## [1.62.1] — 2026-12-01
+
+### Changed
+- **The console look of the WorkSuite shell** (WorkSuite UI 7dcfea6; #269): a dark top bar with the **Admin** badge
+  in /admin (**Console** in the customer portal) and the CLOUDPANEL tag, "Go to a screen…" search, and a labelled icon
+  rail on the left: one entry per section (Dashboard, Deploy, Resources, Hosting, Security, Operations, Finance,
+  Customers, with Settings at the bottom; Dashboard, Manage, Operate and Account in the portal), its pages listed
+  beside it. "Show menu" / "Hide menu" folds the page list away. A page outside the menu (one customer) still lights
+  its section.
+
+### Fixed
+- The text on the shell's dark top bar (product tag, your name, search) is readable in the light theme (#269).
+
+## [1.62.0] — 2026-12-01
+
+### Changed
+- **The shared WorkSuite shell everywhere you are signed in** (WorkSuite UI `@worksuite/react`, vendored in
+  `web/vendor/worksuite-ui/`; #269). /admin and the customer portal (/app) now use the same header, app launcher and
+  sidebar as every other WorkSuite app: search (⌘K: servers, containers and apps from `/search`), quick actions (+),
+  notifications (active, unacknowledged alerts for staff), help, language, light / dark / system theme, organisation
+  switcher and the user menu (panel account, users, settings, billing, Create an organization in the portal).
+  The sidebar lists every admin section with its pages (the separate area rail is gone); the control-plane status and
+  the portal's plan box sit at its foot. The theme is the shared `ws-theme` (your earlier choice carries over once).
+- **Icons are WorkSuite's** (Lucide through `@worksuite/react`); Heroicons are no longer used.
+- **The public site** (Product, Pricing, Templates…) uses the WorkSuite colours, type, logo and theme.
+- The panel's colour names (`--bg`, `--accent`…) now point at the WorkSuite design tokens.
+
+### Added
+- **Sign in with your WorkSuite account (OneAuth), off by default** (`ONEAUTH_SIGNIN_ENABLED=false`; #269).
+  When turned on, the sign-in page offers "WorkSuite account" (OIDC authorization code + PKCE S256 against
+  `ONEAUTH_ISSUER`, default `https://auth.worksuitecloud.com/t/worksuite`, client `ONEAUTH_CLIENT_ID`, default
+  `cloudpanel-web`). It links your WorkSuite account to an existing panel account only when OneAuth vouches for the
+  same, verified e-mail address, then follows the OneAuth subject; it never creates an account, and an account linked
+  to another WorkSuite account is refused. You can turn it off for your account under Sign-in apps. Password,
+  passkey and the other sign-in apps keep working. Calls through the API gateway from a OneAuth user now also map to
+  the panel account linked this way. See `docs/api-manager.md`.
+- **`openapi/cloudpanel-v1.yaml`**: an OpenAPI 3.1 document of the routes the API gateway may serve, generated from the
+  route table by `openapi/generate.py`.
+- **`docs/api-manager.md`**: the registration data for WorkSuite API Manager and OneAuth (API key, audience, paths,
+  scopes, flags, OAuth clients, calls and events).
+
+### Removed
+- `@worksuite/admin-shell` and its tarball, the panel's own header (`Shell`), admin frame (`AdminShell`), app launcher,
+  command palette and theme toggle (`lib/theme`).
+
+### Fixed
+
+- `php artisan apim:gateway-link` no longer fails on PostgreSQL when the service user is given by e-mail address ([#269](https://github.com/Livezen-Technologies/Worksuite-cloudpanel/pull/269)).
+
 ## [1.61.0] — 2026-12-01
 
 ### Changed

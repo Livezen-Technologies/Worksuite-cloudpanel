@@ -98,6 +98,16 @@ class ApiGatewayTest extends TestCase
             ->withHeader('Idempotency-Key', 'k2')->postJson('/api/v1/app/git/keys', [])->assertStatus(422);
     }
 
+    public function test_user_caller_maps_through_a_oneauth_sign_in_link_unless_turned_off(): void
+    {
+        [$user] = $this->org();
+        \App\Models\SsoIdentity::create(['user_id' => $user->id, 'provider' => 'oneauth', 'subject' => 'usr_77', 'email' => $user->email]);
+        $this->gw($this->assertion('GET', '/api/v1/app/apps', ['sub' => 'usr_77', 'scopes' => ['panel.apps.read']]))->getJson('/api/v1/app/apps')->assertOk();
+        DB::table('sso_identities')->where('subject', 'usr_77')->update(['blocked_at' => now()]);
+        $this->gw($this->assertion('GET', '/api/v1/app/apps', ['sub' => 'usr_77', 'scopes' => ['panel.apps.read']]))->getJson('/api/v1/app/apps')
+            ->assertStatus(401)->assertJsonPath('error.code', 'GATEWAY_UNMAPPED');
+    }
+
     public function test_user_scopes_are_intersected_with_the_role(): void
     {
         $this->linkedOwner(); // owners lack enterprise.deploy

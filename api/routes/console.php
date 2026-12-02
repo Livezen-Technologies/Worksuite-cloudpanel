@@ -739,7 +739,11 @@ Schedule::command('enterprise:images')->everyTwoMinutes()->withoutOverlapping();
 
 // API Management STEP 2 (config/apim_gateway.php): bind gateway credentials to panel principals.
 Artisan::command('apim:gateway-link {console_org : API console organisation id (the assertion\'s org)} {organization : panel organisation id} {service_user : panel user id or email that acts for it}', function () {
-    $user = \App\Models\User::where('id', $this->argument('service_user'))->orWhere('email', $this->argument('service_user'))->first();
+    // Match the id only when the argument is a UUID: PostgreSQL refuses to compare an e-mail with a uuid column.
+    $who  = (string) $this->argument('service_user');
+    $user = \Illuminate\Support\Str::isUuid($who)
+        ? \App\Models\User::where('id', $who)->orWhere('email', $who)->first()
+        : \App\Models\User::where('email', $who)->first();
     $orgId = (string) $this->argument('organization');
     if (! $user || ! $user->membership($orgId)) {
         $this->error('The service user must be an active member of that organisation (role enterprise_service is the usual one).');
