@@ -29,6 +29,9 @@ final class ContainerExit
     /** Name or compose-service words that mark a container meant to run once. */
     public const ONE_SHOT_PATTERN = '/(^|[-_.\/])(migrate|migrations?|init|setup|seed|seeder|one-?shot|job|cron|task)([-_.\/0-9]|$)/i';
 
+    /** The first agent build that reports exit code, OOM kill, restart count and finish time (DEVOPS 1c). */
+    public const REPORTING_AGENT = '1.59.0';
+
     public const RUNNING = 'running';
 
     public const EXPECTED = 'expected';
@@ -55,7 +58,7 @@ final class ContainerExit
             return ['verdict' => self::EXPECTED, 'reason' => 'app_stopped', 'label' => "Its app {$app->name} is {$app->status}."];
         }
         if ($c->oom_killed) {
-            return ['verdict' => self::UNEXPECTED, 'reason' => 'oom', 'label' => 'Killed for running out of memory.'];
+            return ['verdict' => self::UNEXPECTED, 'reason' => 'oom', 'label' => 'Killed for running out of memory'.($c->exit_code !== null ? " (exit code {$c->exit_code})" : '').'.'];
         }
         $code = $c->exit_code;
         $policy = self::restartPolicy($c);
@@ -73,11 +76,38 @@ final class ContainerExit
 
         $why = match (true) {
             $code !== null && $code !== 0 => "Exited with code {$code}".($policy ? " (restart policy \"{$policy}\")" : '').'.',
-            in_array($policy, ['always', 'unless-stopped'], true) => "Exited although its restart policy is \"{$policy}\", and it was not stopped from the panel.",
-            default => 'Exited'.($code === null ? ' (exit code not reported)' : '').' and it is not marked as a one-shot container.',
+            in_array($policy, ['always', 'unless-stopped'], true) => 'Exited'.($code !== null ? " with code {$code}" : '')." although its restart policy is \"{$policy}\", and it was not stopped from the panel.",
+            $code === null => 'Exited, but the agent on its server reported no exit code'.($policy ? '' : ' or restart policy')
+                .' (agent '.self::REPORTING_AGENT.' or newer reports them), so a finished one-shot cannot be told from a failure.',
+            default => 'Exited and it is not marked as a one-shot container.',
+        };
+        $reason = match (true) {
+            $code !== null && $code !== 0 => 'non_zero_exit',
+            $code === null && ! in_array($policy, ['always', 'unless-stopped'], true) => 'exit_code_unknown',
+            default => 'service_exited',
         };
 
-        return ['verdict' => self::UNEXPECTED, 'reason' => $code !== null && $code !== 0 ? 'non_zero_exit' : 'service_exited', 'label' => $why];
+        return ['verdict' => self::UNEXPECTED, 'reason' => $reason, 'label' => $why];
+    }
+
+    /**
+     * What the agent reported about the container's last exit, for case facts and the container drawer. Every value
+     * is null when the agent did not report it (agents older than {@see REPORTING_AGENT}); `reported` says whether
+     * the exit detail came in at all.
+     *
+     * @return array{state: ?string, exit_code: ?int, restart_policy: ?string, oom_killed: ?bool, restart_count: ?int, finished_at: ?string, reported: bool}
+     */
+    public static function facts(Container $c): array
+    {
+        return [
+            'state' => $c->state,
+            'exit_code' => $c->exit_code !== null ? (int) $c->exit_code : null,
+            'restart_policy' => self::restartPolicy($c),
+            'oom_killed' => $c->oom_killed,
+            'restart_count' => $c->restart_count !== null ? (int) $c->restart_count : null,
+            'finished_at' => $c->finished_at?->toIso8601ZuluString(),
+            'reported' => $c->restart_count !== null || $c->exit_code !== null,
+        ];
     }
 
     /** A container meant to run once: by name, compose service, `docker compose run`, or label. */

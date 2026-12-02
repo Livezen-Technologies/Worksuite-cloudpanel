@@ -87,7 +87,13 @@ class AttentionController extends Controller
         $activity = AttentionCaseActivity::where('attention_case_id', $case->id)->orderBy('id')->get()
             ->map(fn ($x) => ['id' => $x->id, 'event' => $x->event, 'actor' => $x->actor, 'notes' => $x->notes, 'meta' => $x->meta, 'created_at' => $x->created_at?->toIso8601ZuluString()]);
 
-        return $this->data($this->attention->present($case) + ['alerts' => $alerts, 'activity' => $activity]);
+        // A container case shows what the agent last reported about the exit (code, restart policy, OOM kill), so
+        // "exited 0 as a one-shot" and "a service that crashed" read differently. Null for other subjects.
+        $container = $case->subject_type === 'container' && $case->subject_id && \Illuminate\Support\Str::isUuid($case->subject_id)
+            ? \App\Models\Container::find($case->subject_id) : null;
+        $facts = $container ? \App\Support\ContainerExit::facts($container) + ['verdict' => \App\Support\ContainerExit::classify($container)['label']] : null;
+
+        return $this->data($this->attention->present($case) + ['alerts' => $alerts, 'activity' => $activity, 'container_facts' => $facts]);
     }
 
     public function acknowledge(Request $request, string $id)

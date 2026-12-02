@@ -11,7 +11,7 @@ import { StepWizard } from '../../components/StepWizard'
 import { LogView } from '../../components/LogView'
 import { TerminalDialog } from '../../components/Terminal'
 import { useToast } from '../../components/Toasts'
-import { mb, pct, str, unwrap } from '../../lib/format'
+import { exitText, mb, pct, str, unwrap } from '../../lib/format'
 import { type R } from '../../lib/util'
 import Select from '../../components/Select'
 import { Icon } from '../../components/Icon'
@@ -151,6 +151,10 @@ function DetailPanel({ id, onClose }: { id: string; onClose: () => void }) {
               ['Limits', limits ?? <span className="text-muted">No limit</span>],
               ['User', c.user ? <code className="font-mono text-[13px]">{c.user}</code> : <span className="text-muted">Image default</span>],
               ['Restart policy', c.restart_policy ?? '—'],
+              ...(c.exit ? [['Last exit', c.exit.reported
+                ? <span key="e" title={c.exit.label}>{exitText(c.exit) ?? '—'}{c.exit.finished_at ? <span className="text-muted"> · {new Date(c.exit.finished_at).toLocaleString()}</span> : null}</span>
+                : <span key="e" className="text-muted">Not reported by this agent</span>]] as [string, React.ReactNode][] : []),
+              ...(c.restart_count ? [['Restarts by Docker', String(c.restart_count)]] as [string, React.ReactNode][] : []),
               ['Ports', portList.length ? <span className="flex flex-wrap gap-1">{portList.map((p) => <code key={p} className="rounded bg-head px-1.5 py-0.5 font-mono text-xs">{p}</code>)}</span> : <span className="text-muted">None</span>],
             ] as [string, React.ReactNode][]).map(([k, v]) => (
               <div key={k} className="flex flex-col gap-1 bg-card px-3 py-2.5 min-w-0">
@@ -354,6 +358,7 @@ export default function Containers() {
           { key: 'state', header: 'Status', options: ['running', 'exited', 'paused', 'created', 'restarting'], value: (r) => r.state, render: (r) => (
             <span className="inline-flex items-center gap-1.5">
               <StatusBadge status={r.state} />
+              {r.state !== 'running' && exitText(r) && <span className={`text-xs ${r.exit_code === 0 && !r.oom_killed ? 'text-muted' : 'text-danger'}`} title={r.restart_policy ? `Restart policy: ${r.restart_policy}` : undefined}>{exitText(r)}</span>}
               {r.health === 'unhealthy' && <StatusBadge status="unhealthy" />}
               {r.health === 'starting' && <StatusBadge status="starting" />}
               {r.health === 'healthy' && <span className="text-xs text-success" title="Health check passing">✓ healthy</span>}

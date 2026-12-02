@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { portList, shortImage, shortPort } from '../pages/admin/Containers'
+import { exitText } from '../lib/format'
 
 describe('container list formatting', () => {
   it('shortens digests but keeps tags', () => {
@@ -16,5 +17,14 @@ describe('container list formatting', () => {
     expect(portList(['0.0.0.0:443->443/tcp', '[::]:443->443/tcp', '0.0.0.0:80->80/tcp'])).toEqual(['443→443', '80→80'])
     expect(portList('3306/tcp')).toEqual(['3306'])
     expect(portList(undefined)).toEqual([])
+  })
+})
+
+describe('container exit text', () => {
+  it('shows the exit code and an OOM kill, and nothing when the agent did not report them', () => {
+    expect(exitText({ exit_code: 0, oom_killed: false })).toBe('exit 0')
+    expect(exitText({ exit_code: 137, oom_killed: true })).toBe('exit 137 · OOM killed')
+    expect(exitText({ exit_code: null, oom_killed: null })).toBeNull()
+    expect(exitText({})).toBeNull()
   })
 })

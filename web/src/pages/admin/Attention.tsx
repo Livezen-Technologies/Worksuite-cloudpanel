@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { useAction, useList, useOne } from '../../api/hooks'
+import type { ContainerExitFacts } from '../../api/types'
 import { Card, Empty, Field, PageHeader, StatTile, Toggle } from '../../components/Card'
 import { Badge, type Tone } from '../../components/Badge'
 import { DataTable, type Column, type RowAction } from '../../components/DataTable'
@@ -9,7 +10,7 @@ import { Icon } from '../../components/Icon'
 import { Modal } from '../../components/Overlay'
 import Select from '../../components/Select'
 import { useDocumentTitle } from '../../lib/useDocumentTitle'
-import { ago } from '../../lib/format'
+import { ago, exitText } from '../../lib/format'
 
 /** Attention Center (docs/attention-approvals/PLAN.md): cases fed by alerts, deployments and approvals. */
 
@@ -133,6 +134,7 @@ export function AttentionList({ preset }: { preset: keyof typeof PRESETS }) {
 interface CaseDetailData extends Case {
   alerts: { id: string; title: string; message: string | null; severity: string; status: string; source: string; opened_at: string; resolved_at: string | null }[]
   activity: { id: number; event: string; actor: string; notes: string | null; created_at: string }[]
+  container_facts?: (ContainerExitFacts & { verdict?: string }) | null
 }
 
 const EVENT_LABEL: Record<string, string> = {
@@ -166,6 +168,18 @@ export function AttentionCase() {
     ['First seen', `${new Date(c.first_seen_at).toLocaleString()} · seen ${c.occurrences}×`],
     ['Resolved', c.resolved_at ? `${new Date(c.resolved_at).toLocaleString()} (${c.resolution === 'auto' ? 'automatically, on recovery' : 'by a person'})` : '—'],
   ]
+  const f = c.container_facts
+  if (f) {
+    rows.push(
+      ['Container state', f.state ?? '—'],
+      ['Last exit', f.reported
+        ? `${exitText(f) ?? 'exit code not reported'}${f.finished_at ? ` · ${new Date(f.finished_at).toLocaleString()}` : ''}`
+        : <span key="x" className="text-muted">Not reported (the server's agent is older than 1.59.0)</span>],
+      ['Restart policy', f.restart_policy ?? <span key="r" className="text-muted">Not reported</span>],
+    )
+    if (f.restart_count) rows.push(['Restarts by Docker', String(f.restart_count)])
+    if (f.verdict) rows.push(['Assessment', f.verdict])
+  }
   return (
     <>
       <PageHeader title={c.title} subtitle={`${c.reference} · opened ${ago(c.created_at)}`} back={<Link className="link-action text-sm" to="/admin/attention">← Attention Center</Link>}
