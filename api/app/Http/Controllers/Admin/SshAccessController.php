@@ -64,8 +64,52 @@ class SshAccessController extends Controller
             $out['policy_error'] = $e->getMessage();
         }
         $out['server'] = ['id' => $server->id, 'name' => $server->name, 'environment' => $server->environment, 'status' => $server->status];
+        $out['enforcement'] = $this->enforcementState($server);
 
         return response()->json($out);
+    }
+
+    /** Phase 2: whether this panel enforces SSH access on nodes, and this node's state. */
+    private function enforcementState(Server $server): array
+    {
+        $ca = app(\App\Services\SshCertificateAuthorityService::class);
+        $current = \App\Models\SshCertificateAuthority::where('status', 'current')->first();
+
+        return [
+            'enabled' => \App\Services\SshEnforcementService::enabled(), 'ca_configured' => $ca->configured(),
+            'ca_fingerprint' => $current?->fingerprint,
+            'state' => $server->ssh_enforcement, 'at' => $server->ssh_enforcement_at ? \Illuminate\Support\Carbon::parse($server->ssh_enforcement_at)->toIso8601ZuluString() : null,
+            'message' => $server->ssh_enforcement_message,
+        ];
+    }
+
+    /** GET /servers/{id}/ssh/enforcement */
+    public function enforcement(string $id)
+    {
+        return $this->data($this->enforcementState(Server::findOrFail($id)));
+    }
+
+    /** POST /servers/{id}/ssh/enforcement: push the CA trust, KRL and sshd drop-in to the node (ssh.policies). */
+    public function configureEnforcement(Request $request, string $id)
+    {
+        $server = app(\App\Services\SshEnforcementService::class)->configure(Server::findOrFail($id), $request->user());
+
+        return $this->data($this->enforcementState($server), 202);
+    }
+
+    /** POST /ssh/access/{id}/certificate {otp}: the grantee's OpenSSH certificate (step-up MFA where required). */
+    public function certificate(Request $request, string $id)
+    {
+        $data = $request->validate(['otp' => 'nullable|string|max:12']);
+        $grant = $this->ssh->findVisible($request->user(), $id);
+        $out = $this->ssh->certificate($grant, $request->user(), $data['otp'] ?? null);
+        $c = $out['certificate'];
+
+        return $this->data([
+            'certificate' => $c->certificate, 'serial' => $c->serial, 'principal' => $c->principal, 'key_fingerprint' => $c->key_fingerprint,
+            'valid_after' => $c->valid_after->toIso8601ZuluString(), 'valid_before' => $c->valid_before->toIso8601ZuluString(),
+            'ca_fingerprint' => $c->authority?->fingerprint, 'file_name' => $c->principal.'-cert.pub', 'ssh_config' => $out['config'],
+        ], 201);
     }
 
     /** POST /servers/{id}/ssh/access: create or request temporary access. */
@@ -290,7 +334,7 @@ class SshAccessController extends Controller
                 'revoke' => $can('ssh.revoke'), 'policies' => $can('ssh.policies'), 'emergency' => $can('ssh.emergency'),
                 'view_all' => $this->ssh->can($user, 'ssh.view_all'),
             ],
-            'enforcement' => ['enabled' => false],
+            'enforcement' => ['enabled' => \App\Services\SshEnforcementService::enabled(), 'ca_configured' => app(\App\Services\SshCertificateAuthorityService::class)->configured()],
         ]);
     }
 

@@ -37,6 +37,8 @@ class CommandBus
         'svc.list', 'svc.action', 'svc.install', 'svc.create', 'svc.delete', 'svc.logs',
         // DEVOPS 1c (agent 1.3.0+): read only.
         'host.disk_usage', 'app.probe',
+        // SSH Access Management phase 2 (docs/ssh-access/PLAN.md §10): CA trust + KRL, one account per grant, revoke + kill.
+        'ssh.configure', 'ssh.grant', 'ssh.revoke',
     ];
 
     /** Job type => handler class. Others use the generic "all commands done" rule. */
@@ -203,6 +205,11 @@ class CommandBus
     {
         if (str_starts_with($command->type, 'swarm.')) {
             app(\App\Services\SwarmService::class)->result($command, $command->status === 'succeeded');
+
+            return;
+        }
+        if (in_array($command->type, ['ssh.configure', 'ssh.grant', 'ssh.revoke'], true)) {
+            app(\App\Services\SshEnforcementService::class)->result($command); // success and failure both matter
 
             return;
         }
