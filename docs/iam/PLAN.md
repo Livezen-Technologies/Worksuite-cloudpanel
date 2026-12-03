@@ -213,10 +213,10 @@ P = Panel, C = worksuite-cloud (OneAuth / Cloud Admin), E = Enterprise Server.
 | Spec | State | Where |
 |---|---|---|
 | §1 Navigation | Partial | P: Users & Teams only. **Phase 1 adds Role Manager.** Permission Manager, Access Management and Security are spread over Settings, SSH and Approvals. |
-| §2 Users & Teams dashboard | **Done (phase 1)** | P: stat cards, tabs, search, role filter and CSV export (`UserController::stats/export`, `iam/UsersTeams.tsx`). Saved views come from the shared DataTable. Bulk actions and the application filter are not built. |
-| §3 SSO invite wizard (look up a OneAuth account) | Missing | P: invites by email only. C: has invitation lookup and accept-new, but only for organisation membership. |
-| §4 Invitation statuses | Partial | P: invited, active or suspended, from one `invite_token_hash`, with no expiry state shown. C: PENDING, ACCEPTED, REVOKED and EXPIRED (026). Nobody has Sent, Failed or Awaiting approval. |
-| §5 Role Manager | **Done (phase 1)**, partial vs. spec | P: `iam/RoleManager.tsx` has the System/Template/Custom badges and create, duplicate, edit, archive and delete. Import, export, compare, revision history and several roles per person are missing. E has all of these but import/export. |
+| §2 Users & Teams dashboard | **Done (phase 1 + 2)** | P: stat cards, tabs (incl. Expired), search, role filter and CSV export (`UserController::stats/export`, `iam/UsersTeams.tsx`). Saved views come from the shared DataTable. Bulk suspend, reactivate, role change, resend/revoke invitations and export of the selected rows, with per-row results (1.69.0). The application filter is not built. |
+| §3 SSO invite wizard (look up a OneAuth account) | Partial (1.69.0) | P: Identity → Access → Review wizard, invites by e-mail; the OneAuth look-up waits on a worksuite-cloud endpoint (D17). C: has invitation lookup and accept-new, but only for organisation membership. |
+| §4 Invitation statuses | **Mostly done (1.69.0)** | P: pending, expired (`invite_expires_at`, 7 days), failed delivery, accepted; resend, edit role, revoke. Awaiting approval is not built. C: PENDING, ACCEPTED, REVOKED and EXPIRED (026). Nobody has Sent, Failed or Awaiting approval. |
+| §5 Role Manager | **Done (phase 1)**, partial vs. spec | P: `iam/RoleManager.tsx` has the System/Template/Custom badges and create, duplicate, edit, archive and delete. Import, export, compare and revision history shipped in 1.69.0; several roles per person is missing. E has all of these but import/export. |
 | §6 Permission matrix | **Done (phase 1)** for P; extended actions recognised in phase 2 (1.67.0) | P: `PermissionCatalog` + `config/iam.php` give modules × actions, "N of M enabled", Select all / Clear, and reach and approval per cell. E has its own matrix. C has none for apps. |
 | §7 Resource-level scopes | Partial | P: `own_org` and `assigned` constraints plus `project_members`. E: company scope plus own/branch/company/all data scopes. C: none. |
 | §8 SSH + approval matrix | Mostly there (P) | P: `ssh.*`, `+approval` grants and SSH policies. 1.64.0 added `ssh.super_access` (Super Admin without approval, task or time limit). |
@@ -387,7 +387,8 @@ Severity is a judgement. Findings marked **fixed** are fixed in this PR, with te
    - `enterprise_service` is a user with a membership in the staff organisation, and its API token lasts 365 days by default.
    - It shows and counts as a member. Its email is `cloud-admin-enterprise@service.invalid`.
    - Phase 1 labels it, but it should become its own principal type.
-7. **Medium (open): `seesAllTenants()` reads the *first* membership row.**
+7. **Medium (fixed in 1.69.0): `seesAllTenants()` reads the *first* membership row.**
+   - Now uses `User::roleName()`, the membership of the organisation the request acts in; `McpOAuthService::isPlatformStaff` too.
    - It takes the first row of any organisation (`Controller.php`), not the current one.
    - A person with both a staff membership and a customer membership could be treated as staff, or not, depending on row order.
    - Fix: use the current organisation's membership (phase 2; it touches every cross-tenant check, so it needs its own PR).
@@ -395,7 +396,8 @@ Severity is a judgement. Findings marked **fixed** are fixed in this PR, with te
    - The membership is created `active` with an invite hash, and `User::membership()` ignores the hash.
    - An existing account can switch into the organisation before accepting.
    - Fix in phase 2, with the invitation statuses.
-9. **Low (open): invitation expiry uses `updated_at`.**
+9. **Low (fixed in 1.69.0): invitation expiry uses `updated_at`.**
+   - Now an explicit `invite_expires_at` (7 days), reset only by Resend; old rows were backfilled from `updated_at` + 14 days.
    - Any change, such as a role change, extends the link (`InviteController::membership`). See D9.
 10. **Low (open): a role change for a OneAuth-managed user is refused locally, but provisioning has no guard.**
     - The provisioning path bypasses the role guards. See D8.
@@ -523,3 +525,57 @@ The matrix's column list gained the spec's extended actions (they appear only wh
 | D13 | Customer entitlement boundary | The union of the customer roles' permissions, applied to overrides only (built). Cutting existing role grants could silently remove access from custom roles in production, so it is left to the registry (phase 3). |
 | D14 | Does a personal Allow with a narrower reach than the role narrow it? | **Yes** (built): the override replaces the role's grant for that permission, so "Allow, read only" is a way to narrow. A Deny removes it. |
 | D15 | Should overrides need a second approver (like `+approval` role grants)? | Not now: the reason, the audit entry and the escalation guard cover it. Revisit with the Approval Center's approval types if the owner wants four-eyes on privileged Allows. |
+
+
+## 10. Phase 2, the rest: invitations, bulk actions, role history (Panel 1.69.0)
+
+**Shipped.**
+
+- **Invitations (§4, D9).** `memberships` gains `invite_expires_at`, `invite_sent_at`, `invite_delivery` (sent/failed) and
+  `invited_by`. A new invitation is valid 7 days; Resend issues a new link with a new 7 days; nothing else extends it.
+  `present()` adds `invite_status` (pending, expired, failed), `invite_expires_at` and `invite_sent_at`. The list's
+  `status=invited` no longer includes expired invitations; `status=expired` lists them; stats add `expired_invitations`.
+  `InviteController` checks `invite_expires_at` (falling back to `updated_at` + 14 days for any row the backfill missed).
+- **No duplicates.** Inviting someone already in the organisation, or with an open invitation, is a 409 that says which
+  and what to do instead (resend or revoke). Only one membership per person per organisation, as before.
+- **Revoke.** `POST /users/{id}/revoke-invite` deletes the unaccepted membership; the link stops working; audited as
+  `users.invite_revoked`; the person can be invited again. Edit = the role select, which already worked on invitations.
+- **Bulk.** `POST /users/bulk {action, ids[≤100], role?}`, actions `suspend`, `reactivate`, `role`, `resend_invite`,
+  `revoke_invite`. Every row goes through the single action's own method (same outranks, last-owner, escalation and
+  not-yourself guards) and comes back as `{id, ok, code?, message?}`; one `users.bulk` audit entry plus the per-row
+  ones. `GET /users/export?ids=a,b` exports the selected rows. Bulk remove is deliberately not offered (D19).
+- **Role revisions, export/import, compare (§5).** New `role_revisions` table: a full snapshot (label, scope,
+  description, grants) after every create, import, update, archive, restore and delete of a custom role.
+  `GET /roles/{name}/revisions` lists them newest first with added/removed/changed permissions.
+  `GET /roles/{name}/export` returns `{format: "worksuite-cloudpanel-role", version: 1, role: {label, scope,
+  description, permissions[]}}` (no ids or members). `POST /roles/import` creates a **new** custom role through
+  `store()` (platform staff only, nobody grants more than they hold); unknown permissions are a 422, never dropped.
+  Compare is in the browser (two `GET /roles/{name}`), listing only the permissions that differ.
+- **Finding 7 fixed**, finding 9 fixed (see §7).
+- **Web.** `iam/InviteWizard.tsx` (WizardShell: Identity → Access → Review, shows the link once, and says when the
+  e-mail failed); Users & Teams gains the Expired tab, row selection with a bulk bar, a bulk role dialog and a per-row
+  results dialog; Manage member shows the invitation state and Revoke; `iam/RoleTools.tsx` adds revision history (custom
+  roles), Export, Import (Role Manager) and Compare (any role page).
+
+### Still to do in phase 2
+
+| Item | Notes |
+|---|---|
+| OneAuth look-up in the invite wizard (§3) | Needs worksuite-cloud to add an admin look-up (D17). The wizard's Identity step is where it plugs in. |
+| Finding 8: an invited existing user is a member before accepting | Not fixed here on purpose. Making unaccepted memberships inert (`User::membership()` skipping rows with an invite hash) changes who counts for the last-Super-Admin and last-owner guards and breaks flows where an invited admin already acts. Needs its own PR with the guards counting accepted members only (D21). |
+| "Awaiting approval" invitation state | Belongs with the Approval Center's approval types (D15). |
+| Overrides in the Users & Teams list; "expiring overrides" and "invite reminder" attention rules | Phase 6. |
+| Application filter on Users & Teams | Needs the app-access model from phase 4. |
+
+### Owner decisions (phase 2, the rest): accepted 2026-12-03
+
+The owner accepted D16–D22 as recommended on 2026-12-03 (D16 is in docs/ssh-access/PLAN.md).
+
+| # | Question | Recommendation |
+|---|---|---|
+| D17 | OneAuth look-up for the invite wizard | worksuite-cloud adds `POST /admin/directory/lookup {email}` for authorised tenant admins only: exact e-mail match, only accounts already in that tenant's directory, returns name + avatar or "no match" (same response shape and timing either way), rate-limited and audited. No prefix search, so no enumeration. Until then the Panel invites by e-mail (built). |
+| D18 | Does revoking an invitation keep a row? | **No**: the membership is deleted and the audit log keeps who, when and whom (built). A separate invitations table is only worth it if the owner wants a "revoked" list in the UI. |
+| D19 | Bulk remove? | **Not offered** (built that way): removal stays one by one with the typed e-mail confirmation. Bulk suspend covers "cut access now". |
+| D20 | Can an import overwrite an existing role? | **No** (built): import always creates a new custom role; to change one, compare and edit it by hand, which leaves a revision. |
+| D21 | How to fix finding 8 | Count only accepted members in the last-owner / last-Super-Admin guards, then have `User::membership()` skip unaccepted rows. Own PR. |
+| D22 | How long do role revisions live? | For ever, like the audit log (owner rule 2026-11-30); they are small. |

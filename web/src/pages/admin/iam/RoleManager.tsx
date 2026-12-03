@@ -10,6 +10,7 @@ import { Tabs } from '../../../components/Tabs'
 import { useAuth } from '../../../lib/auth'
 import type { R } from '../../../lib/util'
 import { GrantDetails, PermissionMatrix } from './PermissionMatrix'
+import { CompareRoles, ImportRole, RevisionHistory, useExportRole } from './RoleTools'
 import { KindBadge, SCOPES, toRole, type Catalog, type Grants, type RoleSummary } from './shared'
 
 type Tab = 'all' | 'system' | 'template' | 'custom' | 'archived'
@@ -37,6 +38,8 @@ export function RoleManager() {
   const [tab, setTab] = useState<Tab>('all')
   const [form, setForm] = useState<{ mode: 'new' | 'copy'; from: string | null } | null>(null)
   const [del, setDel] = useState<RoleSummary | null>(null)
+  const [importing, setImporting] = useState(false)
+  const exportRole = useExportRole()
   const all = roles.rows.map(toRole)
   const rows = all.filter((r) => tab === 'archived' ? r.archived : !r.archived && (tab === 'all' || r.kind === tab))
   const count = (k: Tab) => all.filter((r) => k === 'archived' ? r.archived : !r.archived && (k === 'all' || r.kind === k)).length
@@ -44,7 +47,10 @@ export function RoleManager() {
     <>
       <PageHeader title="Role Manager" subtitle="System roles are fixed, templates can be copied, custom roles are yours to shape"
         back={<Link to="/admin/users" className="text-muted">← Users & Teams</Link>}
-        actions={<button type="button" className="btn btn-primary" onClick={() => setForm({ mode: 'new', from: null })}>New role</button>} />
+        actions={<>
+          <button type="button" className="btn" onClick={() => setImporting(true)}>Import</button>
+          <button type="button" className="btn btn-primary" onClick={() => setForm({ mode: 'new', from: null })}>New role</button>
+        </>} />
       <div className="grid gap-4 grid-cols-2 lg:grid-cols-4">
         <StatTile label="System roles" value={count('system')} icon={undefined} iconTone="y" />
         <StatTile label="Role templates" value={count('template')} iconTone="n" />
@@ -60,6 +66,7 @@ export function RoleManager() {
         actions={(r) => [
           { label: `Open ${r.label}`, icon: 'eye', onClick: () => nav(`/admin/roles/${r.name}`) },
           { label: `Duplicate ${r.label}`, icon: 'duplicate', onClick: () => setForm({ mode: 'copy', from: r.name }) },
+          { label: `Export ${r.label}`, icon: 'download', menuOnly: true, onClick: () => exportRole(r.name) },
           ...(r.kind === 'custom' ? [
             { label: r.archived ? `Restore ${r.label}` : `Archive ${r.label}`, icon: 'archive', menuOnly: true,
               onClick: () => { run({ path: `/roles/${r.name}/archive`, body: { archived: !r.archived }, label: r.archived ? 'Restore role' : 'Archive role', success: `${r.label} ${r.archived ? 'restored' : 'archived'}` }).catch(() => {}) } },
@@ -73,6 +80,7 @@ export function RoleManager() {
           { key: 'permission_count', header: 'Permissions', align: 'right', value: (r) => r.permission_count ?? 0 },
           { key: 'members', header: 'People', align: 'right', value: (r) => r.members, render: (r) => <span className="tabular-nums">{r.members}</span> },
         ]} />
+      <ImportRole open={importing} onClose={() => setImporting(false)} />
       <RoleForm open={!!form} mode={form?.mode ?? 'new'} from={form?.from ?? null} roles={all} onClose={() => setForm(null)} onSaved={(n) => nav(`/admin/roles/${n}`)} />
       <ConfirmDialog open={!!del} onClose={() => setDel(null)} danger title={`Delete ${del?.label ?? ''}?`} confirmLabel="Delete role" busy={busy}
         onConfirm={() => run({ method: 'DELETE', path: `/roles/${del!.name}`, label: 'Delete role', success: 'Role deleted' }).then(() => setDel(null)).catch(() => {})}>
@@ -148,6 +156,12 @@ export function RolePage() {
   const [details, setDetails] = useState(false)
   const [form, setForm] = useState(false)
   const [del, setDel] = useState(false)
+  const [compare, setCompare] = useState(false)
+  const exportRole = useExportRole()
+  const labelOf = useMemo(() => {
+    const m = new Map((cat.item?.modules ?? []).flatMap((x) => x.permissions.map((p) => [p.name, `${x.label}: ${p.cell}`] as const)))
+    return (p: string) => m.get(p) ?? p
+  }, [cat.item])
   useEffect(() => { setGrants(saved) }, [saved])
   if (role.isLoading || cat.isLoading) return <Loading label="Loading role…" />
   if (!role.item || !cat.item) return <Empty action={<Link className="btn" to="/admin/roles">Back to Role Manager</Link>}>Role not found.</Empty>
@@ -160,6 +174,8 @@ export function RolePage() {
       <PageHeader title={r.label} badge={<span className="flex gap-1"><KindBadge kind={r.kind} />{r.service && <Badge tone="n">Service</Badge>}{r.archived && <Badge tone="n">Archived</Badge>}</span>}
         subtitle={r.description ?? undefined} back={<Link to="/admin/roles" className="text-muted">← Role Manager</Link>}
         actions={<>
+          <button type="button" className="btn" onClick={() => setCompare(true)}>Compare</button>
+          <button type="button" className="btn" onClick={() => exportRole(r.name)}>Export</button>
           <button type="button" className="btn" onClick={() => setForm(true)}>Duplicate</button>
           {r.kind === 'custom' && <button type="button" className="btn" disabled={busy}
             onClick={() => run({ path: `/roles/${r.name}/archive`, body: { archived: !r.archived }, label: r.archived ? 'Restore role' : 'Archive role', success: `${r.label} ${r.archived ? 'restored' : 'archived'}` }).catch(() => {})}>{r.archived ? 'Restore' : 'Archive'}</button>}
@@ -190,6 +206,8 @@ export function RolePage() {
           <button type="button" className="btn btn-primary" disabled={busy} onClick={save}>Save permissions</button>
         </div>
       )}
+      {r.kind === 'custom' && <RevisionHistory role={r.name} labelOf={labelOf} />}
+      <CompareRoles open={compare} onClose={() => setCompare(false)} role={role.item} roles={roles.rows.map(toRole)} catalog={cat.item} />
       <RoleForm open={form} mode="copy" from={r.name} roles={roles.rows.map(toRole)} onClose={() => setForm(false)} onSaved={(n) => nav(`/admin/roles/${n}`)} />
       <ConfirmDialog open={del} onClose={() => setDel(false)} danger title={`Delete ${r.label}?`} confirmLabel="Delete role" busy={busy}
         onConfirm={() => run({ method: 'DELETE', path: `/roles/${r.name}`, label: 'Delete role', success: 'Role deleted' }).then(() => nav('/admin/roles')).catch(() => {})}>

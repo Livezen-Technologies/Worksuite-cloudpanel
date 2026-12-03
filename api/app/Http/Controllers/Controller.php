@@ -26,11 +26,13 @@ abstract class Controller
      */
     protected function seesAllTenants(Request $request): bool
     {
-        $userId = $request->user()?->id;
-        if (! $userId) {
+        $user = $request->user();
+        if (! $user) {
             return false;
         }
-        $role = \Illuminate\Support\Facades\DB::table('memberships')->where('user_id', $userId)->value('role');
+        // Security finding 7 (docs/iam/PLAN.md §7): the role in the organisation the request acts in (the person's
+        // active membership of their current organisation), not whichever membership row the database returns first.
+        $role = $user->roleName();
 
         return $role !== null
             && \Illuminate\Support\Facades\DB::table('roles')->where('name', $role)->value('scope') === 'platform';

@@ -5,23 +5,26 @@ import { useAction, useList, useOne } from '../../../api/hooks'
 import { PageHeader, StatTile } from '../../../components/Card'
 import { Badge, StatusBadge } from '../../../components/Badge'
 import { DataTable } from '../../../components/DataTable'
-import { FormModal } from '../../../components/FormModal'
 import { Icon } from '../../../components/Icon'
 import { ConfirmDialog, Modal } from '../../../components/Overlay'
 import Select from '../../../components/Select'
 import { Tabs } from '../../../components/Tabs'
 import { useToast } from '../../../components/Toasts'
 import { useAuth } from '../../../lib/auth'
-import { ago } from '../../../lib/format'
+import { ago, daysUntil } from '../../../lib/format'
 import type { R } from '../../../lib/util'
+import { InviteWizard } from './InviteWizard'
 import { Avatar, memberStatus, signIn, toRole } from './shared'
 
-type Tab = 'all' | 'active' | 'invited' | 'suspended'
+type Tab = 'all' | 'active' | 'invited' | 'expired' | 'suspended'
+type BulkKind = 'suspend' | 'reactivate' | 'role' | 'resend_invite' | 'revoke_invite'
+interface BulkResult { id: string; ok: boolean; code?: string; message?: string }
+const BULK_LABEL: Record<BulkKind, string> = { suspend: 'Suspend', reactivate: 'Reactivate', role: 'Change role', resend_invite: 'Resend invitation', revoke_invite: 'Revoke invitation' }
 
 /** Settings › Users & Teams (docs/iam/PLAN.md §2): counts, tabs, search, role filter, CSV export and the member table. */
 export function UsersTeams() {
   const [params, setParams] = useSearchParams()
-  const tab = (['active', 'invited', 'suspended'].includes(params.get('tab') ?? '') ? params.get('tab') : 'all') as Tab
+  const tab = (['active', 'invited', 'expired', 'suspended'].includes(params.get('tab') ?? '') ? params.get('tab') : 'all') as Tab
   const role = params.get('role') ?? ''
   const search = params.get('search') ?? ''
   const query = { status: tab === 'all' ? undefined : tab, role: role || undefined, search: search || undefined }
@@ -35,6 +38,9 @@ export function UsersTeams() {
   const [invite, setInvite] = useState(false)
   const [manage, setManage] = useState<R | null>(null)
   const [remove, setRemove] = useState<R | null>(null)
+  const [bulkRole, setBulkRole] = useState<{ ids: string[]; role: string } | null>(null)
+  const [bulkConfirm, setBulkConfirm] = useState<{ kind: BulkKind; ids: string[] } | null>(null)
+  const [results, setResults] = useState<{ kind: BulkKind; rows: BulkResult[] } | null>(null)
   const all = roles.rows.map(toRole)
   const assignable = all.filter((r) => !r.archived)
   const roleLabel = (n: string) => all.find((x) => x.name === n)?.label ?? n.replace(/_/g, ' ')
@@ -42,6 +48,18 @@ export function UsersTeams() {
   const setParam = (k: string, v: string) => setParams((p) => { const n = new URLSearchParams(p); if (v && v !== 'all') n.set(k, v); else n.delete(k); return n }, { replace: true })
   const act = (r: R, path: string, label: string, success: string, body?: R) => run({ path: `/users/${r.id}/${path}`, body: body ?? {}, label, success }).then(() => setManage(null)).catch(() => {})
   const exportCsv = () => downloadFile('/users/export', query, 'users.csv').catch((e) => toast.error(e, 'Export failed'))
+  const nameOf = (id: string) => { const u = users.rows.find((x) => String(x.id) === id); return u ? String(u.name ?? u.email) : id }
+  /** One action on many members; every row goes through the same checks as doing it one by one (docs/iam/PLAN.md §10). */
+  const bulk = (kind: BulkKind, ids: string[], extra: R = {}) =>
+    run<{ data: { ok: number; failed: number; results: BulkResult[] } }>({ path: '/users/bulk', body: { action: kind, ids, ...extra }, label: BULK_LABEL[kind], silent: true })
+      .then((r) => {
+        const d = r?.data
+        if (!d) return
+        if (d.failed === 0) toast.success(`${BULK_LABEL[kind]}: done for ${d.ok} ${d.ok === 1 ? 'person' : 'people'}`)
+        else setResults({ kind, rows: d.results })
+      })
+      .catch((e) => toast.error(e, `${BULK_LABEL[kind]} failed`))
+  const mine = (ids: string[]) => ids.filter((id) => id !== me?.user?.id)
   return (
     <>
       <PageHeader title="Users & Teams" subtitle="Manage users, roles and application access"
@@ -52,13 +70,23 @@ export function UsersTeams() {
       <div className="grid gap-4 grid-cols-2 lg:grid-cols-4">
         <StatTile label="Total users" value={s.total ?? '—'} delta={s.service_accounts ? `incl. ${s.service_accounts} service account${s.service_accounts === 1 ? '' : 's'}` : undefined} />
         <StatTile label="Active" value={s.active ?? '—'} iconTone="g" icon={<Icon name="check" size={16} />} />
-        <StatTile label="Invited" value={s.invited ?? '—'} iconTone="y" icon={<Icon name="clock" size={16} />} />
+        <StatTile label="Invited" value={s.invited ?? '—'} iconTone="y" icon={<Icon name="clock" size={16} />} delta={s.expired_invitations ? `${s.expired_invitations} expired` : undefined} />
         <StatTile label="Suspended" value={s.suspended ?? '—'} iconTone="r" icon={<Icon name="pause" size={16} />} />
       </div>
       <Tabs label="Member status" value={tab} onChange={(v) => setParam('tab', v)} tabs={[
-        { id: 'all', label: 'All users' }, { id: 'active', label: 'Active users' }, { id: 'invited', label: `Invitations${s.invited ? ` (${s.invited})` : ''}` }, { id: 'suspended', label: 'Suspended' },
+        { id: 'all', label: 'All users' }, { id: 'active', label: 'Active users' }, { id: 'invited', label: `Invitations${s.invited ? ` (${s.invited})` : ''}` },
+        { id: 'expired', label: `Expired${s.expired_invitations ? ` (${s.expired_invitations})` : ''}` }, { id: 'suspended', label: 'Suspended' },
       ]} />
       <DataTable label="Members" tableId="iam-members" rows={users.rows} loading={users.isLoading} rowKey={(r) => String(r.id)} minWidth={760} exportable={false}
+        selectable rowLabel={(r) => String(r.name ?? r.email)}
+        bulkActions={[
+          { label: 'Change role', icon: 'adjust', onClick: (ids) => setBulkRole({ ids: mine(ids), role: '' }) },
+          { label: 'Resend invitations', icon: 'inbox', onClick: (ids) => { void bulk('resend_invite', mine(ids)) } },
+          { label: 'Revoke invitations', icon: 'close', onClick: (ids) => setBulkConfirm({ kind: 'revoke_invite', ids: mine(ids) }) },
+          { label: 'Reactivate', icon: 'play', onClick: (ids) => { void bulk('reactivate', mine(ids)) } },
+          { label: 'Suspend', icon: 'pause', onClick: (ids) => setBulkConfirm({ kind: 'suspend', ids: mine(ids) }) },
+          { label: 'Export CSV (all fields)', icon: 'download', onClick: (ids) => { downloadFile('/users/export', { ids: ids.join(',') }, 'users.csv').catch((e) => toast.error(e, 'Export failed')) } },
+        ]}
         searchPlaceholder="Search name or e-mail" searchKeys={(r) => `${r.name ?? ''} ${r.email ?? ''}`}
         toolbar={<>
           <Select className="input !w-auto !min-h-8 text-sm" aria-label="Filter by role" value={role} onChange={(e) => setParam('role', e.target.value)}>
@@ -68,7 +96,7 @@ export function UsersTeams() {
           <button type="button" className="btn btn-sm" onClick={exportCsv}><Icon name="download" size={15} /> Export CSV</button>
         </>}
         onRowClick={(r) => nav(`/admin/users/${r.id}`)}
-        empty={search || role ? 'No member matches these filters.' : tab === 'invited' ? 'No open invitations.' : tab === 'suspended' ? 'Nobody is suspended.' : 'No members yet.'}
+        empty={search || role ? 'No member matches these filters.' : tab === 'invited' ? 'No open invitations.' : tab === 'expired' ? 'No expired invitations.' : tab === 'suspended' ? 'Nobody is suspended.' : 'No members yet.'}
         actions={(r) => r.id === me?.user?.id
           ? [{ label: 'Manage your own account', icon: 'user', onClick: () => nav('/admin/account') }]
           : [{ label: `Open ${r.name}`, icon: 'eye', onClick: () => nav(`/admin/users/${r.id}`) }, { label: `Manage ${r.name}`, icon: 'adjust', onClick: () => setManage(r) }]}
@@ -86,9 +114,42 @@ export function UsersTeams() {
           { key: 'last', header: 'Last active', value: (r) => r.last_activity_at ?? r.last_login_at ?? '', render: (r) => (r.last_activity_at ?? r.last_login_at ? ago(r.last_activity_at ?? r.last_login_at) : 'never') },
           { key: 'status', header: 'Status', value: (r) => memberStatus(r), render: (r) => <StatusBadge status={memberStatus(r)} /> },
         ]} />
-      <FormModal open={invite} onClose={() => setInvite(false)} title="Invite user" submitLabel="Send invite" initial={{ role: assignable.some((r) => r.name === 'developer') ? 'developer' : assignable[0]?.name }}
-        fields={[{ name: 'email', label: 'Email', type: 'email', required: true }, { name: 'name', label: 'Name' }, { name: 'role', label: 'Role', type: 'select', required: true, options: assignable.map((r) => ({ value: r.name, label: r.label })) }]}
-        onSubmit={(v) => run({ path: '/users/invite', body: v, label: 'Invite', success: `Invite sent to ${v.email}` })} />
+      <InviteWizard open={invite} onClose={() => setInvite(false)} roles={all} />
+      <Modal open={!!bulkRole} onClose={() => setBulkRole(null)} width={480} title={`Change role for ${bulkRole?.ids.length ?? 0} ${bulkRole?.ids.length === 1 ? 'person' : 'people'}`}
+        footer={<><button type="button" className="btn" onClick={() => setBulkRole(null)}>Cancel</button>
+          <button type="button" className="btn btn-primary" disabled={busy || !bulkRole?.role || !bulkRole.ids.length}
+            onClick={() => { const b = bulkRole!; setBulkRole(null); void bulk('role', b.ids, { role: b.role }) }}>Change role</button></>}>
+        <div className="flex flex-col gap-3 text-sm">
+          <Select className="input" aria-label="New role" value={bulkRole?.role ?? ''} onChange={(e) => setBulkRole((b) => b && { ...b, role: e.target.value })}>
+            <option value="">Choose a role…</option>
+            {assignable.map((r) => <option key={r.name} value={r.name}>{r.label}</option>)}
+          </Select>
+          <p className="m-0 text-xs text-muted">Each person is checked on their own: anyone whose role you may not change is skipped and listed with the reason. Your own role is never changed here.</p>
+        </div>
+      </Modal>
+      <ConfirmDialog open={!!bulkConfirm} onClose={() => setBulkConfirm(null)} danger busy={busy}
+        title={`${bulkConfirm ? BULK_LABEL[bulkConfirm.kind] : ''} for ${bulkConfirm?.ids.length ?? 0} ${bulkConfirm?.ids.length === 1 ? 'person' : 'people'}?`}
+        confirmLabel={bulkConfirm ? BULK_LABEL[bulkConfirm.kind] : 'Confirm'}
+        onConfirm={() => { const b = bulkConfirm!; setBulkConfirm(null); void bulk(b.kind, b.ids) }}>
+        <p className="m-0">{bulkConfirm?.kind === 'suspend' ? 'They are signed out and can’t sign in here until reactivated. Nothing is deleted.' : 'Their invitation links stop working. People who already joined are skipped.'}</p>
+      </ConfirmDialog>
+      <Modal open={!!results} onClose={() => setResults(null)} width={620} title={`${results ? BULK_LABEL[results.kind] : ''}: results`}
+        footer={<button type="button" className="btn btn-primary" onClick={() => setResults(null)}>Done</button>}>
+        {results && (
+          <div className="flex flex-col gap-3 text-sm">
+            <p className="m-0">{results.rows.filter((r) => r.ok).length} done, {results.rows.filter((r) => !r.ok).length} not done.</p>
+            <ul className="m-0 p-0 list-none flex flex-col" aria-label="Results per person">
+              {results.rows.map((r) => (
+                <li key={r.id} className="flex items-start gap-2 py-2 border-t border-line">
+                  <span className={`mt-0.5 ${r.ok ? 'text-success' : 'text-danger'}`} aria-hidden="true"><Icon name={r.ok ? 'check' : 'close'} size={14} /></span>
+                  <span className="min-w-0"><span className="font-semibold">{nameOf(r.id)}</span><span className="sr-only">{r.ok ? ' done' : ' not done'}</span>
+                    {!r.ok && <span className="block text-xs text-muted">{r.message ?? 'Refused.'}</span>}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </Modal>
       <ManageMember member={manage} busy={busy} roleLabel={roleLabel} onClose={() => setManage(null)} act={act} onRemove={(r) => { setRemove(r); setManage(null) }} />
       <ConfirmDialog open={!!remove} onClose={() => setRemove(null)} danger confirmText={remove?.email} title={`Remove ${remove?.name}?`} confirmLabel="Remove member" busy={busy}
         onConfirm={() => run({ method: 'DELETE', path: `/users/${remove!.id}`, label: 'Remove member', success: 'Member removed' }).then(() => setRemove(null)).catch(() => {})}>
@@ -112,11 +173,13 @@ export function ManageMember({ member, busy, roleLabel, onClose, act, onRemove }
             <dt className="text-muted">Email</dt><dd className="m-0">{m.email}</dd>
             <dt className="text-muted">Role</dt><dd className="m-0">{roleLabel(String(m.role))}</dd>
             <dt className="text-muted">Sign-in</dt><dd className="m-0">{signIn(m)}</dd>
+            {m.invited && <><dt className="text-muted">Invitation</dt><dd className="m-0">{m.invite_status === 'expired' ? 'Expired' : m.invite_status === 'failed' ? 'E-mail not delivered' : 'Waiting'}{m.invite_status !== 'expired' && m.invite_expires_at ? ` · link valid ${expiresIn(String(m.invite_expires_at))}` : ''}</dd></>}
             <dt className="text-muted">Last active</dt><dd className="m-0">{m.last_activity_at ?? m.last_login_at ? ago(m.last_activity_at ?? m.last_login_at) : 'never'}</dd>
           </dl>
           <ul className="m-0 p-0 list-none flex flex-col">
-            {m.invited && <MemberAction title="Resend the invitation" text="Sends a new link; the old one stops working." button="Resend" busy={busy} onClick={() => act(m, 'resend-invite', 'Resend invite', `Invitation sent to ${m.email}`)} />}
-            <MemberAction title="Send a password reset link" text="They get an email with a link that works for one hour." button="Send link" busy={busy} onClick={() => act(m, 'password-reset', 'Send reset link', `Reset link sent to ${m.email}`)} />
+            {m.invited && <MemberAction title="Resend the invitation" text="Sends a new link valid for 7 days; the old one stops working." button="Resend" busy={busy} onClick={() => act(m, 'resend-invite', 'Resend invite', `Invitation sent to ${m.email}`)} />}
+            {m.invited && <MemberAction title="Revoke the invitation" text="The link stops working and they are taken off the list. You can invite them again." button="Revoke" danger busy={busy} onClick={() => act(m, 'revoke-invite', 'Revoke invite', `Invitation to ${m.email} revoked`)} />}
+            {!m.invited && <MemberAction title="Send a password reset link" text="They get an email with a link that works for one hour." button="Send link" busy={busy} onClick={() => act(m, 'password-reset', 'Send reset link', `Reset link sent to ${m.email}`)} />}
             {m.mfa_enabled && <MemberAction title="Reset two-factor" text="Turns it off and signs them out, so they can set it up again (a lost phone)." button="Reset" busy={busy} onClick={() => act(m, 'mfa-reset', 'Reset two-factor', 'Two-factor reset')} />}
             {m.status === 'suspended'
               ? <MemberAction title="Reactivate" text="They can sign in to this organisation again." button="Reactivate" busy={busy} onClick={() => act(m, 'status', 'Reactivate', `${m.name} is active again`, { status: 'active' })} />
@@ -128,6 +191,8 @@ export function ManageMember({ member, busy, roleLabel, onClose, act, onRemove }
     </Modal>
   )
 }
+
+const expiresIn = (iso: string) => { const d = daysUntil(iso) ?? 0; return d <= 0 ? 'until today' : d === 1 ? 'one more day' : `${d} more days` }
 
 function MemberAction({ title, text, button, onClick, busy, danger }: { title: string; text: string; button: string; onClick: () => void; busy: boolean; danger?: boolean }) {
   return (

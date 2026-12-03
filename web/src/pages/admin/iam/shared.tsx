@@ -28,8 +28,8 @@ export function KindBadge({ kind }: { kind: RoleKind }) {
   return kind === 'system' ? <Badge tone="y">System</Badge> : kind === 'custom' ? <Badge tone="b">Custom</Badge> : <Badge tone="n">Template</Badge>
 }
 
-/** The status shown for a member: suspended, invited (not yet accepted) or active. */
-export const memberStatus = (r: R) => (r.status === 'suspended' ? 'suspended' : r.invited ? 'invited' : String(r.status ?? 'active'))
+/** The status shown for a member: suspended, expired (an invitation past its date), invited (not yet accepted) or active. */
+export const memberStatus = (r: R) => (r.status === 'suspended' ? 'suspended' : r.invite_status === 'expired' ? 'expired' : r.invited ? 'invited' : String(r.status ?? 'active'))
 
 export function Avatar({ name, size = 32 }: { name?: unknown; size?: number }) {
   const initials = String(name ?? '?').split(' ').filter(Boolean).map((x) => x[0]).join('').slice(0, 2).toUpperCase()

@@ -288,4 +288,4 @@ The agent release follows `docs/devops-agent/AGENT-SIGNING.md`.
 
 | # | Question | Recommendation |
 |---|---|---|
-| D16 | Super-administrator open-ended access (1.64.0) has no expiry, so a certificate couldn't be bounded. Issue one? | **No** (built: open-ended grants stay records and get no certificate or node account). A super admin who needs SSH takes a time-boxed access like everyone else (it is approved at once for them), so every credential still expires and lands on the KRL. Break-glass stays the owner's root key (D6). |
+| D16 (accepted 2026-12-03) | Super-administrator open-ended access (1.64.0) has no expiry, so a certificate couldn't be bounded. Issue one? | **No** (built: open-ended grants stay records and get no certificate or node account). A super admin who needs SSH takes a time-boxed access like everyone else (it is approved at once for them), so every credential still expires and lands on the KRL. Break-glass stays the owner's root key (D6). |
