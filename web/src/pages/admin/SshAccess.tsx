@@ -170,7 +170,7 @@ function PolicyForm({ policy, onClose }: { policy: R; onClose: () => void }) {
           {Object.entries(APPROVAL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select></Field>
         <Field label="Extensions allowed"><input type="number" min={0} max={10} className="input" value={Number(f.max_extensions)} onChange={(e) => setF({ ...f, max_extensions: Number(e.target.value) })} aria-label="Extensions" /></Field>
         <Field label="Concurrent sessions"><input type="number" min={1} max={20} className="input" value={Number(f.max_concurrent_sessions)} onChange={(e) => setF({ ...f, max_concurrent_sessions: Number(e.target.value) })} aria-label="Concurrent sessions" /></Field>
-        <Field label="Source addresses (empty = any)" hint="One IP or CIDR per line. Enforced from the next phase."><textarea className="input font-mono text-xs min-h-[70px]" value={String(f.allowed_cidrs)} onChange={(e) => setF({ ...f, allowed_cidrs: e.target.value })} aria-label="Source addresses" /></Field>
+        <Field label="Source addresses (empty = any)" hint="One IP or CIDR per line. Written into each certificate (source-address) when SSH enforcement is on."><textarea className="input font-mono text-xs min-h-[70px]" value={String(f.allowed_cidrs)} onChange={(e) => setF({ ...f, allowed_cidrs: e.target.value })} aria-label="Source addresses" /></Field>
         <div className="flex flex-col gap-2">
           <Toggle checked={!!f.allow_sudo} onChange={(v) => setF({ ...f, allow_sudo: v })} label="Allow sudo (administrator and custom levels)" />
           <Toggle checked={!!f.require_mfa} onChange={(v) => setF({ ...f, require_mfa: v })} label="Require MFA for production and privileged access" />

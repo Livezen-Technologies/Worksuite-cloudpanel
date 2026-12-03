@@ -14,7 +14,7 @@ and until when. Nothing on a node changes and no credential is issued, which the
 | Phase | Content | Node change | Gate |
 |---|---|---|---|
 | **1. Access model** (this branch) | Tables, RBAC permissions, lifecycle (pending → approved → active → expired; revoked, rejected), approve/reject/extend/revoke, emergency revoke-all, policies (default + per environment/group/server), server SSH tab, Security › SSH Access Management, scheduled expiry, activity log + hash-chained audit, `authorizeConnection()` decision function (fail closed, unit tested, not yet called by anything) | None | Owner decisions D1–D4 before phase 2 |
-| **2. Certificates and external SSH** | OpenSSH user CA (§5), `ssh_certificates`, agent commands `ssh.configure` / `ssh.grant` / `ssh.revoke` (§4), per-grant Unix account, step-up MFA, server assignment for "Server Admin: Assigned", "Copy access configuration" with a real cert, SSH gateway routes `host` targets | Agent release (signed, `AGENT-SIGNING.md`), sshd drop-in, one Unix account per active grant | Agent signing key in place; owner D1, D2, D5 |
+| **2. Certificates and external SSH** (slice 1, panel side, in 1.68.0: §10) | OpenSSH user CA (§5), `ssh_certificates`, agent commands `ssh.configure` / `ssh.grant` / `ssh.revoke` (§4), per-grant Unix account, step-up MFA, server assignment for "Server Admin: Assigned", "Copy access configuration" with a real cert, SSH gateway routes `host` targets | Agent release (signed, `AGENT-SIGNING.md`), sshd drop-in, one Unix account per active grant | Agent signing key in place; owner D1, D2, D5 |
 | **3. Web terminal and evidence** | Host web terminal on the existing xterm/relay stack (multiple tabs, countdown, reconnect inside the window, banner, recording indicator), recordings (asciicast, existing pipeline), command log (auditd `execve` for `ws-*` accounts, sudo I/O log), SFTP transfer log (`sftp-server -l INFO`), Live sessions tab, terminate session | auditd rules, sudoers drop-ins | Phase 2 live on one non-production node for a week |
 | **4. Long tail** | Session playback UI, recordings on S3-compatible storage with retention, CSV exports per table, policies by project and organisation, staff "request extension" flow, IP allow lists from mesh SSH lock, concurrent-session limits, emergency recovery drill | — | — |
 
@@ -185,3 +185,107 @@ with phase 3. Artisan: `ssh:expire` every minute.
 | D8 | Customer organisations (role `owner`) using SSH access on their own VPS | Not now: platform staff only. Revisit with the VPS product. |
 | D9 | Retention of SSH events and recordings | Events follow the organisation's audit retention (default 365 days); recordings 90 days on S3 (phase 4). |
 | D10 | Self-approval for super admins on non-production, non-privileged access | Allowed (policy `approval: production_or_privileged`); production or sudo always needs a second person. |
+
+## 10. Phase 2, slice 1: the CA, certificates and node enforcement, panel side (1.68.0)
+
+Owner, 2026-12-03: "SSH phase 2 … the rest". D1, D2 and D5 were not answered one by one, so this slice builds
+**D1 and D5 as recommended** (see the rows below). D2 (server assignment) is not needed yet and is not built.
+
+### Switch and fail-closed rules
+
+- Everything here sits behind `SSH_ACCESS_ENFORCE` (`config('security.ssh_access.enforce')`, **off by default**).
+  - When it is off, the panel behaves exactly as in phase 1: records only, no agent command, no certificate.
+  - When it is on, the rules below apply to accesses with **external SSH or SFTP**.
+  - The web terminal on the host needs no account in this phase; it arrives with phase 3.
+- **CA (D1).** There is one OpenSSH user CA per install.
+  - Key: ed25519, created on first use.
+  - Its private key is encrypted with `SSH_CA_KEK` (`base64:` + 32 bytes, AES-256-GCM), never with `APP_KEY`. It is decrypted only in memory to sign, then wiped.
+  - No KEK, or an undecryptable key, means no CA. External SSH and SFTP are then refused (`ssh_ca_unavailable`, 409).
+  - Tables: `ssh_certificate_authorities` (status current/next/retired, `next_serial`) and `ssh_certificates`.
+- **Node readiness.** `POST /servers/{id}/ssh/enforcement` (`ssh.policies`) sends `ssh.configure` and puts the server in `pending`.
+  - When the agent reports success, the server becomes `ready`. A failure becomes `failed`, and an old agent's "unknown command type" is reworded to "agent too old".
+  - Until a server is `ready`, creating or approving an SSH/SFTP access on it is refused (`ssh_not_enforceable`, 409).
+- **One Unix account per grant**, named `ws-<first 8 hex of the grant id>`.
+  - Activation sends `ssh.grant`, and the grant goes `pending` → `enforced` when the agent confirms (or `failed`).
+  - An extension sends `ssh.grant` again with the new expiry. The old window's certificate goes on the KRL, so the holder downloads a new one.
+- **End of access.** Expiry or revocation of an activated grant revokes all its certificates (KRL) and sends `ssh.revoke`. The grant goes to `kill_pending`.
+  - If the agent confirms, the grant becomes `revoked`, and the event records the processes killed.
+  - If the agent reports failure, or has not confirmed after `SSH_REVOKE_CONFIRM_SECONDS` (default 120), the grant becomes `unconfirmed`. A `revocation_unconfirmed` event and a critical alert on the server follow (the alert feeds the Attention Center).
+- **Certificates.** `POST /ssh/access/{id}/certificate` (holder only, active, `enforced`) issues a certificate for the access's registered key.
+  - Principal: the grant's account only.
+  - Validity: from 60 s before issue to the grant's `expires_at`.
+  - Extensions: `permit-pty` only (no port, agent or X11 forwarding, no user rc).
+  - `source-address` comes from the policy's CIDRs. Restricted monitoring gets `force-command /usr/local/sbin/ws-monitor`.
+  - Serials are monotonic per CA, taken under a row lock on the CA row (no aggregate).
+  - A new download revokes the previous certificate, so there is one live certificate per grant.
+  - The response includes an `~/.ssh/config` block.
+- **Step-up MFA (D5).** A certificate for a production server, sudo-level (admin/custom) access, or a policy with `require_mfa` needs a current TOTP code in the same request.
+  - Without an authenticator app the answer is 403 `mfa_required`; a wrong code is 422. Passkey step-up is not built yet.
+  - The person's current role must still allow the method (IAM Deny overrides apply).
+- **Kept out of logs.** The certificate body is in neither the audit log nor the event meta, which record the serial, key fingerprint and validity only. The CA private key is never logged.
+- **Tests.**
+  - `api/tests/Unit/OpenSshTest.php` has OpenSSH's own `ssh-keygen` parse the certificates (which verifies the CA signature) and test the KRL. It skips if `ssh-keygen` is missing.
+  - `api/tests/Feature/SshEnforcementTest.php` covers the lifecycle above.
+  - `web/src/test/sshEnforcement.test.tsx` covers the UI.
+
+### Agent side: the next slice (not in this PR)
+
+Go is not installed on the build Mac, so the agent half could not be compiled or tested. Writing root-level sshd and
+account code that has never been compiled into the shared agent was judged too risky. With enforcement off nothing is
+sent; with it on, today's agents reject the commands as unknown, the server shows "not enforceable", and SSH/SFTP
+accesses are refused. That is fail-closed.
+
+The contract the agent must implement:
+
+All three commands are signed like every command, added to the agent's closed type list, and can be disabled in
+`policy.json`.
+
+| Command | Payload | Agent must |
+|---|---|---|
+| `ssh.configure` | `ca_public_keys` (list of `ssh-ed25519 …` lines: current, plus next during a rotation), `krl` (base64 OpenSSH KRL), `group` (`ws-access`), `monitoring_command`, `confirm_within_seconds` (120) | See "`ssh.configure` steps" below. |
+| `ssh.grant` | `grant_id`, `account`, `principal` (= account), `group`, `access_level` (monitoring/standard/admin/custom), `sudo` (`none`/`all`/`policy`), `sftp_only` (bool), `force_command` (or null), `expires_at` (RFC 3339 UTC), `source_cidrs`, `krl` | See "`ssh.grant` steps" below. |
+| `ssh.revoke` | `grant_id`, `account`, `serials` (revoked now), `reason`, `krl` | See "`ssh.revoke` steps" below. |
+
+**`ssh.configure` steps**
+
+1. Write `/etc/ssh/worksuite_ca.pub`, `/etc/ssh/worksuite_krl` and `/etc/ssh/worksuite_principals/`.
+2. Write the drop-in `/etc/ssh/sshd_config.d/50-worksuite.conf` (§5):
+   - `TrustedUserCAKeys`, `RevokedKeys`, `AuthorizedPrincipalsFile /etc/ssh/worksuite_principals/%u`;
+   - for `Match Group ws-access`: no TCP, agent or X11 forwarding and no tunnels.
+3. Run `sshd -t`, then reload sshd.
+4. Roll back if `sshd -t` fails or nothing confirms in time. Never touch root login or existing keys (D3).
+5. Install the monitoring wrapper.
+
+**`ssh.grant` steps** (idempotent per `grant_id`)
+
+1. Create the account: no password, member of `ws-access`.
+2. Write the principals file.
+3. Write a sudoers drop-in for `all` (`log_input,log_output`); `policy` means the policy's command list.
+4. Use the SFTP-only shell for `sftp_only`.
+5. Install the KRL.
+6. Arm a local dead-man timer at `expires_at` that runs the same steps as `ssh.revoke`.
+
+**`ssh.revoke` steps** (idempotent)
+
+1. Install the KRL.
+2. Empty the principals file.
+3. Run `loginctl terminate-user` and `pkill -KILL -u <account>`.
+4. Lock the account with `usermod -L -e 1`.
+5. Remove the sudoers drop-in.
+6. Delete the account and its home (after the evidence has shipped, phase 3).
+7. Report `{"processes_killed": n}`.
+
+The agent release follows `docs/devops-agent/AGENT-SIGNING.md`.
+
+### Still to do in phase 2
+
+- The agent half above, then a week on one non-production node before `SSH_ACCESS_ENFORCE` is turned on in production.
+- Pushing `ssh.revoke` over the relay control connection for sub-second kills. Today it arrives with the next heartbeat (≤ 15 s), and the agent's dead-man timer covers expiry even when the panel is unreachable.
+- CA rotation endpoint (add next → switch → retire). The data model and `ca_public_keys` already carry current + next.
+- Passkey step-up; server assignment for "Server Admin: Assigned" (D2); the SSH gateway routing `host` targets.
+
+### New owner decision
+
+| # | Question | Recommendation |
+|---|---|---|
+| D16 (accepted 2026-12-03) | Super-administrator open-ended access (1.64.0) has no expiry, so a certificate couldn't be bounded. Issue one? | **No** (built: open-ended grants stay records and get no certificate or node account). A super admin who needs SSH takes a time-boxed access like everyone else (it is approved at once for them), so every credential still expires and lands on the KRL. Break-glass stays the owner's root key (D6). |

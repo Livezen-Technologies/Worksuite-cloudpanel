@@ -567,7 +567,9 @@ The matrix's column list gained the spec's extended actions (they appear only wh
 | Overrides in the Users & Teams list; "expiring overrides" and "invite reminder" attention rules | Phase 6. |
 | Application filter on Users & Teams | Needs the app-access model from phase 4. |
 
-### New owner decisions (phase 2, the rest)
+### Owner decisions (phase 2, the rest): accepted 2026-12-03
+
+The owner accepted D16–D22 as recommended on 2026-12-03 (D16 is in docs/ssh-access/PLAN.md).
 
 | # | Question | Recommendation |
 |---|---|---|

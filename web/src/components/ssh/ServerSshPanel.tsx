@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useList, useOne } from '../../api/hooks'
+import { useAction, useList, useOne } from '../../api/hooks'
 import { Card, Empty, StatTile } from '../Card'
 import { Badge } from '../Badge'
 import { DataTable } from '../DataTable'
@@ -17,7 +17,7 @@ export function ServerSshPanel({ serverId }: { serverId: string }) {
   const [sub, setSub] = useState<Sub>('Access keys')
   const [wizard, setWizard] = useState(false)
   const list = useList<SshGrant>(`/servers/${serverId}/ssh/access`, { per_page: 200 }, { refetchInterval: 30000 })
-  const extra = list.data as unknown as { stats?: SshStats; policy?: R | null; policy_error?: string } | undefined
+  const extra = list.data as unknown as { stats?: SshStats; policy?: R | null; policy_error?: string; enforcement?: NodeEnforcement } | undefined
   const stats = extra?.stats
   const opts = useOne<SshOptions>('/ssh/options')
   const { actions, dialogs } = useGrantActions()
@@ -35,6 +35,7 @@ export function ServerSshPanel({ serverId }: { serverId: string }) {
         {(can?.request || can?.assign) && <button type="button" className="btn btn-primary" onClick={() => setWizard(true)}><Icon name="plus" size={16} /> Create SSH access</button>}
       </div>
       <EnforcementNotice />
+      {extra?.enforcement?.enabled && <NodeEnforcementCard serverId={serverId} e={extra.enforcement} canConfigure={!!can?.policies} />}
       <SuperAdminAccess serverId={serverId} />
       <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))' }}>
         <StatTile label="Active access" value={stats?.active ?? '—'} delta={stats?.scheduled ? `${stats.scheduled} scheduled` : 'Open right now'} icon={<Icon name="users" size={16} />} iconTone="g" />
@@ -69,7 +70,7 @@ export function PolicyCard({ policy, error }: { policy: R | null; error?: string
     ['Longest access', durationLabel(Number(policy.max_duration_minutes))],
     ['Extensions', String(policy.max_extensions)],
     ['Second-person approval', APPROVAL[String(policy.approval)] ?? String(policy.approval)],
-    ['MFA for production / privileged', policy.require_mfa ? 'Required (enforced from the next phase)' : 'Not required'],
+    ['MFA for certificates', policy.require_mfa ? 'Required (a current code when the certificate is downloaded)' : 'Production and sudo access only'],
     ['Sudo', policy.allow_sudo ? 'Allowed' : 'Not allowed'],
     ['Source addresses', (policy.allowed_cidrs as string[] | undefined)?.length ? (policy.allowed_cidrs as string[]).join(', ') : 'Any'],
     ['Concurrent sessions', String(policy.max_concurrent_sessions)],
@@ -79,6 +80,34 @@ export function PolicyCard({ policy, error }: { policy: R | null; error?: string
       <dl className="m-0 grid gap-x-4 gap-y-2 text-sm sm:grid-cols-[220px_1fr]">
         {rows.map(([k, v]) => <div key={k} className="contents"><dt className="text-muted">{k}</dt><dd className="m-0">{v}</dd></div>)}
       </dl>
+    </Card>
+  )
+}
+
+export interface NodeEnforcement { enabled: boolean; ca_configured: boolean; ca_fingerprint: string | null; state: 'pending' | 'ready' | 'failed' | null; at: string | null; message: string | null }
+const NODE_STATE: Record<string, [string, 'g' | 'y' | 'r' | 'n']> = { ready: ['Enforceable', 'g'], pending: ['Waiting for the agent', 'y'], failed: ['Not enforceable', 'r'] }
+
+/**
+ * Phase 2 (docs/ssh-access/PLAN.md §10): whether this server enforces SSH access. Until the agent confirms
+ * ssh.configure (CA trust, revocation list, the ws-access sshd drop-in), external SSH and SFTP accesses are refused here.
+ */
+export function NodeEnforcementCard({ serverId, e, canConfigure }: { serverId: string; e: NodeEnforcement; canConfigure: boolean }) {
+  const { run, busy } = useAction()
+  const [label, tone]: [string, 'g' | 'y' | 'r' | 'n'] = e.state ? NODE_STATE[e.state] ?? [e.state, 'n'] : ['Not configured', 'n']
+  return (
+    <Card title="SSH enforcement on this server" actions={canConfigure && e.ca_configured
+      ? <button type="button" className="btn btn-sm" disabled={busy || e.state === 'pending'} onClick={() => run({ path: `/servers/${serverId}/ssh/enforcement`, label: 'Configure SSH enforcement', success: 'Sent to the agent' }).catch(() => {})}>
+          {e.state === 'ready' || e.state === 'failed' ? 'Apply again' : 'Enable SSH enforcement'}</button>
+      : undefined}>
+      <div className="flex flex-col gap-2 text-sm">
+        <div className="flex flex-wrap items-center gap-2"><Badge tone={tone}>{label}</Badge>{e.at && <span className="text-xs text-muted">since {new Date(e.at).toLocaleString()}</span>}</div>
+        {e.message && <p role="alert" className="m-0 text-danger">{e.message}</p>}
+        {!e.ca_configured && <p role="alert" className="m-0 text-danger">The SSH certificate authority is not configured on this panel (SSH_CA_KEK), so external SSH and SFTP are refused.</p>}
+        <p className="m-0 text-muted">{e.state === 'ready'
+          ? 'External SSH and SFTP accesses get their own account here, removed with its sessions when the access ends.'
+          : 'External SSH and SFTP accesses are refused on this server until its agent confirms the SSH configuration. Root and existing keys are not touched.'}</p>
+        {e.ca_fingerprint && <p className="m-0 text-xs text-muted">User CA <span className="font-mono">{e.ca_fingerprint}</span></p>}
+      </div>
     </Card>
   )
 }

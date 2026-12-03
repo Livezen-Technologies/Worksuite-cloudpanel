@@ -423,6 +423,8 @@ nothing on the server (no account, certificate, shell or SSH login).
 | POST | `/servers/{id}/ssh/access` | `ssh.request` (self) / `ssh.assign` | `access_level` monitoring\|standard\|admin\|custom, `connection_methods[]` web\|ssh\|sftp, `duration_minutes` 15\|30\|60\|120\|240\|480\|1440, `purpose` (≥10 chars), optional `user_id`, `ticket_ref`, `project_id`, `user_ssh_key_id` (required for ssh/sftp), `starts_at` (≤7 days). 201 with `status` pending, approved (scheduled) or active |
 | GET | `/servers/{id}/ssh/activity`, `/ssh/activity` | `ssh.view` | filters `user_id`, `grant_id`, `event`, `from`, `to`, `search`; `format=csv` |
 | GET | `/ssh/overview`, `/ssh/options`, `/ssh/access`, `/ssh/access/{id}` | `ssh.view` | list filters `status` (all, open, pending, approved, active, expired, revoked, rejected), `server_id`, `user_id`, `search` |
+| GET / POST | `/servers/{id}/ssh/enforcement` | `ssh.view` / `ssh.policies` | Phase 2 (`SSH_ACCESS_ENFORCE`): node state `null\|pending\|ready\|failed`, CA fingerprint; POST sends `ssh.configure` (202). docs/ssh-access/PLAN.md §10 |
+| POST | `/ssh/access/{id}/certificate` | `ssh.view`, holder only | `otp` (required for production, sudo or MFA-policy access). 201 `{certificate, serial, principal, valid_before, ca_fingerprint, file_name, ssh_config}`; 409 `ssh_not_enforced` until the node confirms the account, 403 `mfa_required` |
 | POST | `/ssh/access/{id}/approve` `{notes?}`, `/reject` `{notes}` | `ssh.approve` | never the grantee or the requester; 409 when not pending |
 | POST | `/ssh/access/{id}/extend` `{minutes, notes?}` | `ssh.extend` | active only; policy caps total time and number of extensions |
 | POST | `/ssh/access/{id}/revoke` `{reason}` | own, or `ssh.revoke` | |
