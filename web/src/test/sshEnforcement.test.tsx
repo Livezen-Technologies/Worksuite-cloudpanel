@@ -49,7 +49,7 @@ describe('SSH phase 2: enforcement and certificates', () => {
     wrap(<ServerSshPanel serverId="s1" />)
     expect(await screen.findByText('Not enforceable')).toBeInTheDocument()
     expect(screen.getByText('The agent on node-01 is too old')).toBeInTheDocument()
-    await waitFor(() => expect(screen.getByRole('note')).toHaveTextContent('Enforced.'))
+    await waitFor(() => expect(screen.getByRole('note')).toHaveTextContent('Provisioning on.'))
     await userEvent.click(screen.getByRole('button', { name: 'Apply again' }))
     await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.path.endsWith('/servers/s1/ssh/enforcement'))).toBe(true))
   })

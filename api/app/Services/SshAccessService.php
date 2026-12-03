@@ -1118,7 +1118,7 @@ class SshAccessService
     ];
 
     private const AGENT_META = ['account', 'result', 'message', 'processes_killed', 'method', 'key_fingerprint', 'cert_id', 'serial',
-        'source_ip', 'source_port', 'session_id', 'expires_at', 'profile', 'access_level', 'sudo', 'command_id', 'hostname', 'home_kept'];
+        'source_ip', 'source_port', 'session_id', 'expires_at', 'profile', 'access_level', 'sudo', 'command_id', 'hostname', 'home_kept', 'observed_at', 'emergency', 'ticket_ref', 'target_user_id', 'approver_id', 'revoked_by'];
 
     /**
      * Events the server's agent shipped with a heartbeat (date-named log on the node → here, the protected central

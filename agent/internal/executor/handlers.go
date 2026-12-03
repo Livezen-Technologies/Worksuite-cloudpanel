@@ -113,6 +113,12 @@ func (e *Executor) dispatch(ctx context.Context, c protocol.Command, progress fu
 		return e.cronExec(ctx, c.Payload)
 	case "host.disk_usage":
 		return e.diskUsage(ctx, c.Payload)
+	case "ssh.configure":
+		return e.sshConfigure(ctx, c.Payload)
+	case "ssh.grant":
+		return e.sshGrant(ctx, c.Payload)
+	case "ssh.revoke":
+		return e.sshRevoke(ctx, c.Payload)
 	case "app.probe":
 		return e.appProbe(ctx, c.Payload)
 	case "mail.import":

@@ -53,6 +53,8 @@ var Types = map[string]bool{
 	"av.scan": true, "av.quarantine": true, "av.restore": true, "av.delete": true,
 	// DEVOPS phase 1c: read only (devops.go).
 	"host.disk_usage": true, "app.probe": true,
+	// SSH access (sshaccess.go): CA trust, one account per grant, revoke = lock + end sessions.
+	"ssh.configure": true, "ssh.grant": true, "ssh.revoke": true,
 }
 
 // Reporter sends a command result to the panel.
@@ -113,6 +115,10 @@ type Executor struct {
 	VolumeRoot func(ctx context.Context, name string) (string, error)
 	// Terminal enables terminal.open (nil = disabled).
 	Terminal *TerminalConfig
+	// SSHRoot prefixes the system paths ssh.* writes (tests; default "/").
+	SSHRoot string
+	// SSHLogDir holds the date-named SSH access logs (default SSHLogDirDefault).
+	SSHLogDir string
 	// Restart re-execs the agent; called after the result is reported.
 	Restart func()
 	Now     func() time.Time

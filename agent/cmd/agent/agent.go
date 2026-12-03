@@ -166,6 +166,7 @@ func (a *agent) cronRunnerLoop(ctx context.Context) {
 		case now := <-t.C:
 			down := now.Sub(time.Unix(a.lastContact.Load(), 0)) > executor.RunnerGrace
 			a.exec.CronRunnerTick(ctx, now, down)
+			a.exec.SshTick(ctx, now) // SSH access dead-man expiry, sign-ins, log retention
 		}
 	}
 }
@@ -184,6 +185,10 @@ func (a *agent) beat(ctx context.Context) error {
 	if len(results) > 0 {
 		req.CronResults = results
 	}
+	sshEvents, sshDelivered := a.exec.SshOutbox()
+	if len(sshEvents) > 0 {
+		req.SshEvents = sshEvents
+	}
 	hctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	resp, err := a.client.Heartbeat(hctx, req)
@@ -192,6 +197,7 @@ func (a *agent) beat(ctx context.Context) error {
 	}
 	a.lastContact.Store(time.Now().Unix())
 	delivered()
+	sshDelivered()
 	a.clearUpdateMarker()
 	if resp.RelayURL != "" {
 		a.advertisedRelay.Store(resp.RelayURL)

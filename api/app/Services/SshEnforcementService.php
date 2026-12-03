@@ -114,6 +114,10 @@ class SshEnforcementService
             'expires_at' => $g->expires_at->utc()->format('Y-m-d\TH:i:s\Z'),
             'source_cidrs' => array_values($snap['allowed_cidrs'] ?? []),
             'krl' => base64_encode($this->ca->krl()),
+            // Spec v2: emergency root is a per-grant account with full sudo, never a root login. A custom policy needs
+            // an explicit command list, which policies do not carry yet: the agent refuses an empty one (fail closed).
+            'emergency' => (bool) $g->emergency, 'sudo_commands' => [],
+            'audit' => $this->auditFields($g),
         ]);
         $g->forceFill(['unix_account' => $account, 'enforcement' => 'pending', 'enforcement_at' => now(), 'enforcement_message' => null])->save();
     }
@@ -128,8 +132,24 @@ class SshEnforcementService
         $this->bus->dispatch($server, 'ssh.revoke', [
             'grant_id' => $g->id, 'account' => $g->unix_account, 'serials' => $serials, 'reason' => $why,
             'krl' => base64_encode($this->ca->krl()),
+            'audit' => $this->auditFields($g),
         ]);
         $g->forceFill(['enforcement' => 'kill_pending', 'enforcement_at' => now(), 'enforcement_message' => null])->save();
+    }
+
+    /**
+     * Who and what, for the node's date-named log (spec v2 §Audit logs). Identifiers, the profile and the ticket
+     * reference only: never the purpose text, a key or a certificate.
+     */
+    private function auditFields(SshAccessGrant $g): array
+    {
+        $profile = SshAccessService::profileOf($g->access_level, (bool) $g->emergency);
+
+        return array_filter([
+            'target_user_id' => $g->user_id, 'actor_id' => $g->requested_by, 'approver_id' => $g->decided_by, 'revoked_by' => $g->revoked_by,
+            'requested_profile' => $profile, 'approved_profile' => $profile, 'ticket_ref' => $g->ticket_ref ? mb_substr((string) $g->ticket_ref, 0, 120) : null,
+            'key_fingerprint' => $g->key?->fingerprint, 'starts_at' => $g->activated_at?->utc()->format('Y-m-d\TH:i:s\Z'),
+        ], fn ($v) => $v !== null && $v !== '');
     }
 
     /** CommandBus side effect for ssh.* results (success or failure). */

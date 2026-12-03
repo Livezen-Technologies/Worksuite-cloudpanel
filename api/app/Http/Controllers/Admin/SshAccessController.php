@@ -56,6 +56,7 @@ class SshAccessController extends Controller
     public function serverIndex(Request $request, string $id)
     {
         $server = Server::findOrFail($id);
+        $this->ssh->assertServerVisible($request->user(), $server);
         $out = $this->listing($request, $server->id);
         try {
             $out['policy'] = $this->ssh->effectivePolicy($server);
@@ -65,6 +66,10 @@ class SshAccessController extends Controller
         }
         $out['server'] = ['id' => $server->id, 'name' => $server->name, 'environment' => $server->environment, 'status' => $server->status];
         $out['enforcement'] = $this->enforcementState($server);
+        // Spec v2: who the viewer is here, what is recorded, and the server's approval limits.
+        $out['scope'] = $this->ssh->scopeFor($request->user(), $server);
+        $out['coverage'] = $this->ssh->coverage($server);
+        $out['limits'] = $this->ssh->safeLimits($server) + ['allow_emergency' => (bool) (rescue(fn () => $this->ssh->policyFor($server)->allow_emergency, false, false))];
 
         return response()->json($out);
     }
@@ -84,9 +89,12 @@ class SshAccessController extends Controller
     }
 
     /** GET /servers/{id}/ssh/enforcement */
-    public function enforcement(string $id)
+    public function enforcement(Request $request, string $id)
     {
-        return $this->data($this->enforcementState(Server::findOrFail($id)));
+        $server = Server::findOrFail($id);
+        $this->ssh->assertServerVisible($request->user(), $server);
+
+        return $this->data($this->enforcementState($server));
     }
 
     /** POST /servers/{id}/ssh/enforcement: push the CA trust, KRL and sshd drop-in to the node (ssh.policies). */
@@ -168,9 +176,11 @@ class SshAccessController extends Controller
             'linux_user' => $linuxUser,
             'keys' => $keys->values(),
             'key' => $key ? ['id' => $key->id, 'name' => $key->name, 'fingerprint' => $key->fingerprint] : null,
-            'commands' => $available ? \App\Support\SshCommands::for($server, $linuxUser, $key?->name) : [],
-            'recording' => true,
-            'connect' => ['enabled' => false, 'message' => 'Connect arrives with the SSH gateway (next phase). Today the panel records and governs access but opens no shell on the host.'],
+            // Spec v2: no connection instructions for access nothing provisioned. Open-ended access is a record only (D16).
+            'commands' => [],
+            'provisioned' => false,
+            'recording' => false,
+            'connect' => ['enabled' => false, 'message' => 'Record only: open-ended access is never provisioned on the server (D16). Use Emergency root or take time-boxed access to connect.'],
         ];
     }
 
@@ -190,9 +200,97 @@ class SshAccessController extends Controller
 
     public function approve(Request $request, string $id)
     {
-        $notes = $request->validate(['notes' => 'nullable|string|max:2000'])['notes'] ?? null;
+        $data = $request->validate(['notes' => 'nullable|string|max:2000', 'access_level' => 'nullable|string|max:20']);
 
-        return $this->respond($request, $this->ssh->approve($this->ssh->findVisible($request->user(), $id), $request->user(), $notes));
+        return $this->respond($request, $this->ssh->approve($this->ssh->findVisible($request->user(), $id), $request->user(), $data['notes'] ?? null, $data['access_level'] ?? null));
+    }
+
+    /** POST /servers/{id}/ssh/emergency: break-glass for a Super Admin, after a current two-factor code (D24). */
+    public function emergency(Request $request, string $id)
+    {
+        $server = Server::findOrFail($id);
+        $data = $request->validate([
+            'duration_minutes' => ['required', 'integer', Rule::in([15, 30, 60])],
+            'purpose' => 'required|string|min:10|max:2000', 'ticket_ref' => 'nullable|string|max:120',
+            'user_ssh_key_id' => 'required|uuid', 'otp' => 'nullable|string|max:12',
+        ], ['purpose.min' => 'Say why emergency root is needed, in at least 10 characters.']);
+        $grant = $this->ssh->emergency($request->user(), $server, $data);
+
+        return $this->data($this->ssh->present($grant->load(['server', 'user', 'requester', 'decider', 'revoker', 'key']), $request->user()), 201);
+    }
+
+    // ---------------------------------------------------------------- server managers (spec v2)
+
+    /** Only a full-reach ssh.policies holder (a Super Admin by default) assigns Server Managers. */
+    private function mustManagePolicy(Request $request, Server $server, string $action): void
+    {
+        $u = $request->user();
+        if (! $this->ssh->canOn($u, 'ssh.policies', $server) || $this->ssh->constraint($u, 'ssh.policies') === 'assigned') {
+            $msg = 'Only a Super Admin can assign Server Managers or change SSH policy.';
+            $this->ssh->denied(null, $server, $u, $action, $msg);
+            throw \App\Exceptions\ApiException::forbidden($msg);
+        }
+    }
+
+    /** GET /servers/{id}/ssh/managers */
+    public function managers(Request $request, string $id)
+    {
+        $server = Server::findOrFail($id);
+        $this->ssh->assertServerVisible($request->user(), $server);
+        $rows = \App\Models\SshServerManager::where('server_id', $server->id)->with(['user:id,name,email', 'assigner:id,email'])->orderBy('created_at')->get();
+
+        return $this->data($rows->map(fn ($m) => [
+            'id' => $m->id, 'user' => $m->user ? ['id' => $m->user->id, 'name' => $m->user->name, 'email' => $m->user->email] : null,
+            'role' => Membership::where('user_id', $m->user_id)->value('role'), 'assigned_by' => $m->assigner?->email,
+            'created_at' => $m->created_at?->toIso8601ZuluString(),
+        ])->values());
+    }
+
+    /** POST /servers/{id}/ssh/managers {user_id}: assign a Server Manager to this server. */
+    public function addManager(Request $request, string $id)
+    {
+        $server = Server::findOrFail($id);
+        $this->mustManagePolicy($request, $server, 'assign_manager');
+        $userId = $request->validate(['user_id' => 'required|uuid'])['user_id'];
+        $member = Membership::where('user_id', $userId)->where('status', 'active')->first();
+        if (! $member) {
+            throw \App\Exceptions\ApiException::validation(['user_id' => ['Choose an active member of this organisation.']]);
+        }
+        $grant = app(Rbac::class)->effectiveGrant($member->organization_id, $userId, $member->role, 'ssh.approve');
+        if (($grant['constraint'] ?? null) !== 'assigned') {
+            throw \App\Exceptions\ApiException::validation(['user_id' => ['Give this person the Server Manager role (or a role with SSH approval for assigned servers) first. An assignment never adds Linux privileges.']]);
+        }
+        $m = \App\Models\SshServerManager::firstOrCreate(['server_id' => $server->id, 'user_id' => $userId], ['assigned_by' => $request->user()->id]);
+        app(\App\Services\AuditLogger::class)->log('ssh.manager_assigned', 'servers', $server->id, ['user_id' => $userId]);
+
+        return $this->data(['id' => $m->id, 'user_id' => $userId, 'server_id' => $server->id], 201);
+    }
+
+    /** DELETE /servers/{id}/ssh/managers/{userId} */
+    public function removeManager(Request $request, string $id, string $userId)
+    {
+        $server = Server::findOrFail($id);
+        $this->mustManagePolicy($request, $server, 'remove_manager');
+        $n = \App\Models\SshServerManager::where('server_id', $server->id)->where('user_id', $userId)->delete();
+        if ($n) {
+            app(\App\Services\AuditLogger::class)->log('ssh.manager_removed', 'servers', $server->id, ['user_id' => $userId]);
+        }
+
+        return $this->data(['removed' => $n]);
+    }
+
+    /** GET /ssh/servers: the servers in the viewer's SSH scope (a Server Manager: assigned ones only). */
+    public function servers(Request $request)
+    {
+        $u = $request->user();
+        $q = Server::query()->orderBy('name');
+        if ($this->ssh->constraint($u, 'ssh.view') === 'assigned') {
+            $q->whereIn('id', $this->ssh->assignedServerIds($u));
+        }
+
+        return $this->data($q->get(['id', 'name', 'environment', 'ssh_enforcement'])->map(fn ($s) => [
+            'id' => $s->id, 'name' => $s->name, 'environment' => $s->environment, 'ssh_enforcement' => $s->ssh_enforcement,
+        ])->values());
     }
 
     public function reject(Request $request, string $id)
@@ -235,13 +333,21 @@ class SshAccessController extends Controller
         $f = $request->validate([
             'server_id' => 'nullable|uuid', 'user_id' => 'nullable|uuid', 'grant_id' => 'nullable|uuid',
             'event' => 'nullable|string|max:40', 'from' => 'nullable|date', 'to' => 'nullable|date', 'search' => 'nullable|string|max:120',
-            'format' => 'nullable|in:json,csv',
+            'format' => 'nullable|in:json,csv', 'source' => 'nullable|in:panel,agent',
         ]);
         $user = $request->user();
+        if ($id) {
+            $this->ssh->assertServerVisible($user, Server::findOrFail($id));
+        }
         $serverId = $id ? Server::findOrFail($id)->id : ($f['server_id'] ?? null);
+        $own = fn ($w) => $w->where('user_id', $user->id)->orWhere('requested_by', $user->id);
         $query = SshAccessEvent::query()->with('grant')
-            ->when(! $this->ssh->can($user, 'ssh.view_all'), fn ($q) => $q->whereIn('ssh_access_grant_id',
-                SshAccessGrant::query()->where(fn ($w) => $w->where('user_id', $user->id)->orWhere('requested_by', $user->id))->select('id')))
+            ->when(! $this->ssh->can($user, 'ssh.view_all'), fn ($q) => $q->whereIn('ssh_access_grant_id', SshAccessGrant::query()->where($own)->select('id')))
+            // A Server Manager: their own accesses' events, plus every event on their assigned servers.
+            ->when($this->ssh->can($user, 'ssh.view_all') && $this->ssh->constraint($user, 'ssh.view_all') === 'assigned', fn ($q) => $q->where(fn ($w) => $w
+                ->whereIn('server_id', $this->ssh->assignedServerIds($user))
+                ->orWhereIn('ssh_access_grant_id', SshAccessGrant::query()->where($own)->select('id'))))
+            ->when($f['source'] ?? null, fn ($q, $v) => $q->where('source', $v))
             ->when($serverId, fn ($q) => $q->where('server_id', $serverId))
             ->when($f['user_id'] ?? null, fn ($q, $v) => $q->where('user_id', $v))
             ->when($f['grant_id'] ?? null, fn ($q, $v) => $q->where('ssh_access_grant_id', $v))
@@ -262,9 +368,9 @@ class SshAccessController extends Controller
 
             return response()->streamDownload(function () use ($rows, $names, $people) {
                 $out = fopen('php://output', 'w');
-                fputcsv($out, ['time', 'event', 'actor', 'user', 'server', 'from', 'to', 'purpose', 'notes', 'ip', 'access_id']);
+                fputcsv($out, ['time', 'event', 'source', 'actor', 'user', 'server', 'from', 'to', 'purpose', 'notes', 'ip', 'access_id']);
                 foreach ($rows as $e) {
-                    fputcsv($out, array_map([self::class, 'csvCell'], [$e->created_at?->toIso8601ZuluString(), $e->event, $e->actor, $people[$e->user_id] ?? $e->user_id,
+                    fputcsv($out, array_map([self::class, 'csvCell'], [$e->created_at?->toIso8601ZuluString(), $e->event, $e->source, $e->actor, $people[$e->user_id] ?? $e->user_id,
                         $names[$e->server_id] ?? $e->server_id, $e->from_status, $e->to_status, $e->grant?->purpose, $e->notes, $e->ip, $e->ssh_access_grant_id]));
                 }
                 fclose($out);
@@ -301,7 +407,9 @@ class SshAccessController extends Controller
             'pending' => $this->ssh->scopeVisible(SshAccessGrant::query(), $user)->where('status', 'pending')->with(['server', 'user', 'requester', 'key'])
                 ->latest()->limit(10)->get()->map(fn ($g) => $this->ssh->present($g, $user))->values(),
             'servers' => $servers->map(fn ($s) => ['id' => $s->id, 'name' => $s->name, 'environment' => $s->environment, 'status' => $s->status, 'open' => (int) $open[$s->id]])->values(),
-            'enforcement' => ['enabled' => false, 'message' => 'Phase 1: accesses are recorded, approved and expired here, but nothing is issued on the servers yet. No shell or SSH login is granted by this page.'],
+            'enforcement' => \App\Services\SshEnforcementService::enabled()
+                ? ['enabled' => true, 'message' => 'External SSH and SFTP accesses get their own account on a server once its agent confirms it. The in-app host terminal is not available yet.']
+                : ['enabled' => false, 'message' => 'SSH enforcement is switched off: accesses are requested, approved, logged and expired here, but nothing is provisioned on any server and nobody can connect with them.'],
         ]);
     }
 
@@ -323,7 +431,9 @@ class SshAccessController extends Controller
         $keysFor = $request->query('user_id') && $request->query('user_id') !== $user->id && $can('ssh.assign') ? $request->query('user_id') : $user->id;
 
         return $this->data([
-            'levels' => collect(SshAccessService::LEVELS)->map(fn ($v, $k) => ['id' => $k, 'label' => $v[0], 'description' => $v[1], 'privileged' => in_array($k, SshAccessService::PRIVILEGED, true)])->values(),
+            'levels' => collect(SshAccessService::LEVELS)->map(fn ($v, $k) => ['id' => $k, 'label' => $v[0], 'description' => $v[1], 'privileged' => in_array($k, SshAccessService::PRIVILEGED, true),
+                'profile' => SshAccessService::profileOf($k)])->values(),
+            'profiles' => collect(SshAccessService::PROFILES)->map(fn ($v, $k) => ['id' => $k, 'label' => $v[0], 'description' => $v[1]])->values(),
             'durations' => SshAccessService::DURATIONS,
             'methods' => collect(SshAccessService::METHODS)->map(fn ($v, $k) => ['id' => $k, 'label' => $v, 'allowed' => $this->ssh->holderCan($user, "ssh.connect.{$k}")])->values(),
             'people' => $people,
@@ -356,6 +466,9 @@ class SshAccessController extends Controller
             'require_mfa' => 'sometimes|boolean', 'allow_sudo' => 'sometimes|boolean', 'enabled' => 'sometimes|boolean',
             'allowed_cidrs' => 'nullable|array|max:50', 'allowed_cidrs.*' => 'string|max:64',
             'max_concurrent_sessions' => 'sometimes|integer|min:1|max:20',
+            // Spec v2: what a Server Manager may decide on the servers this policy covers, and emergency root.
+            'manager_max_profile' => ['sometimes', Rule::in(SshAccessService::MANAGER_LIMITS)],
+            'manager_may_revoke' => 'sometimes|boolean', 'allow_emergency' => 'sometimes|boolean',
         ];
     }
 
@@ -379,6 +492,15 @@ class SshAccessController extends Controller
         }
     }
 
+    /** Policy is global security configuration: never through an `assigned` (Server Manager) grant. */
+    private function mustFullPolicy(Request $request): void
+    {
+        if ($this->ssh->constraint($request->user(), 'ssh.policies') === 'assigned') {
+            $this->ssh->denied(null, null, $request->user(), 'policy', 'Server Managers cannot change SSH policy.');
+            throw \App\Exceptions\ApiException::forbidden('Server Managers cannot change SSH policy.');
+        }
+    }
+
     public function policies(Request $request)
     {
         $this->ssh->defaultPolicy();
@@ -388,6 +510,7 @@ class SshAccessController extends Controller
 
     public function storePolicy(Request $request)
     {
+        $this->mustFullPolicy($request);
         $data = $request->validate($this->policyRules(true));
         $this->checkPolicy($data);
         if (SshAccessPolicy::where('scope', $data['scope'])->where('scope_value', $data['scope_value'])->exists()) {
@@ -401,6 +524,7 @@ class SshAccessController extends Controller
 
     public function updatePolicy(Request $request, string $id)
     {
+        $this->mustFullPolicy($request);
         $policy = SshAccessPolicy::findOrFail($id);
         $data = $request->validate($this->policyRules(false));
         $this->checkPolicy($data);

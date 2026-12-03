@@ -129,6 +129,8 @@ type HeartbeatRequest struct {
 	DockerError string `json:"docker_error,omitempty"`
 	// CronResults are runs the agent made on its own while the panel was unreachable.
 	CronResults any `json:"cron_results,omitempty"`
+	// SshEvents are SSH access events from the node's date-named log, for the panel's protected copy.
+	SshEvents any `json:"ssh_events,omitempty"`
 }
 
 // Command as delivered by the panel. Payload is kept raw so the signature is
