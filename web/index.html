@@ -10,8 +10,8 @@
     <title>CloudPanel · WorkSuite</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" />
-    <!-- Theme before first paint: the `.dark` class from the panel's key (the shell's ThemeButton writes the same key). -->
-    <script>try{var t=localStorage.getItem('dmp.theme');if(t==='dark'||(!t&&matchMedia('(prefers-color-scheme: dark)').matches))document.documentElement.classList.add('dark')}catch(e){}</script>
+    <!-- Theme before first paint: the `.dark` class from the panel's key (the shell's ThemeButton writes the same key), and `data-theme` for WorkSuite UI (kept in step by src/lib/wsTheme.ts). -->
+    <script>try{var t=localStorage.getItem('dmp.theme');if(t==='dark'||(!t&&matchMedia('(prefers-color-scheme: dark)').matches))document.documentElement.classList.add('dark');document.documentElement.dataset.theme=document.documentElement.classList.contains('dark')?'dark':'light'}catch(e){}</script>
   </head>
   <body>
     <div id="root"></div>

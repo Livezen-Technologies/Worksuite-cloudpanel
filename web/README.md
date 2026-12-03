@@ -27,6 +27,9 @@ section menu and phone drawer. See `../docs/worksuite-integration.md`.
 Sign-in goes through WorkSuite OneAuth (code + PKCE, `/auth/callback`, `src/lib/worksuite.ts`); local sign-in is the
 break-glass path.
 
+Two-factor setup (customer Account → Turn on) is WorkSuite UI's `TwoFactorSetup` wizard, from the tarballs in
+`vendor/worksuite-ui/` (see its README), wrapped in `src/components/TwoFactorSetupDialog.tsx` and loaded on demand.
+
 Themes: CSS variables on `:root` / `.dark` mapped to Tailwind tokens; the shell's theme button toggles `.dark`
 (stored in localStorage `dmp.theme`).
 Role routing: `owner|developer|billing` land on `/app`, others on `/admin`.

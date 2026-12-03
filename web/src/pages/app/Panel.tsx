@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { api } from '../../api/client'
 import { useAction, useList, useOne } from '../../api/hooks'
@@ -7,6 +7,7 @@ import { Badge, StatusBadge } from '../../components/Badge'
 import { ConfirmDialog, Modal } from '../../components/Overlay'
 import { CopyButton } from '../../components/CopyButton'
 import { PasskeyManager } from '../../components/Passkeys'
+import type { MfaEnrolment } from '../../components/TwoFactorSetupDialog'
 import { useToast } from '../../components/Toasts'
 import { ApiTokens } from '../admin/Admin'
 import { useAuth } from '../../lib/auth'
@@ -18,6 +19,8 @@ import Select from '../../components/Select'
 
 interface DnsRecord { type: string; name: string; value: string; status: 'waiting' | 'verified' | string }
 const RECHECK_MS = 120000
+// The 2-step verification wizard (WorkSuite UI and a QR encoder) loads only when someone turns two-factor on.
+const TwoFactorSetupDialog = lazy(() => import('../../components/TwoFactorSetupDialog').then((m) => ({ default: m.TwoFactorSetupDialog })))
 
 export function UserDomains() {
   const [params] = useSearchParams()
@@ -291,13 +294,12 @@ export function Billing() {
 }
 
 export function Account() {
-  const { item: acct, isLoading } = useOne<R>('/app/account')
+  const { item: acct, isLoading, refetch } = useOne<R>('/app/account')
   const { me, refresh } = useAuth()
   const { run, busy } = useAction()
   const toast = useToast()
   const [p, setP] = useState<R>({})
-  const [mfa, setMfa] = useState<{ secret: string; otpauth_url: string } | null>(null)
-  const [otp, setOtp] = useState('')
+  const [mfa, setMfa] = useState<MfaEnrolment | null>(null)
   const [invite, setInvite] = useState(false)
   const [inv, setInv] = useState({ email: '', role: 'developer' })
   useEffect(() => { if (acct) setP({ name: acct.name ?? acct.user?.name, email: acct.email ?? acct.user?.email, organization: acct.organization?.name ?? acct.organization ?? '', photo_url: acct.photo_url }) }, [acct])
@@ -305,10 +307,9 @@ export function Account() {
   const mfaOn = !!(acct?.mfa_enabled ?? acct?.user?.mfa_enabled ?? me?.user?.mfa_enabled)
   const team = (acct?.team ?? acct?.members ?? []) as R[]
   const startMfa = async () => { try { setMfa(unwrap(await api.post('/me/mfa/enable'))) } catch (e) { toast.error(e, 'Could not start two-factor setup') } }
-  const confirmMfa = async () => {
-    try { await api.post('/me/mfa/confirm', { otp }); toast.success('Two-factor authentication is on'); setMfa(null); setOtp(''); refresh() }
-    catch (e) { toast.error(e, 'That code did not work. Check your authenticator app and try again.') }
-  }
+  // The code was accepted: refresh what shows two-factor as on; the toast follows once the wizard closes.
+  const mfaEnabled = () => { refresh(); refetch() }
+  const mfaDone = () => { setMfa(null); toast.success('Two-factor authentication is on') }
   return (
     <>
       <PageHeader title="Account" subtitle="Profile, team, sign-in security and API tokens" />
@@ -348,16 +349,12 @@ export function Account() {
           <ApiTokens path="/app/account/tokens" abilities={['deploy']} />
         </div>
       </div>
-      <Modal open={!!mfa} onClose={() => setMfa(null)} title="Turn on two-factor authentication"
-        footer={<><button type="button" className="btn" onClick={() => setMfa(null)}>Cancel</button><button type="button" className="btn btn-primary" disabled={otp.length !== 6} onClick={confirmMfa}>Turn on</button></>}>
-        <ol className="m-0 pl-5 flex flex-col gap-3">
-          <li>Open your authenticator app and add an account with this key, or open the setup link on your phone.
-            <div className="flex gap-2 mt-2 items-center"><code className="font-mono text-xs p-2 rounded bg-head break-all flex-1">{mfa?.secret}</code><CopyButton value={mfa?.secret ?? ''} label="Copy key" /></div>
-            {mfa?.otpauth_url && <a href={mfa.otpauth_url} className="inline-flex min-h-[44px] items-center font-semibold">Open in authenticator app</a>}
-          </li>
-          <li><Field label="Enter the 6-digit code it shows"><input className="input font-mono tracking-widest" inputMode="numeric" maxLength={6} autoComplete="one-time-code" value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, ''))} /></Field></li>
-        </ol>
-      </Modal>
+      {mfa && (
+        <Suspense fallback={null}>
+          <TwoFactorSetupDialog enrolment={mfa} account={String(acct?.email ?? acct?.user?.email ?? me?.user?.email ?? '')}
+            onClose={() => setMfa(null)} onEnabled={mfaEnabled} onFinish={mfaDone} />
+        </Suspense>
+      )}
       <Modal open={invite} onClose={() => setInvite(false)} title="Invite a team member"
         footer={<><button type="button" className="btn" onClick={() => setInvite(false)}>Cancel</button><button type="button" className="btn btn-primary" disabled={!/^\S+@\S+\.\S+$/.test(inv.email) || busy} onClick={() => run({ path: '/app/account/team', body: inv, label: 'Invite', success: `Invite sent to ${inv.email}` }).then(() => { setInvite(false); setInv({ email: '', role: 'developer' }) }).catch(() => {})}>Send invite</button></>}>
         <div className="flex flex-col gap-4">

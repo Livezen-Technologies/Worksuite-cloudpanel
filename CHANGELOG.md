@@ -76,6 +76,23 @@ Dates are the dates the work landed on `main`.
 
 ### Changed
 
+- **Two-factor setup** in the customer panel (Account → Sign-in security →
+  Turn on) is now the standard WorkSuite 2-step verification wizard
+  (`TwoFactorSetup` from `@worksuite/auth-ui`, the same steps and words as
+  every WorkSuite app): get an app, scan a QR code or type the key (grouped in
+  fours, with Copy and "Open in authenticator app" on phones), then type the
+  6-digit code, which checks itself. It replaces the panel's own key-and-code
+  dialog and adds the QR code, drawn in the browser from the API's
+  `otpauth_url`. A wrong code shows the API's reason in the wizard; the Account
+  page shows two-factor as on straight after, without a reload. The API is
+  unchanged (`POST /me/mfa/enable`, `POST /me/mfa/confirm`).
+  - WorkSuite UI 0.1.0 (`auth-ui`, `ui-components`, `localization`, `icons`,
+    `shared-sdk`, `design-tokens`) is vendored in `web/vendor/worksuite-ui/`.
+    Only its tokens and the colour names the panel does not use are added to
+    the theme, so the rest of the panel looks the same; the wizard follows the
+    panel's dark mode (`data-theme` on `<html>` now mirrors `.dark`).
+  - The wizard loads on demand (42 kB gzipped); the main bundle is unchanged.
+
 - Password, passkey and self-registration sign-in are now the break-glass path
   beside OneAuth; `LOCAL_LOGIN_ENABLED=false` switches them off, and the sign-in
   page then goes straight to OneAuth.
@@ -119,6 +136,11 @@ Dates are the dates the work landed on `main`.
 
 ### Known limitations
 
+- The API issues no two-factor recovery codes, so the setup wizard goes from
+  Verify straight to "2-step verification is on" and skips its "Save codes"
+  step (still numbered in its progress bar). Admin accounts
+  (`/admin/account`) show whether two-factor is on but still have no way to
+  turn it on from the panel.
 - Only rate limiting reaches live traffic. Country blocking and challenges are
   configurable but unenforced until the agent carrying the nftables commands is
   published to each server.

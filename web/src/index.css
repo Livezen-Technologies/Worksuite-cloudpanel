@@ -2,6 +2,10 @@
 /* WorkSuite admin layout (@worksuite/admin-shell): its plain CSS, and its source scanned for its Tailwind classes. */
 @import "@worksuite/admin-shell/shell.css";
 @source "../node_modules/@worksuite/admin-shell/src";
+/* WorkSuite UI for the 2-step verification wizard; see the WorkSuite UI section below. */
+@import "@worksuite/design-tokens/tokens.css";
+@import "@worksuite/ui-components/styles.css";
+@import "@worksuite/auth-ui/styles.css";
 
 @custom-variant dark (&:where(.dark, .dark *));
 
@@ -92,6 +96,84 @@
   --color-code: var(--code-bg);
   --color-code-fg: var(--code-fg);
 }
+
+/* WorkSuite UI (vendor/worksuite-ui: auth-ui, ui-components, …) for the 2-step verification wizard.
+   Not the whole @worksuite/design-tokens/theme.css: that would restyle the panel (its `dark` variant, base
+   html styles, and fg, danger and radius under the panel's own names). Instead: the --ws-* variables
+   (tokens.css, which follow `data-theme` on <html>, mirrored from `.dark` in lib/wsTheme.ts), the WorkSuite
+   colour names the panel does not use, the few utilities the packages need, and each package's dist
+   scanned for its classes (the imports at the top). `.ws-ui` (around the wizard) gives back WorkSuite values where names collide. */
+
+@theme inline {
+  --color-background: var(--ws-color-background);
+  --color-surface: var(--ws-color-surface);
+  --color-surface-raised: var(--ws-color-surface-raised);
+  --color-surface-sunken: var(--ws-color-surface-sunken);
+  --color-surface-hover: var(--ws-color-surface-hover);
+  --color-surface-active: var(--ws-color-surface-active);
+  --color-fg-muted: var(--ws-color-fg-muted);
+  --color-fg-subtle: var(--ws-color-fg-subtle);
+  --color-fg-inverse: var(--ws-color-fg-inverse);
+  --color-border: var(--ws-color-border);
+  --color-border-strong: var(--ws-color-border-strong);
+  --color-border-input: var(--ws-color-border-input);
+  --color-primary: var(--ws-color-primary);
+  --color-primary-hover: var(--ws-color-primary-hover);
+  --color-primary-fg: var(--ws-color-primary-fg);
+  --color-primary-soft: var(--ws-color-primary-soft);
+  --color-primary-soft-fg: var(--ws-color-primary-soft-fg);
+  --color-link: var(--ws-color-link);
+  --color-ring: var(--ws-color-ring);
+  --color-success: var(--ws-color-success);
+  --color-success-soft: var(--ws-color-success-soft);
+  --color-success-solid: var(--ws-color-success-solid);
+  --color-warning: var(--ws-color-warning);
+  --color-warning-soft: var(--ws-color-warning-soft);
+  --color-warning-solid: var(--ws-color-warning-solid);
+  --color-danger-soft: var(--ws-color-danger-soft);
+  --color-danger-solid: var(--ws-color-danger-solid);
+  --color-danger-solid-hover: var(--ws-color-danger-solid-hover);
+  --color-info: var(--ws-color-info);
+  --color-info-soft: var(--ws-color-info-soft);
+  --color-info-solid: var(--ws-color-info-solid);
+  --color-on-solid: var(--ws-color-on-solid);
+  --color-on-bright: var(--ws-color-on-bright);
+  --color-overlay: var(--ws-color-overlay);
+  --color-skeleton: var(--ws-color-skeleton);
+  --animate-fade-in: ws-fade-in var(--ws-duration-base) var(--ws-ease-standard);
+  --animate-scale-in: ws-scale-in var(--ws-duration-base) var(--ws-ease-standard);
+  --animate-slide-in-up: ws-slide-in-up var(--ws-duration-base) var(--ws-ease-standard);
+  --animate-slide-in-end: ws-slide-in-end var(--ws-duration-slow) var(--ws-ease-standard);
+  --animate-shimmer: ws-shimmer 1.6s ease-in-out infinite;
+}
+@keyframes ws-fade-in { from { opacity: 0; } }
+@keyframes ws-scale-in { from { opacity: 0; transform: scale(0.97) translateY(-4px); } }
+@keyframes ws-slide-in-up { from { opacity: 0; transform: translateY(8px); } }
+@keyframes ws-slide-in-end { from { transform: translateX(calc(100% * var(--ws-slide-dir, 1))); } }
+@keyframes ws-shimmer { 50% { opacity: 0.55; } }
+@utility h-control-xs { height: var(--ws-control-xs); }
+@utility h-control-sm { height: var(--ws-control-sm); }
+@utility h-control-md { height: var(--ws-control-md); }
+@utility h-control-lg { height: var(--ws-control-lg); }
+@utility h-control-xl { height: var(--ws-control-xl); }
+@utility size-control-sm { width: var(--ws-control-sm); height: var(--ws-control-sm); }
+@utility size-control-md { width: var(--ws-control-md); height: var(--ws-control-md); }
+@utility size-control-lg { width: var(--ws-control-lg); height: var(--ws-control-lg); }
+@utility z-popover { z-index: var(--ws-z-popover); }
+@utility z-toast { z-index: var(--ws-z-toast); }
+@utility z-tooltip { z-index: var(--ws-z-tooltip); }
+@utility focus-ring { outline: 2px solid var(--ws-color-ring); outline-offset: 2px; }
+.ws-ui {
+  --color-fg: var(--ws-color-fg);
+  --color-danger: var(--ws-color-danger);
+  --radius-sm: var(--ws-radius-sm); --radius-md: var(--ws-radius-md);
+  --radius-lg: var(--ws-radius-lg); --radius-xl: var(--ws-radius-xl);
+  --spacing-1: calc(var(--spacing) * 1); --spacing-2: calc(var(--spacing) * 2);
+  --spacing-3: calc(var(--spacing) * 3); --spacing-4: calc(var(--spacing) * 4);
+  --spacing-5: calc(var(--spacing) * 5); --spacing-6: calc(var(--spacing) * 6);
+}
+/* The panel's focus ring also rounds the element; keep the WorkSuite controls' own corners. */
+.ws-ui :focus-visible { outline-color: var(--ws-color-ring); border-radius: revert-layer; }
 
 html, body { background: var(--bg); color: var(--text); font-family: var(--font-sans); margin: 0; }
 /* In the base layer so .btn / .btn-primary (components layer) can recolour link-buttons. */
