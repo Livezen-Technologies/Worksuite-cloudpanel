@@ -3,7 +3,7 @@ import { Link } from 'react-router'
 import { Icon } from './Icon'
 import { useDocumentTitle } from '../lib/useDocumentTitle'
 
-function Shell({ icon, tone, code, title, body, actions, children }: { icon: string; tone: 'b' | 'r'; code?: string; title: string; body: ReactNode; actions: ReactNode; children?: ReactNode }) {
+function ErrorFrame({ icon, tone, code, title, body, actions, children }: { icon: string; tone: 'b' | 'r'; code?: string; title: string; body: ReactNode; actions: ReactNode; children?: ReactNode }) {
   return (
     <div className="flex flex-1 items-center justify-center py-16 px-4">
       <div className="flex max-w-md flex-col items-center gap-3 text-center">
@@ -22,7 +22,7 @@ function Shell({ icon, tone, code, title, body, actions, children }: { icon: str
 export function NotFound() {
   useDocumentTitle('Page not found')
   return (
-    <Shell icon="search" tone="b" code="404" title="Page not found"
+    <ErrorFrame icon="search" tone="b" code="404" title="Page not found"
       body="The address may be mistyped, or the page was moved. Nothing has changed in your account."
       actions={<>
         <button type="button" className="btn" onClick={() => window.history.back()}>Go back</button>
@@ -43,7 +43,7 @@ export class PageErrorBoundary extends Component<{ children: ReactNode }, { erro
     const { error } = this.state
     if (!error) return this.props.children
     return (
-      <Shell icon="warn" tone="r" title="This page could not be shown"
+      <ErrorFrame icon="warn" tone="r" title="This page could not be shown"
         body="Something went wrong while loading it. Your data is safe; reloading usually fixes it. If it keeps happening, send the details below to support."
         actions={<>
           <button type="button" className="btn" onClick={() => this.setState({ error: null })}>Try again</button>
@@ -53,7 +53,7 @@ export class PageErrorBoundary extends Component<{ children: ReactNode }, { erro
           <summary className="cursor-pointer text-muted">Technical details</summary>
           <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap rounded-lg bg-head p-3 font-mono">{error.message}</pre>
         </details>
-      </Shell>
+      </ErrorFrame>
     )
   }
 }
@@ -62,7 +62,7 @@ export class PageErrorBoundary extends Component<{ children: ReactNode }, { erro
 export function MfaRequired({ accountPath }: { accountPath: string }) {
   useDocumentTitle('Set up two-step verification')
   return (
-    <Shell icon="shield" tone="b" title="Set up two-step verification"
+    <ErrorFrame icon="shield" tone="b" title="Set up two-step verification"
       body="Your organisation asks every member to use an authenticator app or a passkey when signing in. It takes about a minute, and then everything opens up again."
       actions={<Link to={accountPath} className="btn btn-primary no-underline">Set it up now</Link>} />
   )

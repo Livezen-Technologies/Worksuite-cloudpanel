@@ -9,6 +9,16 @@ import { FormModal, type FieldDef } from '../../components/FormModal'
 import { Tabs } from '../../components/Tabs'
 import Select from '../../components/Select'
 import { num, type R } from '../../lib/util'
+import { DomainIpAccess } from '../../components/DomainIpAccess'
+import { BlockedIps } from '../../components/BlockedIps'
+import { FirewallIsps } from '../../components/FirewallIsps'
+
+/** "p:<id>" / "a:<id>" / "d:<id>" / "" to the three scope fields, and back. */
+const scopeBody = (v: unknown) => {
+  const [k, id] = String(v ?? '').split(':')
+  return { domain_id: k === 'd' ? id : null, application_id: k === 'a' ? id : null, project_id: k === 'p' ? id : null }
+}
+const scopeOf = (r: R) => r.project_id ? `p:${r.project_id}` : r.application_id ? `a:${r.application_id}` : r.domain_id ? `d:${r.domain_id}` : ''
 
 /** Actions Traefik enforces on its own; the rest need a challenge middleware. */
 const ENFORCED = ['block', 'throttle', 'log']
@@ -101,6 +111,8 @@ export default function Firewall() {
   const rules = useList<R>('/firewall-rules')
   const events = useList<R>('/firewall/events', undefined, { enabled: tab === 'events' })
   const domains = useList<R>('/domains')
+  const scopeApps = useList<R>('/applications', { per_page: 500 })
+  const scopeProjects = useList<R>('/projects', { per_page: 500 })
   const { run, busy } = useAction()
   const [form, setForm] = useState<R | null>(null)
   const [remove, setRemove] = useState<R | null>(null)
@@ -129,8 +141,14 @@ export default function Firewall() {
   }
   const setP = (patch: R) => setProv({ ...p, ...patch })
 
-  const domainOptions = [{ value: '', label: 'All domains' }, ...domains.rows.map((d) => ({ value: String(d.id), label: String(d.name) }))]
-  const fields: FieldDef[] = [...RULE_FIELDS.slice(0, 1), { name: 'domain_id', label: 'Applies to', type: 'select', options: domainOptions }, ...RULE_FIELDS.slice(1)]
+  // One "Applies to" picker for every scope: all domains, a project, an application or one domain.
+  const domainOptions = [{ value: '', label: 'All domains' },
+    ...scopeProjects.rows.map((p) => ({ value: `p:${p.id}`, label: `Project · ${p.name}` })),
+    ...scopeApps.rows.map((a) => ({ value: `a:${a.id}`, label: `App · ${a.name}` })),
+    ...domains.rows.map((d) => ({ value: `d:${d.id}`, label: `Domain · ${d.name}` }))]
+  const fields: FieldDef[] = [...RULE_FIELDS.slice(0, 1), { name: 'scope', label: 'Applies to', type: 'select', options: domainOptions }, ...RULE_FIELDS.slice(1),
+    { name: 'burst', label: 'Burst', type: 'number', placeholder: 'a tenth of the limit', hint: 'Extra requests allowed in a short spike.' },
+    { name: 'block_minutes', label: 'Block for (minutes)', type: 'number', placeholder: 'platform default', hint: 'How long an address stays blocked after breaking a Block rule (CrowdSec).' }]
 
   const saveSetting = (patch: R, success: string) =>
     run({ method: 'PATCH', path: '/settings', body: { firewall: patch }, label: 'Update firewall settings', success })
@@ -139,7 +157,9 @@ export default function Firewall() {
   const saveRule = (v: Record<string, unknown>) => {
     const body: R = {
       name: v.name,
-      domain_id: v.domain_id || null,
+      ...scopeBody(v.scope),
+      burst: num(v.burst) || null,
+      block_minutes: num(v.block_minutes) || null,
       paths: toList(v.paths_text),
       methods: toList(v.methods_text).map((m) => m.toUpperCase()),
       limit: num(v.limit),
@@ -162,9 +182,10 @@ export default function Firewall() {
   const cycleCountry = (code: string) => {
     const next = { ...countries }
     if (mode === 'block') {
-      // allowed -> challenge -> blocked -> allowed
+      // allowed -> challenge -> blocked -> always allowed -> allowed
       if (!next[code]) next[code] = 'challenge'
       else if (next[code] === 'challenge') next[code] = 'block'
+      else if (next[code] === 'block') next[code] = 'allow'
       else delete next[code]
     } else {
       if (next[code]) delete next[code]
@@ -179,7 +200,7 @@ export default function Firewall() {
 
   const countryLabel = (code: string) => {
     const s = countries[code]
-    if (mode === 'block') return s === 'challenge' ? 'challenge' : s ? 'blocked' : 'allowed'
+    if (mode === 'block') return s === 'challenge' ? 'challenge' : s === 'allow' ? 'always allowed' : s ? 'blocked' : 'allowed'
     return s ? 'allowed' : 'blocked'
   }
 
@@ -196,7 +217,7 @@ export default function Firewall() {
     run({ path: '/firewall/ips', body, label: body.list === 'allow' ? 'Allow IP' : 'Block IP', success: `${String(body.cidr)} added to the ${String(body.list)} list` })
       .then(() => refetch())
       .catch((e) => {
-        if (isApiError(e) && e.status === 409 && /your own address/.test(e.message)) {
+        if (isApiError(e) && e.status === 409 && /your own address|overlaps/.test(e.message)) {
           setSelfBlock({ body, message: e.message })
           return
         }
@@ -207,7 +228,7 @@ export default function Firewall() {
     const hours = num(v.expires_in)
     return sendIp({
       list: v.list || 'block', cidr: String(v.cidr ?? '').trim(), note: v.note || null,
-      domain_id: v.domain_id || null,
+      ...scopeBody(v.scope),
       expires_at: hours ? new Date(Date.now() + hours * 3600_000).toISOString() : null,
     })
   }
@@ -278,8 +299,10 @@ export default function Firewall() {
         <Tabs value={tab} onChange={setTab} label="Firewall sections" tabs={[
           { id: 'rules', label: 'Rate limits' },
           { id: 'challenges', label: 'Challenges' },
-          { id: 'countries', label: 'Country block' },
+          { id: 'countries', label: 'Countries' },
+          { id: 'isps', label: 'ISPs' },
           { id: 'recaptcha', label: 'reCAPTCHA' },
+          { id: 'blocked', label: 'Blocked IPs' },
           { id: 'ips', label: 'IP lists' },
           { id: 'events', label: 'Events' },
         ]} />
@@ -291,7 +314,7 @@ export default function Firewall() {
           searchKeys={(r) => `${r.name} ${(r.paths as string[] ?? []).join(' ')}`}
           empty={<Empty>No rules yet. Add one to rate-limit a path.</Empty>}
           actions={(r) => [
-              { label: `Edit ${String(r.name ?? 'rule')}`, icon: 'pencil', onClick: () => setForm({ ...r, paths_text: ((r.paths as string[]) ?? []).join(', '), methods_text: ((r.methods as string[]) ?? []).join(', '), domain_id: r.domain_id ?? '' }) },
+              { label: `Edit ${String(r.name ?? 'rule')}`, icon: 'pencil', onClick: () => setForm({ ...r, paths_text: ((r.paths as string[]) ?? []).join(', '), methods_text: ((r.methods as string[]) ?? []).join(', '), scope: scopeOf(r) }) },
               { label: 'Delete', icon: 'trash', danger: true, confirm: false, onClick: () => setRemove(r) },
             ]}
           columns={[
@@ -359,6 +382,8 @@ export default function Firewall() {
         </div>
       )}
 
+      {tab === 'isps' && <FirewallIsps isps={(item?.isps ?? []) as R[]} suggestions={(item?.isp_suggestions ?? []) as R[]} onSaved={() => refetch()} />}
+
       {tab === 'countries' && (
         <Card title="Country rules" actions={
           <div role="group" aria-label="Country policy mode" className="flex gap-1 p-[3px] rounded-lg bg-head border border-line">
@@ -372,7 +397,7 @@ export default function Firewall() {
           <NotEnforced what="The country policy" needs="a GeoIP plugin such as traefik-geoip2, or CrowdSec" crowdsec={item?.country_enforcement === 'crowdsec'} />
           <p className="mt-3 text-sm text-muted">
             {mode === 'block'
-              ? 'Every country is allowed except the ones you mark. Click a country to cycle allowed → challenge → blocked.'
+              ? 'Every country is allowed except the ones you mark. Click a country to cycle allowed → challenge → blocked → always allowed (never banned by any rule).'
               : 'Every country is blocked except the ones you mark. Click a country to allow or block it.'}
           </p>
           <div className="grid gap-2 [grid-template-columns:repeat(auto-fit,minmax(200px,1fr))]">
@@ -383,7 +408,7 @@ export default function Firewall() {
                   className="flex items-center gap-2.5 min-h-[44px] px-3 rounded-lg bg-card border border-line text-left text-[13px] font-medium cursor-pointer hover:bg-head">
                   <span className="font-mono text-xs text-muted w-6">{code}</span>
                   <span className="flex-1 truncate">{name}</span>
-                  <Badge tone={label === 'blocked' ? 'r' : label === 'challenge' ? 'y' : 'g'}>{label}</Badge>
+                  <Badge tone={label === 'blocked' ? 'r' : label === 'challenge' ? 'y' : label === 'always allowed' ? 'b' : 'g'}>{label}</Badge>
                 </button>
               )
             })}
@@ -450,29 +475,34 @@ export default function Firewall() {
         </div>
       )}
 
+      {tab === 'blocked' && <BlockedIps />}
+
       {tab === 'ips' && (
         <>
-          {!crowdsec && <div className="mb-3"><NotEnforced what="The IP allow and block lists" needs="CrowdSec at the edge" /></div>}
-          <Card title="IP allow and block lists" pad={false} actions={<button type="button" className="btn btn-primary" onClick={() => setIpForm({ list: 'block' })}>Add IP</button>}>
+          <div className="mb-3"><DomainIpAccess /></div>
+          <Card title="IP allow, block and rate-limit exempt lists" pad={false} actions={<button type="button" className="btn btn-primary" onClick={() => setIpForm({ list: 'block' })}>Add IP</button>}>
           <DataTable label="IP allow and block lists" rows={ipLists} rowKey={(r) => String(r.id)} pageSize={25}
             searchKeys={(r) => `${r.cidr} ${r.note ?? ''}`}
             empty={<Empty>No addresses listed. Your address is {String(item?.your_ip ?? 'unknown')}.</Empty>}
             filters={[
               { id: 'allow', label: 'Allowed', test: (r) => r.list === 'allow' },
               { id: 'block', label: 'Blocked', test: (r) => r.list === 'block' },
+              { id: 'exempt', label: 'Never rate-limited', test: (r) => r.list === 'exempt' },
             ]}
             actions={(r) => [
                 { label: `Remove ${String(r.cidr)}`, icon: 'trash', danger: true, confirm: `${String(r.cidr)} is taken off the list.`, onClick: () => run({ method: 'DELETE', path: `/firewall/ips/${r.id}`, label: 'Remove IP', success: `${String(r.cidr)} removed` }).then(() => refetch()).catch(() => {}) },
               ]}
             columns={[
               { key: 'cidr', header: 'Address or range', sortable: true, render: (r) => <span className="font-mono text-xs">{String(r.cidr)}</span> },
-              { key: 'list', header: 'List', render: (r) => <Badge tone={r.list === 'allow' ? 'g' : 'r'}>{String(r.list)}</Badge> },
+              { key: 'list', header: 'List', render: (r) => <Badge tone={r.list === 'allow' ? 'g' : r.list === 'exempt' ? 'n' : 'r'}>{r.list === 'exempt' ? 'never rate-limited' : String(r.list)}</Badge> },
               { key: 'scope', header: 'Applies to', render: (r) => String(r.scope ?? 'all domains') },
               { key: 'note', header: 'Note', render: (r) => String(r.note ?? '—') },
               { key: 'expires_at', header: 'Expires', render: (r) => r.expired ? <Badge tone="n">expired</Badge>
                 : <span className="font-mono text-xs">{r.expires_at ? String(r.expires_at).replace('T', ' ').slice(0, 16) : 'never'}</span> },
             ]} />
           </Card>
+          <ExemptPaths value={Array.isArray(settings.ratelimit_exempt_paths) ? (settings.ratelimit_exempt_paths as string[]) : ['/mcp']}
+            onSave={(paths) => saveSetting({ ratelimit_exempt_paths: paths }, 'Rate-limit exempt paths saved')} />
         </>
       )}
 
@@ -507,9 +537,9 @@ export default function Firewall() {
 
       <FormModal open={!!ipForm} onClose={() => setIpForm(null)} title="Add an IP address or range"
         initial={ipForm ?? {}} submitLabel="Add" onSubmit={saveIp} fields={[
-          { name: 'list', label: 'List', type: 'select', options: [{ value: 'block', label: 'Block list' }, { value: 'allow', label: 'Allow list' }] },
+          { name: 'list', label: 'List', type: 'select', options: [{ value: 'block', label: 'Block list' }, { value: 'allow', label: 'Allow list' }, { value: 'exempt', label: 'Never rate-limited (admins, MCP and API clients)' }] },
           { name: 'cidr', label: 'Address or CIDR range', required: true, mono: true, placeholder: '203.0.113.0/24', hint: `Your address is ${String(item?.your_ip ?? 'unknown')}.` },
-          { name: 'domain_id', label: 'Applies to', type: 'select', options: domainOptions },
+          { name: 'scope', label: 'Applies to', type: 'select', options: domainOptions },
           { name: 'expires_in', label: 'Expires', type: 'select', options: EXPIRY },
           { name: 'note', label: 'Note', placeholder: 'Why it is listed' },
         ]} />
@@ -527,5 +557,23 @@ export default function Firewall() {
         {String(remove?.name)} will stop limiting {((remove?.paths as string[]) ?? []).join(', ') || 'this site'} immediately.
       </ConfirmDialog>
     </>
+  )
+}
+
+
+/** Paths that are never rate-limited on any domain (MCP servers and other machine clients). */
+function ExemptPaths({ value, onSave }: { value: string[]; onSave: (paths: string[]) => void }) {
+  const [text, setText] = useState(value.join('\n'))
+  const paths = text.split(/[\n,]+/).map((p) => p.trim()).filter(Boolean)
+  const bad = paths.filter((p) => !/^\/[A-Za-z0-9/_\-.*]*$/.test(p))
+  return (
+    <Card title="Paths never rate-limited">
+      <p className="mt-0 mb-3 text-sm text-muted">Requests to these paths skip rate-limit rules on every domain, for example MCP servers (<span className="font-mono">/mcp</span>) and webhooks. IP blocks, locks, CrowdSec and the WAF still apply. Exempt addresses go on the IP list above as "Never rate-limited"; the always-allowed admin ranges are exempt automatically.</p>
+      <Field label="One path per line (prefix match; * matches anything)">
+        <textarea className="input font-mono" rows={4} value={text} onChange={(e) => setText(e.target.value)} />
+      </Field>
+      {bad.length > 0 && <p className="text-xs text-red-600">A path must start with / and use letters, numbers, / _ - . or *: {bad.join(', ')}</p>}
+      <FormActions><button type="button" className="btn btn-primary" disabled={bad.length > 0} onClick={() => onSave(paths)}>Save paths</button></FormActions>
+    </Card>
   )
 }

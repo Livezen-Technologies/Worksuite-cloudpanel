@@ -35,6 +35,8 @@ class FirewallController extends Controller
         return $this->data([
             'settings' => $settings + ['secret_key_set' => $hasSecret],
             'countries' => FirewallCountry::get(['id', 'code', 'state', 'domain_id'])->toArray(),
+            'isps' => \App\Models\FirewallIsp::orderBy('asn')->get()->map(fn ($i) => $i->only(['id', 'asn', 'name', 'state', 'domain_id', 'application_id', 'project_id']) + ['scope' => \App\Support\FirewallScope::label($i)])->values(),
+            'isp_suggestions' => [['asn' => 9329, 'name' => 'Sri Lanka Telecom (SLT)'], ['asn' => 18001, 'name' => 'Dialog Axiata']],
             'paths' => FirewallProtectedPath::with('domain:id,name')->get()
                 ->map(fn (FirewallProtectedPath $p) => [
                     'id' => $p->id, 'path' => $p->path, 'enabled' => $p->enabled,
@@ -58,7 +60,7 @@ class FirewallController extends Controller
         $data = $request->validate([
             'countries' => 'present|array',
             'countries.*.code' => 'required|string|size:2',
-            'countries.*.state' => 'required|in:block,challenge',
+            'countries.*.state' => 'required|in:block,challenge,allow',
             'countries.*.domain_id' => 'nullable|uuid|exists:domains,id',
         ]);
         FirewallCountry::query()->delete();
@@ -69,6 +71,33 @@ class FirewallController extends Controller
                 'domain_id' => $c['domain_id'] ?? null,
             ]);
         }
+        $this->traefik->push();
+
+        return $this->show();
+    }
+
+    /** Replaces the ISP rules wholesale, the way the tab edits them. */
+    public function isps(Request $request)
+    {
+        $data = $request->validate([
+            'isps' => 'present|array|max:500',
+            'isps.*.asn' => 'required|integer|min:1|max:4294967295',
+            'isps.*.name' => 'nullable|string|max:160',
+            'isps.*.state' => 'required|in:block,challenge,allow',
+            'isps.*.domain_id' => 'nullable|uuid|exists:domains,id',
+            'isps.*.application_id' => 'nullable|uuid|exists:applications,id',
+            'isps.*.project_id' => 'nullable|uuid|exists:projects,id',
+        ]);
+        foreach ($data['isps'] as $i) {
+            \App\Support\FirewallScope::assertSingle($i);
+        }
+        $before = \App\Models\FirewallIsp::get(['asn', 'name', 'state'])->toArray();
+        \App\Models\FirewallIsp::query()->delete();
+        foreach (collect($data['isps'])->unique(fn ($i) => $i['asn'].'|'.($i['domain_id'] ?? '').($i['application_id'] ?? '').($i['project_id'] ?? '')) as $i) {
+            \App\Models\FirewallIsp::create(['asn' => (int) $i['asn'], 'name' => $i['name'] ?? null, 'state' => $i['state'],
+                'domain_id' => $i['domain_id'] ?? null, 'application_id' => $i['application_id'] ?? null, 'project_id' => $i['project_id'] ?? null]);
+        }
+        app(\App\Services\AuditLogger::class)->log('firewall.isps', 'firewall', null, ['before' => $before, 'after' => $data['isps']]);
         $this->traefik->push();
 
         return $this->show();
@@ -167,13 +196,16 @@ class FirewallController extends Controller
     public function storeIp(Request $request)
     {
         $data = $request->validate([
-            'list' => 'required|in:allow,block',
+            'list' => 'required|in:allow,block,exempt',
             'cidr' => 'required|string|max:64',
             'note' => 'nullable|string|max:255',
             'expires_at' => 'nullable|date|after:now',
             'domain_id' => 'nullable|uuid|exists:domains,id',
+            'application_id' => 'nullable|uuid|exists:applications,id',
+            'project_id' => 'nullable|uuid|exists:projects,id',
             'confirm' => 'sometimes|boolean',
         ]);
+        \App\Support\FirewallScope::assertSingle($data);
         $cidr = FirewallIpList::normalise($data['cidr']);
         if (! $cidr) {
             throw ApiException::validation(['cidr' => ['Enter an IP address or a CIDR range, such as 203.0.113.0/24.']]);
@@ -182,9 +214,19 @@ class FirewallController extends Controller
         if (FirewallIpList::where('list', $data['list'])->where('cidr', $cidr)->exists()) {
             throw ApiException::conflict("{$cidr} is already on the {$data['list']} list.");
         }
+        // An entry that overlaps one on the other list makes the outcome depend on rule order: say so.
+        $other = $data['list'] === 'allow' ? 'block' : 'allow';
+        // An organisation-wide entry can clash with any entry; a domain entry only with its domain's and org-wide ones.
+        $clash = FirewallIpList::active()->where('list', $other)
+            ->when($data['domain_id'] ?? null, fn ($q, $d) => $q->where(fn ($q) => $q->whereNull('domain_id')->orWhere('domain_id', $d)))
+            ->get()->first(fn ($e) => self::overlaps($e->cidr, $cidr));
+        if ($clash && ! ($data['confirm'] ?? false)) {
+            throw ApiException::conflict("{$cidr} overlaps {$clash->cidr} on the {$other} list. A blocked address is refused even when it is also allowed. Send confirm to add it anyway.");
+        }
         $entry = FirewallIpList::create([
             'list' => $data['list'], 'cidr' => $cidr, 'note' => $data['note'] ?? null,
             'expires_at' => $data['expires_at'] ?? null, 'domain_id' => $data['domain_id'] ?? null,
+            'application_id' => $data['application_id'] ?? null, 'project_id' => $data['project_id'] ?? null,
         ]);
         $this->traefik->push();
 
@@ -233,6 +275,123 @@ class FirewallController extends Controller
         return $this->data(['filename' => 'firewall-events-'.now()->format('Ymd-His').'.csv', 'csv' => $csv]);
     }
 
+    /** Blocked IPs: manual block-list entries and CrowdSec bans, with request counts. */
+    public function blocked(\App\Services\BlockedIpService $blocked)
+    {
+        return $this->data(['items' => $blocked->list(), 'refreshed_at' => \App\Models\FirewallBlockedIp::max('updated_at')]);
+    }
+
+    public function refreshBlocked(\App\Services\BlockedIpService $blocked)
+    {
+        return $this->data(['servers' => $blocked->refresh()], 202);
+    }
+
+    public function unblock(Request $request, \App\Services\BlockedIpService $blocked)
+    {
+        $data = $request->validate(['key' => 'required|string|max:120', 'reason' => 'nullable|string|max:255']);
+        $blocked->unblock($data['key'], $data['reason'] ?? null);
+
+        return $this->data(['ok' => true]);
+    }
+
+    public function blockedAction(Request $request, \App\Services\BlockedIpService $blocked, string $action)
+    {
+        $data = $request->validate(['key' => 'required|string|max:120', 'reason' => 'nullable|string|max:255', 'duration' => 'nullable|string|max:8']);
+        match ($action) {
+            'extend' => $blocked->extend($data['key'], (string) $data['duration'], $data['reason'] ?? null),
+            'permanent' => $blocked->permanent($data['key'], $data['reason'] ?? null),
+            'allow' => $blocked->allow($data['key'], $data['reason'] ?? null),
+        };
+
+        return $this->data(['ok' => true]);
+    }
+
+    /** Locks an application: every one of its domains answers 403 to the public. */
+    public function lockApp(Request $request, string $id)
+    {
+        $data = $request->validate(['reason' => 'nullable|string|max:255', 'until' => 'nullable|date|after:now']);
+        $app = $this->lockable($request, $id);
+        $app->forceFill(['public_access' => false, 'lock_reason' => $data['reason'] ?? null, 'locked_at' => now(), 'locked_by' => $request->user()?->id, 'maintenance_until' => $data['until'] ?? null])->save();
+        app(\App\Services\AuditLogger::class)->log('app.lock', 'applications', $app->id, ['application' => $app->name, 'reason' => $data['reason'] ?? null]);
+        $this->traefik->push();
+
+        return $this->data($this->lockState($app));
+    }
+
+    /** Restores public access. IP blocks and the domain's access mode are left as they are. */
+    public function unlockApp(Request $request, string $id)
+    {
+        $app = $this->lockable($request, $id);
+        $was = ['reason' => $app->lock_reason, 'locked_at' => $app->locked_at?->toIso8601String()];
+        $app->forceFill(['public_access' => true, 'lock_reason' => null, 'locked_at' => null, 'locked_by' => null, 'maintenance_until' => null] + \App\Services\MaintenanceScheduleService::endedByUnlock($app))->save();
+        app(\App\Services\MaintenanceScheduleService::class)->forget($app);
+        app(\App\Services\AuditLogger::class)->log('app.unlock', 'applications', $app->id, ['application' => $app->name, 'previous' => $was]);
+        $this->traefik->push();
+
+        return $this->data($this->lockState($app));
+    }
+
+    /** Schedules a maintenance window: the scheduler locks the app at start and unlocks it at end. */
+    public function scheduleMaintenance(Request $request, string $id)
+    {
+        $data = $request->validate(\App\Services\MaintenanceScheduleService::rules());
+        $app = app(\App\Services\MaintenanceScheduleService::class)->set($this->lockable($request, $id), $data);
+
+        return $this->data($this->lockState($app));
+    }
+
+    public function clearMaintenanceSchedule(Request $request, string $id)
+    {
+        $app = app(\App\Services\MaintenanceScheduleService::class)->set($this->lockable($request, $id), null);
+
+        return $this->data($this->lockState($app));
+    }
+
+    private function lockable(Request $request, string $id): \App\Models\Application
+    {
+        return \App\Models\Application::query()
+            ->when($request->is('api/v1/app/*'), fn ($q) => $q->where('kind', 'customer'))
+            ->findOrFail($id);
+    }
+
+    private function lockState(\App\Models\Application $app): array
+    {
+        return ['id' => $app->id, 'name' => $app->name, 'public_access' => (bool) $app->public_access, 'lock_reason' => $app->lock_reason, 'locked_at' => $app->locked_at, 'maintenance_until' => $app->maintenance_until, 'maintenance_schedule' => app(\App\Services\MaintenanceScheduleService::class)->present($app)];
+    }
+
+    /** Whether two CIDR ranges share any address (one contains the other's network address). */
+    public static function overlaps(string $a, string $b): bool
+    {
+        return FirewallIpList::contains($a, explode('/', $b)[0]) || FirewallIpList::contains($b, explode('/', $a)[0]);
+    }
+
+    /**
+     * Switches a domain between "open" and "allowlist" (only allowed addresses reach it). Refuses
+     * allowlist with no allow entries, and, unless confirmed, when the caller's own address would be shut out.
+     */
+    public function access(Request $request, string $id)
+    {
+        $data = $request->validate(['ip_access' => 'required|in:open,allowlist', 'confirm' => 'sometimes|boolean']);
+        $domain = \App\Models\Domain::findOrFail($id);
+        if ($data['ip_access'] === 'allowlist') {
+            $allow = FirewallIpList::active()->where('list', 'allow')->where(fn ($q) => $q->whereNull('domain_id')->orWhere('domain_id', $domain->id))->pluck('cidr')
+                ->merge(config('platform.firewall.always_allow', []));
+            if (FirewallIpList::active()->where('list', 'allow')->where(fn ($q) => $q->whereNull('domain_id')->orWhere('domain_id', $domain->id))->doesntExist()) {
+                throw ApiException::validation(['ip_access' => ['Add at least one address to the allow list for this domain first.']]);
+            }
+            $ip = $request->ip();
+            if ($ip && ! ($data['confirm'] ?? false) && ! $allow->contains(fn ($c) => FirewallIpList::contains($c, $ip))) {
+                throw ApiException::conflict("Your own address ({$ip}) is not on the allow list, so you would lose access to {$domain->name}. Send confirm to switch anyway.");
+            }
+        }
+        $before = $domain->ip_access ?? 'open';
+        $domain->forceFill(['ip_access' => $data['ip_access']])->save();
+        app(\App\Services\AuditLogger::class)->log('firewall.ip_access', 'domains', $domain->id, ['domain' => $domain->name, 'from' => $before, 'to' => $data['ip_access']]);
+        $this->traefik->push();
+
+        return $this->data(['id' => $domain->id, 'name' => $domain->name, 'ip_access' => $domain->ip_access]);
+    }
+
     /** FW-014. Refuses, unless confirmed, a block that would lock out the admin making it. */
     private function guardSelf(string $list, string $cidr, bool $confirm): void
     {
@@ -258,7 +417,8 @@ class FirewallController extends Controller
             'id' => $e->id, 'list' => $e->list, 'cidr' => $e->cidr, 'note' => $e->note,
             'expires_at' => $e->expires_at?->toIso8601String(),
             'expired' => $e->expires_at !== null && $e->expires_at->isPast(),
-            'domain_id' => $e->domain_id, 'scope' => $e->domain?->name ?? 'all domains',
+            'domain_id' => $e->domain_id, 'application_id' => $e->application_id, 'project_id' => $e->project_id,
+            'scope' => \App\Support\FirewallScope::label($e),
         ];
     }
 }

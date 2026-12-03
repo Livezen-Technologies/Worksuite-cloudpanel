@@ -17,10 +17,17 @@ use Illuminate\Support\Facades\Route;
 $uuid = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}';
 Route::pattern('id', $uuid);
 
+// Staff SSO part 2: WorkSuite Cloud's signed provisioning events (server to server, verified by JWKS).
+Route::post('auth/wsc/provision', [AuthController::class, 'wscProvision'])->middleware('throttle:120,1')->name('auth.wsc.provision');
+// SSO Phase B: OneAuth's back-channel logout (OIDC Back-Channel Logout 1.0, server to server, verified by JWKS).
+Route::post('auth/wsc/backchannel-logout', [AuthController::class, 'wscBackchannelLogout'])->middleware('throttle:120,1')->name('auth.wsc.backchannel-logout');
+
 Route::middleware('throttle:auth')->group(function () {
     Route::post('auth/register', [AuthController::class, 'register'])->name('auth.register');
     Route::post('auth/login', [AuthController::class, 'login'])->name('auth.login');
     Route::get('auth/config', [AuthController::class, 'config'])->name('auth.config');
+    // Launcher sign-in (OIDC third-party-initiated login): the browser route that is staff-panel's initiate_login_uri.
+    Route::get('auth/wsc/start', [AuthController::class, 'wscStart'])->name('auth.wsc.start');
     Route::get('auth/sso/{provider}', [AuthController::class, 'ssoStart'])->where('provider', '[a-z_]+')->name('auth.sso.start');
     Route::post('auth/sso/callback', [AuthController::class, 'ssoFinish'])->name('auth.sso.finish');
     Route::post('auth/passkey/options', [\App\Http\Controllers\PasskeyController::class, 'loginOptions'])->name('auth.passkey-options');
@@ -41,6 +48,14 @@ Route::get('git/oauth/{provider}/callback', [\App\Http\Controllers\GitSourceCont
 Route::post('site/contact', [\App\Http\Controllers\SiteController::class, 'contact'])->middleware('throttle:5,1')->name('site.contact');
 Route::post('hooks/git/{project}', [HookController::class, 'git'])->middleware('throttle:api')->name('hooks.git');
 Route::match(['get', 'post'], 'hooks/wake', [HookController::class, 'wake'])->middleware('throttle:20,1')->name('hooks.wake');
+// A locked app's maintenance page, fetched by Traefik (never by the visitor directly); cached, so no per-IP throttle.
+Route::get('hooks/maintenance/{app}', [\App\Http\Controllers\MaintenancePageController::class, 'show'])->whereUuid('app')->name('hooks.maintenance');
+// The app's own in-app notice of a scheduled window (CORS for the app's verified domains); cached 60 s.
+Route::get('hooks/maintenance-notice/{app}', [\App\Http\Controllers\MaintenanceNoticeController::class, 'show'])->whereUuid('app')->name('hooks.maintenance-notice');
+// CF-PROXY: the edges route https://<proxied domain>/.well-known/livezen-check/<nonce> here; the HMAC
+// of the nonce proves the request went through the customer's Cloudflare to us. Stateless, no data.
+Route::get('hooks/livezen-check/{nonce}', fn (string $nonce) => response(\App\Services\CloudflareProxyCheck::answer($nonce), 200, ['Content-Type' => 'text/plain', 'Cache-Control' => 'no-store']))
+    ->where('nonce', '[A-Za-z0-9]{16,64}')->middleware('throttle:120,1')->name('hooks.livezen-check');
 Route::post('hooks/scheduled-jobs/{id}/{token}', [HookController::class, 'scheduledJob'])->middleware('throttle:api')->name('hooks.scheduled-job');
 Route::get('backup-download/{id}', [\App\Http\Controllers\SignedFileController::class, 'backupDownload'])->middleware('signed')->name('backup.download');
 Route::match(['get', 'post'], 'shares/{token}', [\App\Http\Controllers\ShareController::class, 'show'])->middleware('throttle:api')->where('token', '[A-Za-z0-9]{40}')->name('files.share-public');
@@ -50,8 +65,89 @@ Route::get('status', [Admin\StatusPageController::class, 'public'])->middleware(
 Route::post('webhooks/stripe', [\App\Http\Controllers\StripeWebhookController::class, 'handle'])->middleware('throttle:api')->name('webhooks.stripe');
 Route::post('webhooks/paypal', [\App\Http\Controllers\PayPalWebhookController::class, 'handle'])->middleware('throttle:api')->name('webhooks.paypal');
 
-Route::middleware(['auth:sanctum', 'tenant', 'admin.network', 'throttle:api', 'idempotent', 'audit'])->group(function () {
+// `gateway`: API Management callers (WS-API-Gateway assertion, off by default; app./me./auth./jobs./enterprise. only).
+Route::middleware(['auth:sanctum,gateway', 'tenant', 'admin.network', 'throttle:api', 'idempotent', 'audit', 'project.role'])->group(function () {
     Route::post('auth/logout', [AuthController::class, 'logout'])->name('auth.logout');
+    // Enterprise provisioning (docs/ENTERPRISE_API.md): Cloud Admin's service API, token ability enterprise.deploy.
+    Route::prefix('enterprise')->middleware('perm:enterprise.deploy')->name('enterprise.')->group(function () {
+        $ctl = \App\Http\Controllers\Enterprise\DeploymentController::class;
+        Route::get('options', [$ctl, 'options'])->name('options');
+        Route::get('slug-availability', [$ctl, 'slug'])->name('slug');
+        Route::get('deployments', [$ctl, 'index'])->name('deployments.index');
+        Route::post('deployments', [$ctl, 'store'])->name('deployments.store');
+        Route::get('deployments/{ref}', [$ctl, 'show'])->where('ref', '[A-Za-z0-9_-]{1,64}')->name('deployments.show');
+        Route::get('deployments/{ref}/logs', [$ctl, 'logs'])->where('ref', '[A-Za-z0-9_-]{1,64}')->name('deployments.logs');
+        Route::post('deployments/{ref}/configure', [$ctl, 'configure'])->where('ref', '[A-Za-z0-9_-]{1,64}')->name('deployments.configure');
+        Route::post('deployments/{ref}/actions/{action}', [$ctl, 'action'])->where(['ref' => '[A-Za-z0-9_-]{1,64}', 'action' => 'restart|stop|start|redeploy'])->name('deployments.action');
+        Route::post('deployments/{ref}/purge', [$ctl, 'purge'])->where('ref', '[A-Za-z0-9_-]{1,64}')->name('deployments.purge');
+        Route::get('versions', [$ctl, 'versions'])->name('versions');
+        Route::get('nodes', [$ctl, 'nodes'])->name('nodes');
+        $r = ['ref' => '[A-Za-z0-9_-]{1,64}', 'domain' => '[A-Za-z0-9.-]{1,253}', 'step' => '[a-z_]{1,40}'];
+        Route::post('deployments/{ref}/resize', [$ctl, 'resize'])->where($r)->name('deployments.resize');
+        Route::get('deployments/{ref}/metrics', [$ctl, 'metrics'])->where($r)->name('deployments.metrics');
+        Route::post('deployments/{ref}/domains', [$ctl, 'addDomain'])->where($r)->name('deployments.domains.store');
+        Route::post('deployments/{ref}/domains/{domain}/verify', [$ctl, 'verifyDomain'])->where($r)->name('deployments.domains.verify');
+        Route::post('deployments/{ref}/domains/{domain}/primary', [$ctl, 'primaryDomain'])->where($r)->name('deployments.domains.primary');
+        Route::delete('deployments/{ref}/domains/{domain}', [$ctl, 'removeDomain'])->where($r)->name('deployments.domains.destroy');
+        Route::post('deployments/{ref}/licence-refresh', [$ctl, 'licenceRefresh'])->where($r)->name('deployments.licence-refresh');
+        Route::post('deployments/{ref}/licence-activate', [$ctl, 'licenceActivate'])->where($r)->name('deployments.licence-activate');
+        Route::post('deployments/{ref}/steps/{step}/retry', [$ctl, 'retry'])->where($r)->name('deployments.steps.retry');
+        // Updates tab: backup first, redeploy on a newer tag, roll back on failure (EnterpriseUpdateService).
+        $uc = \App\Http\Controllers\Enterprise\DeploymentUpdateController::class;
+        $u = ['ref' => '[A-Za-z0-9_-]{1,64}', 'updateId' => '[0-9a-fA-F-]{36}'];
+        Route::get('deployments/{ref}/updates', [$uc, 'show'])->where($u)->name('deployments.updates');
+        Route::post('deployments/{ref}/updates/refresh', [$uc, 'refresh'])->where($u)->middleware('throttle:6,1')->name('deployments.updates.refresh');
+        Route::match(['put', 'patch'], 'deployments/{ref}/updates/settings', [$uc, 'settings'])->where($u)->name('deployments.updates.settings');
+        Route::post('deployments/{ref}/updates', [$uc, 'store'])->where($u)->middleware('throttle:10,1')->name('deployments.updates.store');
+        Route::post('deployments/{ref}/updates/{updateId}/cancel', [$uc, 'cancel'])->where($u)->name('deployments.updates.cancel');
+        Route::post('deployments/{ref}/updates/{updateId}/restore', [$uc, 'restore'])->where($u)->middleware('throttle:5,1')->name('deployments.updates.restore');
+        // Part F: the deployment page's CloudPanel tabs, delegated to the project features of the deployment's project.
+        $pc = \App\Http\Controllers\Enterprise\DeploymentProjectController::class;
+        $f = ['ref' => '[A-Za-z0-9_-]{1,64}', 'domainId' => '[0-9a-fA-F-]{36}', 'entryId' => '[0-9a-fA-F-]{36}', 'ruleId' => '[0-9a-fA-F-]{36}',
+            'backupId' => '[0-9a-fA-F-]{36}', 'artifactId' => '[0-9a-fA-F-]{36}', 'userId' => '[0-9a-fA-F-]{36}', 'lock' => 'lock|unlock'];
+        Route::prefix('deployments/{ref}')->name('deployments.')->group(function () use ($pc, $f) {
+            Route::get('dns', [$pc, 'dns'])->where($f)->name('dns');
+            Route::post('dns/domains', [$pc, 'dnsStore'])->where($f)->middleware('throttle:30,1')->name('dns.store');
+            Route::get('dns/domains/{domainId}', [$pc, 'dnsShow'])->where($f)->name('dns.show');
+            Route::patch('dns/domains/{domainId}', [$pc, 'dnsUpdate'])->where($f)->name('dns.update');
+            Route::delete('dns/domains/{domainId}', [$pc, 'dnsDestroy'])->where($f)->name('dns.destroy');
+            Route::post('dns/domains/{domainId}/validate', [$pc, 'dnsValidate'])->where($f)->middleware('throttle:20,1')->name('dns.validate');
+            Route::post('dns/domains/{domainId}/publish', [$pc, 'dnsPublish'])->where($f)->middleware('throttle:20,1')->name('dns.publish');
+            Route::post('dns/domains/{domainId}/certificate', [$pc, 'dnsCertificate'])->where($f)->middleware('throttle:10,1')->name('dns.certificate');
+            Route::get('dns/domains/{domainId}/zone-records', [$pc, 'dnsZoneRecords'])->where($f)->name('dns.zone-records');
+            Route::get('dns/history', [$pc, 'dnsHistory'])->where($f)->name('dns.history');
+            Route::get('firewall', [$pc, 'firewall'])->where($f)->name('firewall');
+            Route::post('firewall/ips', [$pc, 'firewallIpStore'])->where($f)->middleware('throttle:30,1')->name('firewall.ips.store');
+            Route::delete('firewall/ips/{entryId}', [$pc, 'firewallIpDestroy'])->where($f)->name('firewall.ips.destroy');
+            Route::post('firewall/rate-limits', [$pc, 'firewallRuleStore'])->where($f)->middleware('throttle:30,1')->name('firewall.rules.store');
+            Route::delete('firewall/rate-limits/{ruleId}', [$pc, 'firewallRuleDestroy'])->where($f)->name('firewall.rules.destroy');
+            Route::post('firewall/{lock}', [$pc, 'firewallLock'])->where($f)->name('firewall.lock');
+            Route::get('security', [$pc, 'security'])->where($f)->name('security');
+            Route::match(['put', 'patch'], 'security/members/{userId}', [$pc, 'memberSet'])->where($f)->name('security.members.set');
+            Route::delete('security/members/{userId}', [$pc, 'memberRemove'])->where($f)->name('security.members.remove');
+            // Security → Blocked IPs: unblock (bulk), unblock and allow-list, block, the allow list (DeploymentSecurityController).
+            $sc = \App\Http\Controllers\Enterprise\DeploymentSecurityController::class;
+            Route::post('security/blocked/unblock', [$sc, 'unblock'])->where($f)->middleware('throttle:30,1')->name('security.blocked.unblock');
+            Route::post('security/blocked/allow', [$sc, 'allow'])->where($f)->middleware('throttle:30,1')->name('security.blocked.allow');
+            Route::post('security/blocked', [$sc, 'block'])->where($f)->middleware('throttle:30,1')->name('security.blocked.store');
+            Route::get('security/allowlist', [$sc, 'allowlist'])->where($f)->name('security.allowlist');
+            Route::delete('security/allowlist/{entryId}', [$sc, 'allowRemove'])->where($f)->name('security.allowlist.destroy');
+            Route::get('settings', [$pc, 'settings'])->where($f)->name('settings');
+            Route::patch('settings', [$pc, 'updateSettings'])->where($f)->name('settings.update');
+            Route::get('backups', [$pc, 'backups'])->where($f)->name('backups');
+            Route::post('backups', [$pc, 'backupRun'])->where($f)->middleware('throttle:10,1')->name('backups.run');
+            Route::match(['put', 'patch'], 'backups/schedule', [$pc, 'backupSchedule'])->where($f)->name('backups.schedule');
+            Route::get('backups/{backupId}', [$pc, 'backupShow'])->where($f)->name('backups.show');
+            Route::post('backups/{backupId}/restore', [$pc, 'backupRestore'])->where($f)->middleware('throttle:5,1')->name('backups.restore');
+            Route::post('backups/{backupId}/artifacts/{artifactId}/download', [$pc, 'backupDownload'])->where($f)->middleware('throttle:20,1')->name('backups.download');
+            Route::get('monitor', [$pc, 'monitor'])->where($f)->name('monitor');
+            Route::get('resources', [$pc, 'resources'])->where($f)->name('resources');
+            Route::get('scale', [$pc, 'scale'])->where($f)->name('scale');
+            Route::post('scale', [$pc, 'updateScale'])->where($f)->name('scale.update');
+            Route::match(['put', 'patch'], 'scale/quotas', [$pc, 'scaleQuotas'])->where($f)->name('scale.quotas');
+        });
+        Route::delete('deployments/{ref}', [$ctl, 'destroy'])->where('ref', '[A-Za-z0-9_-]{1,64}')->name('deployments.destroy');
+    });
     Route::get('me', [AuthController::class, 'me'])->name('me.show');
     Route::patch('me/profile', [\App\Http\Controllers\MeController::class, 'profile'])->name('me.profile');
     Route::post('me/password', [\App\Http\Controllers\MeController::class, 'password'])->middleware('throttle:5,10')->name('me.password');
@@ -93,9 +189,39 @@ Route::middleware(['auth:sanctum', 'tenant', 'admin.network', 'throttle:api', 'i
     Route::get('api-tokens', [Admin\ApiTokenController::class, 'index'])->name('api-tokens.index');
     Route::post('api-tokens', [Admin\ApiTokenController::class, 'store'])->name('api-tokens.store');
     Route::delete('api-tokens/{id}', [Admin\ApiTokenController::class, 'destroy'])->name('api-tokens.destroy');
+    // Approval Center (docs/attention-approvals/PLAN.md). Everyone sees their own requests; approvals.view sees all.
+    Route::get('approvals/overview', [Admin\ApprovalController::class, 'overview'])->name('approvals.overview');
+    Route::get('approvals/types', [Admin\ApprovalController::class, 'types'])->middleware('perm:approvals.view|approvals.configure')->name('approvals.types.index');
+    Route::patch('approvals/types/{id}', [Admin\ApprovalController::class, 'updateType'])->whereUuid('id')->middleware('perm:approvals.configure')->name('approvals.types.update');
     Route::get('approvals', [Admin\ApprovalController::class, 'index'])->name('approvals.index');
-    Route::post('approvals/{id}/approve', [Admin\ApprovalController::class, 'approve'])->name('approvals.approve');
-    Route::post('approvals/{id}/reject', [Admin\ApprovalController::class, 'reject'])->name('approvals.reject');
+    Route::get('approvals/{id}', [Admin\ApprovalController::class, 'show'])->whereUuid('id')->name('approvals.show');
+    Route::post('approvals/{id}/approve', [Admin\ApprovalController::class, 'approve'])->whereUuid('id')->middleware('perm:approvals.decide|ssh.approve')->name('approvals.approve');
+    Route::post('approvals/{id}/reject', [Admin\ApprovalController::class, 'reject'])->whereUuid('id')->middleware('perm:approvals.decide|ssh.approve')->name('approvals.reject');
+    Route::post('approvals/{id}/cancel', [Admin\ApprovalController::class, 'cancel'])->whereUuid('id')->name('approvals.cancel');
+    Route::post('approvals/{id}/comment', [Admin\ApprovalController::class, 'comment'])->whereUuid('id')->name('approvals.comment');
+
+    // Attention Center (docs/attention-approvals/PLAN.md).
+    Route::get('attention/counters', [Admin\AttentionController::class, 'counters'])->name('attention.counters');
+    Route::middleware('perm:attention.view')->group(function () {
+        Route::get('attention/overview', [Admin\AttentionController::class, 'overview'])->name('attention.overview');
+        Route::get('attention/cases', [Admin\AttentionController::class, 'index'])->name('attention.cases.index');
+        Route::get('attention/cases/{id}', [Admin\AttentionController::class, 'show'])->whereUuid('id')->name('attention.cases.show');
+        Route::get('attention/activity', [Admin\AttentionController::class, 'activity'])->name('attention.activity');
+        Route::get('attention/rules', [Admin\AttentionController::class, 'rules'])->name('attention.rules.index');
+        Route::get('attention/settings', [Admin\AttentionController::class, 'settings'])->name('attention.settings');
+        Route::get('attention/people', [Admin\AttentionController::class, 'people'])->name('attention.people');
+    });
+    Route::middleware('perm:attention.manage')->group(function () {
+        Route::post('attention/cases/{id}/acknowledge', [Admin\AttentionController::class, 'acknowledge'])->whereUuid('id')->name('attention.cases.acknowledge');
+        Route::post('attention/cases/{id}/assign', [Admin\AttentionController::class, 'assign'])->whereUuid('id')->name('attention.cases.assign');
+        Route::post('attention/cases/{id}/priority', [Admin\AttentionController::class, 'priority'])->whereUuid('id')->name('attention.cases.priority');
+        Route::post('attention/cases/{id}/comment', [Admin\AttentionController::class, 'comment'])->whereUuid('id')->name('attention.cases.comment');
+        Route::post('attention/cases/{id}/resolve', [Admin\AttentionController::class, 'resolve'])->whereUuid('id')->name('attention.cases.resolve');
+    });
+    Route::middleware('perm:attention.rules')->group(function () {
+        Route::patch('attention/rules/{id}', [Admin\AttentionController::class, 'updateRule'])->whereUuid('id')->name('attention.rules.update');
+        Route::patch('attention/settings', [Admin\AttentionController::class, 'updateSettings'])->name('attention.settings.update');
+    });
 
     $view = 'perm:resources.view|servers.view';
 
@@ -118,6 +244,8 @@ Route::middleware(['auth:sanctum', 'tenant', 'admin.network', 'throttle:api', 'i
         Route::get('servers/{id}/tunnel', [Admin\TunnelController::class, 'show'])->name('servers.tunnel');
         Route::get('servers/{id}/proxy/adoptable', [Admin\ProxyAdoptionController::class, 'show'])->name('servers.proxy.adoptable');
         Route::get('mesh', [Admin\MeshController::class, 'show'])->name('mesh.show');
+        Route::get('vpn/networks', [Admin\VpnNetworkController::class, 'index'])->name('vpn.networks.index');
+        Route::get('vpn/networks/suggest', [Admin\VpnNetworkController::class, 'suggest'])->name('vpn.networks.suggest');
     });
     Route::middleware('perm:servers.manage')->group(function () {
         Route::post('servers', [Admin\ServerController::class, 'store'])->name('servers.store');
@@ -136,6 +264,12 @@ Route::middleware(['auth:sanctum', 'tenant', 'admin.network', 'throttle:api', 'i
         Route::post('mesh/servers/{id}', [Admin\MeshController::class, 'join'])->name('mesh.join');
         Route::delete('mesh/servers/{id}', [Admin\MeshController::class, 'leave'])->name('mesh.leave');
         Route::post('mesh/apply', [Admin\MeshController::class, 'apply'])->name('mesh.apply');
+        Route::post('vpn/networks', [Admin\VpnNetworkController::class, 'store'])->name('vpn.networks.store');
+        Route::patch('vpn/networks/{id}', [Admin\VpnNetworkController::class, 'update'])->name('vpn.networks.update');
+        Route::delete('vpn/networks/{id}', [Admin\VpnNetworkController::class, 'destroy'])->name('vpn.networks.destroy');
+        Route::post('vpn/networks/{id}/deploy', [Admin\VpnNetworkController::class, 'deploy'])->name('vpn.networks.deploy');
+        Route::post('vpn/networks/{id}/stop', [Admin\VpnNetworkController::class, 'stop'])->name('vpn.networks.stop');
+        Route::post('vpn/networks/{id}/status', [Admin\VpnNetworkController::class, 'status'])->name('vpn.networks.status');
         Route::post('mesh/servers/{id}/ssh-lock', [Admin\MeshController::class, 'lockSsh'])->name('mesh.ssh-lock');
         Route::post('mesh/servers/{id}/ssh-lock/confirm', [Admin\MeshController::class, 'confirmSsh'])->name('mesh.ssh-lock.confirm');
         Route::delete('mesh/servers/{id}/ssh-lock', [Admin\MeshController::class, 'unlockSsh'])->name('mesh.ssh-lock.destroy');
@@ -187,6 +321,37 @@ Route::middleware(['auth:sanctum', 'tenant', 'admin.network', 'throttle:api', 'i
         Route::get('projects', [Admin\ProjectController::class, 'index'])->name('projects.index');
         Route::get('projects/{id}', [Admin\ProjectController::class, 'show'])->name('projects.show');
         Route::get('projects/{id}/canvas', [Admin\ProjectController::class, 'canvas'])->name('projects.canvas');
+        Route::get('projects/{id}/backups', [\App\Http\Controllers\ProjectBackupController::class, 'index'])->name('projects.backups');
+        Route::get('projects/{id}/dashboard', \App\Http\Controllers\ProjectDashboardController::class)->name('projects.dashboard');
+        // PWS: the project workspace and its members; the project role is checked in the controller.
+        Route::get('projects/{id}/workspace', [\App\Http\Controllers\ProjectWorkspaceController::class, 'show'])->name('projects.workspace');
+        // PWS-C: project databases and volumes; the project role is checked in the controller.
+        Route::get('projects/{id}/databases', [\App\Http\Controllers\ProjectResourceController::class, 'databases'])->name('projects.databases');
+        Route::post('projects/{id}/databases', [\App\Http\Controllers\ProjectResourceController::class, 'storeDatabase'])->name('projects.databases.store');
+        Route::post('projects/{id}/databases/{dbId}/attach', [\App\Http\Controllers\ProjectResourceController::class, 'attachDatabase'])->whereUuid(['dbId'])->name('projects.databases.attach');
+        Route::delete('projects/{id}/databases/{dbId}', [\App\Http\Controllers\ProjectResourceController::class, 'detachDatabase'])->whereUuid(['dbId'])->name('projects.databases.detach');
+        Route::get('projects/{id}/databases/{dbId}/credentials', [\App\Http\Controllers\ProjectResourceController::class, 'credentials'])->whereUuid(['dbId'])->name('projects.databases.credentials');
+        Route::get('projects/{id}/volumes', [\App\Http\Controllers\ProjectResourceController::class, 'volumes'])->name('projects.volumes');
+        Route::get('projects/{id}/quotas', [\App\Http\Controllers\ProjectResourceController::class, 'quotas'])->name('projects.quotas');
+        Route::get('projects/{id}/deploy-jobs', [\App\Http\Controllers\ProjectDeployController::class, 'index'])->name('projects.deploy-jobs');
+        Route::post('projects/{id}/deploy-jobs/rollback', [\App\Http\Controllers\ProjectDeployController::class, 'rollback'])->middleware('throttle:20,1')->name('projects.deploy-jobs.rollback');
+        Route::post('projects/{id}/deploy-jobs/{deploymentId}/retry', [\App\Http\Controllers\ProjectDeployController::class, 'retry'])->whereUuid('deploymentId')->middleware('throttle:20,1')->name('projects.deploy-jobs.retry');
+        Route::get('projects/{id}/networking', [\App\Http\Controllers\ProjectNetworkController::class, 'show'])->name('projects.networking');
+        Route::post('projects/{id}/networking/reconcile', [\App\Http\Controllers\ProjectNetworkController::class, 'reconcile'])->middleware('throttle:10,1')->name('projects.networking.reconcile');
+        // PWS-E: the project firewall; the project role is checked in the controller.
+        Route::get('projects/{id}/firewall', [\App\Http\Controllers\ProjectFirewallController::class, 'show'])->name('projects.firewall');
+        Route::post('projects/{id}/firewall/ips', [\App\Http\Controllers\ProjectFirewallController::class, 'storeIp'])->middleware('throttle:30,1')->name('projects.firewall.ips.store');
+        Route::delete('projects/{id}/firewall/ips/{entryId}', [\App\Http\Controllers\ProjectFirewallController::class, 'destroyIp'])->whereUuid('entryId')->name('projects.firewall.ips.destroy');
+        Route::post('projects/{id}/firewall/rate-limits', [\App\Http\Controllers\ProjectFirewallController::class, 'storeRule'])->middleware('throttle:30,1')->name('projects.firewall.rules.store');
+        Route::delete('projects/{id}/firewall/rate-limits/{ruleId}', [\App\Http\Controllers\ProjectFirewallController::class, 'destroyRule'])->whereUuid('ruleId')->name('projects.firewall.rules.destroy');
+        Route::post('projects/{id}/firewall/apps/{appId}/{action}', [\App\Http\Controllers\ProjectFirewallController::class, 'lock'])->whereUuid('appId')->whereIn('action', ['lock', 'unlock'])->name('projects.firewall.lock');
+        Route::match(['put', 'patch'], 'projects/{id}/quotas', [\App\Http\Controllers\ProjectResourceController::class, 'setQuotas'])->name('projects.quotas.set');
+        Route::post('projects/{id}/volumes', [\App\Http\Controllers\ProjectResourceController::class, 'storeVolume'])->name('projects.volumes.store');
+        Route::post('projects/{id}/volumes/{volumeId}/attach', [\App\Http\Controllers\ProjectResourceController::class, 'attachVolume'])->whereUuid(['volumeId'])->name('projects.volumes.attach');
+        Route::delete('projects/{id}/volumes/{volumeId}', [\App\Http\Controllers\ProjectResourceController::class, 'detachVolume'])->whereUuid(['volumeId'])->name('projects.volumes.detach');
+        Route::match(['put', 'patch'], 'projects/{id}/members/{userId}', [\App\Http\Controllers\ProjectWorkspaceController::class, 'setMember'])->name('projects.members.set');
+        Route::delete('projects/{id}/members/{userId}', [\App\Http\Controllers\ProjectWorkspaceController::class, 'removeMember'])->name('projects.members.remove');
+        Route::get('project-backups/{id}', [\App\Http\Controllers\ProjectBackupController::class, 'show'])->name('project-backups.show');
         Route::get('environments/{id}', [Admin\ProjectController::class, 'showEnvironment'])->name('environments.show');
         Route::get('deployments', [Admin\DeploymentController::class, 'index'])->name('deployments.index');
         Route::get('deployments/{id}', [Admin\DeploymentController::class, 'show'])->name('deployments.show');
@@ -199,6 +364,8 @@ Route::middleware(['auth:sanctum', 'tenant', 'admin.network', 'throttle:api', 'i
         Route::post('applications/{id}/git/key', [Admin\AppGitController::class, 'generateKey'])->middleware('throttle:10,1')->name('applications.git.key');
         Route::post('applications/{id}/git/test', [Admin\AppGitController::class, 'test'])->middleware('throttle:20,1')->name('applications.git.test');
         Route::post('applications/{id}/git/webhook-secret', [Admin\AppGitController::class, 'rotateSecret'])->name('applications.git.secret');
+        Route::post('applications/{id}/git/check-update', [Admin\AppGitController::class, 'checkUpdate'])->middleware('throttle:20,1')->name('applications.git.check-update');
+        Route::patch('applications/{id}/git/auto-update', [Admin\AppGitController::class, 'autoUpdate'])->name('applications.git.auto-update');
         Route::post('applications/{id}/rollback', [Admin\ApplicationController::class, 'rollback'])->name('applications.rollback');
         Route::patch('applications/{id}/scaling', [Admin\ScalingController::class, 'update'])->name('applications.scaling.update');
         Route::post('applications/{id}/canary', [Admin\ScalingController::class, 'canary'])->name('applications.canary');
@@ -212,6 +379,10 @@ Route::middleware(['auth:sanctum', 'tenant', 'admin.network', 'throttle:api', 'i
         Route::post('template-installs/{id}/update', [Admin\TemplateController::class, 'update'])->name('template-installs.update');
         Route::post('templates-sync', [Admin\TemplateController::class, 'sync'])->name('templates.sync');
         Route::post('projects', [Admin\ProjectController::class, 'store'])->name('projects.store');
+        Route::post('projects/{id}/apps', [Admin\ProjectController::class, 'assign'])->name('projects.apps.assign');
+        Route::post('projects/{id}/backups', [\App\Http\Controllers\ProjectBackupController::class, 'store'])->name('projects.backups.store');
+        Route::match(['put', 'patch'], 'projects/{id}/backup-schedule', [\App\Http\Controllers\ProjectBackupController::class, 'schedule'])->name('projects.backup-schedule');
+        Route::post('project-backups/{id}/restore', [\App\Http\Controllers\ProjectBackupController::class, 'restore'])->name('project-backups.restore');
         Route::delete('projects/{id}', [Admin\ProjectController::class, 'destroy'])->name('projects.destroy');
         Route::patch('projects/{id}', [Admin\ProjectController::class, 'update'])->name('projects.update');
         Route::put('projects/{id}/canvas/layout', [Admin\ProjectController::class, 'saveLayout'])->name('projects.canvas.layout');
@@ -257,6 +428,15 @@ Route::middleware(['auth:sanctum', 'tenant', 'admin.network', 'throttle:api', 'i
     Route::delete('git/connections/{id}', [\App\Http\Controllers\GitSourceController::class, 'destroyConnection'])->middleware('perm:deploy')->name('git.connections.destroy');
     // UAI: the platform's AI set-up and activity across accounts (staff).
     Route::get('ai', [Admin\AiController::class, 'index'])->middleware('perm:settings.manage')->name('ai.admin');
+    // DEVOPS phase 1a: read-only checks and incidents (platform staff only, checked in the controller).
+    Route::get('devops/overview', [Admin\DevopsController::class, 'overview'])->middleware('perm:servers.view')->name('devops.overview');
+    Route::get('devops/incidents', [Admin\DevopsController::class, 'incidents'])->middleware('perm:servers.view')->name('devops.incidents');
+    Route::get('devops/incidents/{id}', [Admin\DevopsController::class, 'incident'])->middleware('perm:servers.view')->name('devops.incident');
+    Route::get('devops/checks', [Admin\DevopsController::class, 'checks'])->middleware('perm:servers.view')->name('devops.checks');
+    Route::post('devops/checks/run', [Admin\DevopsController::class, 'run'])->middleware(['perm:servers.manage', 'throttle:12,1'])->name('devops.checks.run');
+    // DEVOPS phase 1b: AI analysis of one incident (read only, uses the DevOps AI budget) and the staff MCP server.
+    Route::post('devops/incidents/{id}/analyze', [Admin\DevopsController::class, 'analyze'])->middleware(['perm:servers.view', 'throttle:20,1'])->name('devops.incidents.analyze');
+    Route::post('admin/devops/mcp', [Admin\DevopsMcpController::class, 'handle'])->middleware('throttle:120,1')->name('devops.mcp');
     // SWARM: Docker Swarm clusters across servers.
     Route::get('swarm', [Admin\SwarmController::class, 'index'])->middleware('perm:servers.view|servers.manage')->name('swarm.index');
     Route::post('swarm', [Admin\SwarmController::class, 'store'])->middleware('perm:servers.manage')->name('swarm.store');
@@ -359,9 +539,12 @@ Route::middleware(['auth:sanctum', 'tenant', 'admin.network', 'throttle:api', 'i
     // Backups
     $crud('backup-policies', Admin\BackupPolicyController::class, 'resources.view', 'deploy|network_storage.manage');
     Route::get('backup-jobs', [Admin\BackupJobController::class, 'index'])->middleware('perm:resources.view')->name('backup-jobs.index');
+    Route::get('backup-jobs/{id}/log', [Admin\BackupJobController::class, 'log'])->middleware('perm:resources.view')->name('backup-jobs.log');
     Route::get('backup-artifacts', [Admin\BackupJobController::class, 'artifacts'])->middleware('perm:resources.view')->name('backup-artifacts.index');
     Route::get('backups/summary', [Admin\BackupJobController::class, 'summary'])->middleware('perm:resources.view')->name('backups.summary');
     Route::post('backups/run-all', [Admin\BackupJobController::class, 'runAll'])->middleware('perm:deploy|network_storage.manage')->name('backups.run-all');
+    $crud('backup-storage-servers', Admin\BackupStorageServerController::class, 'resources.view', 'deploy|network_storage.manage');
+    Route::post('backup-storage-servers/{id}/check', [Admin\BackupStorageServerController::class, 'check'])->middleware('perm:deploy|network_storage.manage')->name('backup-storage-servers.check');
     Route::post('backup-policies/{id}/probe', [Admin\BackupJobController::class, 'probe'])->middleware('perm:deploy|network_storage.manage')->name('backup-policies.probe');
     Route::get('backup-artifacts/{id}/download', [Admin\BackupJobController::class, 'download'])->middleware('perm:deploy|network_storage.manage')->name('backup-artifacts.download');
     Route::post('backup-artifacts/{id}/restore-test', [Admin\BackupJobController::class, 'restoreTest'])->middleware('perm:deploy|network_storage.manage')->name('backup-artifacts.restore-test');
@@ -401,8 +584,10 @@ Route::middleware(['auth:sanctum', 'tenant', 'admin.network', 'throttle:api', 'i
     $crud('store/products', Admin\StoreProductController::class, 'resources.view', 'deploy|settings.manage');
 
     // Firewall (FW-001). Domain management governs it, as it changes the proxy.
-    $crud('firewall-rules', Admin\FirewallRuleController::class, 'resources.view|servers.view', 'deploy|settings.manage');
+    $crud('firewall-rules', Admin\FirewallRuleController::class, 'firewall.view', 'firewall.manage');
     // DNS zones (SRS 4.18)
+    Route::get('project-domains', [Admin\ProjectDomainAdminController::class, 'index'])->middleware('perm:project_domains.manage|resources.view')->name('project-domains.index');
+    Route::post('project-domains/{id}/validate', [Admin\ProjectDomainAdminController::class, 'validateDns'])->middleware(['perm:project_domains.manage', 'throttle:30,1'])->name('project-domains.validate');
     Route::get('dns/providers', [Admin\DnsController::class, 'providers'])->middleware('perm:resources.view|servers.view')->name('dns.providers');
     Route::post('dns/providers', [Admin\DnsController::class, 'connect'])->middleware('perm:deploy|settings.manage')->name('dns.providers.store');
     Route::delete('dns/providers/{id}', [Admin\DnsController::class, 'disconnect'])->middleware('perm:deploy|settings.manage')->name('dns.providers.destroy');
@@ -498,28 +683,82 @@ Route::middleware(['auth:sanctum', 'tenant', 'admin.network', 'throttle:api', 'i
     Route::get('antivirus/threats', [Admin\AntivirusController::class, 'index'])->middleware('perm:resources.view|servers.view')->name('antivirus.threats');
     Route::post('antivirus/scan', [Admin\AntivirusController::class, 'scan'])->middleware('perm:deploy|network_storage.manage')->name('antivirus.scan');
     Route::post('antivirus/threats/{id}/{action}', [Admin\AntivirusController::class, 'action'])->middleware('perm:deploy|network_storage.manage')->name('antivirus.action');
-    Route::get('firewall', [Admin\FirewallController::class, 'show'])->middleware('perm:resources.view|servers.view')->name('firewall.show');
-    Route::get('firewall/events', [Admin\FirewallController::class, 'events'])->middleware('perm:resources.view|servers.view')->name('firewall.events');
-    Route::match(['put', 'patch'], 'firewall/countries', [Admin\FirewallController::class, 'countries'])->middleware('perm:deploy|settings.manage')->name('firewall.countries');
-    Route::post('firewall/paths', [Admin\FirewallController::class, 'storePath'])->middleware('perm:deploy|settings.manage')->name('firewall.paths.store');
-    Route::match(['put', 'patch'], 'firewall/paths/{id}', [Admin\FirewallController::class, 'updatePath'])->middleware('perm:deploy|settings.manage')->name('firewall.paths.update');
-    Route::delete('firewall/paths/{id}', [Admin\FirewallController::class, 'destroyPath'])->middleware('perm:deploy|settings.manage')->name('firewall.paths.destroy');
-    Route::patch('firewall/under-attack', [Admin\FirewallController::class, 'underAttack'])->middleware('perm:deploy|settings.manage')->name('firewall.under-attack');
-    Route::get('firewall/events/export', [Admin\FirewallController::class, 'exportEvents'])->middleware('perm:resources.view|servers.view')->name('firewall.events.export');
-    Route::post('firewall/ips', [Admin\FirewallController::class, 'storeIp'])->middleware('perm:deploy|settings.manage')->name('firewall.ips.store');
-    Route::patch('firewall/ips/{id}', [Admin\FirewallController::class, 'updateIp'])->middleware('perm:deploy|settings.manage')->name('firewall.ips.update');
-    Route::delete('firewall/ips/{id}', [Admin\FirewallController::class, 'destroyIp'])->middleware('perm:deploy|settings.manage')->name('firewall.ips.destroy');
+    Route::get('firewall', [Admin\FirewallController::class, 'show'])->middleware('perm:firewall.view')->name('firewall.show');
+    Route::get('firewall/events', [Admin\FirewallController::class, 'events'])->middleware('perm:firewall.view')->name('firewall.events');
+    Route::match(['put', 'patch'], 'firewall/countries', [Admin\FirewallController::class, 'countries'])->middleware('perm:firewall.manage')->name('firewall.countries');
+    Route::match(['put', 'patch'], 'firewall/isps', [Admin\FirewallController::class, 'isps'])->middleware('perm:firewall.manage')->name('firewall.isps');
+    Route::post('firewall/paths', [Admin\FirewallController::class, 'storePath'])->middleware('perm:firewall.manage')->name('firewall.paths.store');
+    Route::match(['put', 'patch'], 'firewall/paths/{id}', [Admin\FirewallController::class, 'updatePath'])->middleware('perm:firewall.manage')->name('firewall.paths.update');
+    Route::delete('firewall/paths/{id}', [Admin\FirewallController::class, 'destroyPath'])->middleware('perm:firewall.manage')->name('firewall.paths.destroy');
+    Route::patch('firewall/under-attack', [Admin\FirewallController::class, 'underAttack'])->middleware('perm:firewall.manage')->name('firewall.under-attack');
+    Route::get('firewall/events/export', [Admin\FirewallController::class, 'exportEvents'])->middleware('perm:firewall.view')->name('firewall.events.export');
+    Route::post('firewall/ips', [Admin\FirewallController::class, 'storeIp'])->middleware('perm:firewall.ips|firewall.manage')->name('firewall.ips.store');
+    Route::patch('firewall/ips/{id}', [Admin\FirewallController::class, 'updateIp'])->middleware('perm:firewall.ips|firewall.manage')->name('firewall.ips.update');
+    Route::delete('firewall/ips/{id}', [Admin\FirewallController::class, 'destroyIp'])->middleware('perm:firewall.ips|firewall.unblock|firewall.manage')->name('firewall.ips.destroy');
+    Route::get('servers/{id}/firewall', [Admin\ServerFirewallController::class, 'show'])->middleware('perm:firewall.view')->name('servers.firewall.show');
+    Route::match(['put', 'patch'], 'servers/{id}/firewall', [Admin\ServerFirewallController::class, 'update'])->middleware('perm:firewall.manage')->name('servers.firewall.update');
+    Route::post('servers/{id}/firewall/preview', [Admin\ServerFirewallController::class, 'preview'])->middleware('perm:firewall.manage')->name('servers.firewall.preview');
+    Route::post('servers/{id}/firewall/apply', [Admin\ServerFirewallController::class, 'apply'])->middleware('perm:firewall.manage')->name('servers.firewall.apply');
+    Route::post('servers/{id}/firewall/disable', [Admin\ServerFirewallController::class, 'disable'])->middleware('perm:firewall.manage')->name('servers.firewall.disable');
+    // SSH Access Management, phase 1 (docs/ssh-access/PLAN.md §8): records, approvals and expiry; nothing reaches a node yet.
+    Route::get('servers/{id}/ssh/access', [Admin\SshAccessController::class, 'serverIndex'])->middleware('perm:ssh.view')->name('servers.ssh.access.index');
+    Route::post('servers/{id}/ssh/access', [Admin\SshAccessController::class, 'store'])->middleware('perm:ssh.request|ssh.assign')->name('servers.ssh.access.store');
+    Route::get('servers/{id}/ssh/super-access', [Admin\SshAccessController::class, 'superAccessShow'])->middleware('perm:ssh.view')->name('servers.ssh.super-access.show');
+    Route::post('servers/{id}/ssh/super-access', [Admin\SshAccessController::class, 'superAccess'])->middleware('perm:ssh.super_access')->name('servers.ssh.super-access.store');
+    Route::get('servers/{id}/ssh/activity', [Admin\SshAccessController::class, 'activity'])->middleware('perm:ssh.view')->name('servers.ssh.activity');
+    // Phase 2 (docs/ssh-access/PLAN.md §10): node enforcement and certificates.
+    Route::get('servers/{id}/ssh/enforcement', [Admin\SshAccessController::class, 'enforcement'])->middleware('perm:ssh.view')->name('servers.ssh.enforcement.show');
+    Route::post('servers/{id}/ssh/enforcement', [Admin\SshAccessController::class, 'configureEnforcement'])->middleware(['perm:ssh.policies', 'throttle:6,1'])->name('servers.ssh.enforcement.configure');
+    Route::post('ssh/access/{id}/certificate', [Admin\SshAccessController::class, 'certificate'])->whereUuid('id')->middleware(['perm:ssh.view', 'throttle:10,1'])->name('ssh.access.certificate');
+    // Spec v2 (docs/ssh-access/PLAN.md §11): emergency root, Server Manager assignments, the viewer's SSH servers.
+    Route::post('servers/{id}/ssh/emergency', [Admin\SshAccessController::class, 'emergency'])->middleware(['perm:ssh.emergency', 'throttle:6,1'])->name('servers.ssh.emergency');
+    Route::get('servers/{id}/ssh/managers', [Admin\SshAccessController::class, 'managers'])->middleware('perm:ssh.view')->name('servers.ssh.managers.index');
+    Route::post('servers/{id}/ssh/managers', [Admin\SshAccessController::class, 'addManager'])->middleware('perm:ssh.policies')->name('servers.ssh.managers.store');
+    Route::delete('servers/{id}/ssh/managers/{userId}', [Admin\SshAccessController::class, 'removeManager'])->whereUuid('userId')->middleware('perm:ssh.policies')->name('servers.ssh.managers.destroy');
+    Route::get('ssh/servers', [Admin\SshAccessController::class, 'servers'])->middleware('perm:ssh.view')->name('ssh.servers');
+    Route::get('ssh/overview', [Admin\SshAccessController::class, 'overview'])->middleware('perm:ssh.view')->name('ssh.overview');
+    Route::get('ssh/options', [Admin\SshAccessController::class, 'options'])->middleware('perm:ssh.view')->name('ssh.options');
+    Route::get('ssh/activity', [Admin\SshAccessController::class, 'activity'])->middleware('perm:ssh.view')->name('ssh.activity');
+    Route::get('ssh/access', [Admin\SshAccessController::class, 'index'])->middleware('perm:ssh.view')->name('ssh.access.index');
+    Route::post('ssh/access/revoke-all', [Admin\SshAccessController::class, 'revokeAll'])->middleware('perm:ssh.emergency')->name('ssh.access.revoke-all');
+    Route::get('ssh/access/{id}', [Admin\SshAccessController::class, 'show'])->whereUuid('id')->middleware('perm:ssh.view')->name('ssh.access.show');
+    Route::post('ssh/access/{id}/approve', [Admin\SshAccessController::class, 'approve'])->whereUuid('id')->middleware('perm:ssh.approve')->name('ssh.access.approve');
+    Route::post('ssh/access/{id}/reject', [Admin\SshAccessController::class, 'reject'])->whereUuid('id')->middleware('perm:ssh.approve')->name('ssh.access.reject');
+    Route::post('ssh/access/{id}/extend', [Admin\SshAccessController::class, 'extend'])->whereUuid('id')->middleware('perm:ssh.view')->name('ssh.access.extend');
+    Route::post('ssh/access/{id}/revoke', [Admin\SshAccessController::class, 'revoke'])->whereUuid('id')->middleware('perm:ssh.view')->name('ssh.access.revoke');
+    Route::get('ssh/policies', [Admin\SshAccessController::class, 'policies'])->middleware('perm:ssh.view')->name('ssh.policies.index');
+    Route::post('ssh/policies', [Admin\SshAccessController::class, 'storePolicy'])->middleware('perm:ssh.policies')->name('ssh.policies.store');
+    Route::patch('ssh/policies/{id}', [Admin\SshAccessController::class, 'updatePolicy'])->whereUuid('id')->middleware('perm:ssh.policies')->name('ssh.policies.update');
+    Route::get('firewall/blocked', [Admin\FirewallController::class, 'blocked'])->middleware('perm:firewall.view')->name('firewall.blocked');
+    Route::post('firewall/blocked/refresh', [Admin\FirewallController::class, 'refreshBlocked'])->middleware('perm:firewall.view')->name('firewall.blocked.refresh');
+    Route::post('firewall/blocked/unblock', [Admin\FirewallController::class, 'unblock'])->middleware('perm:firewall.unblock|firewall.ips|firewall.manage')->name('firewall.blocked.unblock');
+    Route::post('firewall/blocked/{action}', [Admin\FirewallController::class, 'blockedAction'])->whereIn('action', ['extend', 'permanent', 'allow'])->middleware('perm:firewall.ips|firewall.manage')->name('firewall.blocked.action');
+    Route::post('applications/{id}/lock', [Admin\FirewallController::class, 'lockApp'])->middleware('perm:app.lock')->name('applications.lock');
+    Route::post('applications/{id}/unlock', [Admin\FirewallController::class, 'unlockApp'])->middleware('perm:app.lock')->name('applications.unlock');
+    Route::put('applications/{id}/maintenance-schedule', [Admin\FirewallController::class, 'scheduleMaintenance'])->middleware('perm:app.lock')->name('applications.maintenance-schedule');
+    Route::delete('applications/{id}/maintenance-schedule', [Admin\FirewallController::class, 'clearMaintenanceSchedule'])->middleware('perm:app.lock')->name('applications.maintenance-schedule.clear');
+    Route::patch('firewall/domains/{id}/access', [Admin\FirewallController::class, 'access'])->middleware('perm:firewall.manage')->name('firewall.domains.access');
 
     // Users, roles, settings, integrations, audit
     Route::middleware('perm:users.manage')->group(function () {
         Route::get('users', [Admin\UserController::class, 'index'])->name('users.index');
+        Route::get('users/stats', [Admin\UserController::class, 'stats'])->name('users.stats');
+        Route::get('users/export', [Admin\UserController::class, 'export'])->middleware('throttle:10,1')->name('users.export');
+        Route::get('users/{id}', [Admin\UserController::class, 'show'])->whereUuid('id')->name('users.show');
+        Route::get('users/{id}/effective-permissions', [Admin\UserController::class, 'effective'])->whereUuid('id')->name('users.effective-permissions');
+        Route::match(['put', 'patch'], 'users/{id}/overrides/{permission}', [Admin\UserController::class, 'override'])->whereUuid('id')->where('permission', '[a-z_]+(\.[a-z_]+)*')->name('users.overrides.update');
         Route::post('users/invite', [Admin\UserController::class, 'store'])->name('users.invite');
+        // Invite wizard: OneAuth directory look-up (D17/D25); the service keeps its own per-person and per-organisation budget.
+        Route::get('users/directory-lookup', [Admin\DirectoryLookupController::class, 'status'])->name('users.directory-lookup.status');
+        Route::post('users/directory-lookup', [Admin\DirectoryLookupController::class, 'lookup'])->middleware('throttle:30,1')->name('users.directory-lookup');
         Route::patch('users/{id}', [Admin\UserController::class, 'update'])->name('users.update');
         Route::delete('users/{id}', [Admin\UserController::class, 'destroy'])->name('users.destroy');
         Route::post('users/{id}/password-reset', [Admin\UserController::class, 'sendPasswordReset'])->middleware('throttle:5,10')->name('users.password-reset');
         Route::post('users/{id}/mfa-reset', [Admin\UserController::class, 'resetMfa'])->name('users.mfa-reset');
         Route::post('users/{id}/status', [Admin\UserController::class, 'status'])->name('users.status');
         Route::post('users/{id}/resend-invite', [Admin\UserController::class, 'resendInvite'])->middleware('throttle:5,10')->name('users.resend-invite');
+        Route::post('users/{id}/revoke-invite', [Admin\UserController::class, 'revokeInvite'])->name('users.revoke-invite');
+        Route::post('users/bulk', [Admin\UserController::class, 'bulk'])->middleware('throttle:20,1')->name('users.bulk');
     });
     // Hosting packages (plans) and hosting customers (organisations).
     Route::get('plans', [Admin\PlanController::class, 'index'])->middleware('perm:billing.manage|billing')->name('plans.index');
@@ -568,6 +807,13 @@ Route::middleware(['auth:sanctum', 'tenant', 'admin.network', 'throttle:api', 'i
 
         Route::get('{organizationId}/contacts', [Admin\Customers\ContactController::class, 'index'])->middleware($read)->name('contacts.index');
         Route::post('{organizationId}/contacts', [Admin\Customers\ContactController::class, 'store'])->middleware($write)->name('contacts.store');
+
+        // CUST-4: the people under the account. The writes are the existing
+        // member endpoints -- same guards, same audit trail, one implementation.
+        Route::get('{organizationId}/users', [Admin\Customers\AccountUserController::class, 'index'])->middleware($read)->name('users.index');
+        Route::post('{id}/users', [Admin\CustomerController::class, 'addMember'])->middleware('perm:customers.manage|users.manage')->name('users.store');
+        Route::patch('{id}/users/{userId}', [Admin\CustomerController::class, 'updateMember'])->middleware('perm:customers.manage|users.manage')->name('users.update');
+        Route::delete('{id}/users/{userId}', [Admin\CustomerController::class, 'removeMember'])->middleware('perm:customers.manage|users.manage')->name('users.destroy');
     });
 
     Route::patch('contacts/{id}', [Admin\Customers\ContactController::class, 'update'])->middleware('perm:customers.manage')->name('contacts.update');
@@ -585,7 +831,15 @@ Route::middleware(['auth:sanctum', 'tenant', 'admin.network', 'throttle:api', 'i
         Route::post('/', [Admin\Customers\GroupController::class, 'store'])->middleware('perm:customers.manage')->name('store');
         Route::patch('{id}', [Admin\Customers\GroupController::class, 'update'])->middleware('perm:customers.manage')->name('update');
         Route::delete('{id}', [Admin\Customers\GroupController::class, 'destroy'])->middleware('perm:customers.manage')->name('destroy');
+
+        // A preview writes nothing, so it is readable; recompute changes
+        // membership and is not.
+        Route::post('{id}/preview-rules', [Admin\Customers\GroupController::class, 'preview'])->middleware('perm:customers.manage|users.manage|billing.manage')->name('preview');
+        Route::post('{id}/recompute', [Admin\Customers\GroupController::class, 'recompute'])->middleware('perm:customers.manage')->name('recompute');
     });
+
+    Route::get('customer-group-fields', [Admin\Customers\GroupController::class, 'fields'])
+        ->middleware('perm:customers.manage|users.manage|billing.manage')->name('customer-groups.fields');
 
     /*
      * Finance (FIN-1..10). Reading is open to anyone who may see billing;
@@ -642,6 +896,11 @@ Route::middleware(['auth:sanctum', 'tenant', 'admin.network', 'throttle:api', 'i
         Route::post('settings/test-gateway', [Finance\SettingsController::class, 'testGateway'])->middleware($write)->name('settings.test-gateway');
     });
 
+    Route::get('permissions', [Admin\RoleController::class, 'catalog'])->middleware('perm:users.manage|audit.view')->name('permissions.catalog');
+    Route::post('roles/{name}/archive', [Admin\RoleController::class, 'archive'])->middleware('perm:users.manage')->where('name', '[a-z_]+')->name('roles.archive');
+    Route::get('roles/{name}/revisions', [Admin\RoleController::class, 'revisions'])->middleware('perm:users.manage|audit.view')->where('name', '[a-z_]+')->name('roles.revisions');
+    Route::get('roles/{name}/export', [Admin\RoleController::class, 'export'])->middleware('perm:users.manage|audit.view')->where('name', '[a-z_]+')->name('roles.export');
+    Route::post('roles/import', [Admin\RoleController::class, 'import'])->middleware('perm:users.manage')->name('roles.import');
     Route::get('roles', [Admin\RoleController::class, 'index'])->middleware('perm:users.manage|audit.view')->name('roles.index');
     Route::get('roles/{name}', [Admin\RoleController::class, 'show'])->middleware('perm:users.manage|audit.view')->where('name', '[a-z_]+')->name('roles.show');
     Route::post('roles', [Admin\RoleController::class, 'store'])->middleware('perm:users.manage')->name('roles.store');
@@ -713,12 +972,65 @@ Route::middleware(['auth:sanctum', 'tenant', 'admin.network', 'throttle:api', 'i
             Route::post('ai/actions/{id}/{decision}', [Customer\AiController::class, 'decide'])->whereIn('decision', ['approve', 'reject'])->name('ai.actions.decide');
             // UPRJ: the customer's own projects.
             Route::get('projects', [Customer\ProjectController::class, 'index'])->name('projects.index');
+            Route::get('projects/{id}/backups', [\App\Http\Controllers\ProjectBackupController::class, 'index'])->name('projects.backups');
+            Route::get('projects/{id}/dashboard', \App\Http\Controllers\ProjectDashboardController::class)->name('projects.dashboard');
+            // PWS: the project workspace and its members; the project role is checked in the controller.
+            Route::get('projects/{id}/workspace', [\App\Http\Controllers\ProjectWorkspaceController::class, 'show'])->name('projects.workspace');
+            // PWS-C: project databases and volumes; the project role is checked in the controller.
+            Route::get('projects/{id}/databases', [\App\Http\Controllers\ProjectResourceController::class, 'databases'])->name('projects.databases');
+            Route::post('projects/{id}/databases', [\App\Http\Controllers\ProjectResourceController::class, 'storeDatabase'])->name('projects.databases.store');
+            Route::post('projects/{id}/databases/{dbId}/attach', [\App\Http\Controllers\ProjectResourceController::class, 'attachDatabase'])->whereUuid(['dbId'])->name('projects.databases.attach');
+            Route::delete('projects/{id}/databases/{dbId}', [\App\Http\Controllers\ProjectResourceController::class, 'detachDatabase'])->whereUuid(['dbId'])->name('projects.databases.detach');
+            Route::get('projects/{id}/databases/{dbId}/credentials', [\App\Http\Controllers\ProjectResourceController::class, 'credentials'])->whereUuid(['dbId'])->name('projects.databases.credentials');
+            Route::get('projects/{id}/volumes', [\App\Http\Controllers\ProjectResourceController::class, 'volumes'])->name('projects.volumes');
+            Route::get('projects/{id}/quotas', [\App\Http\Controllers\ProjectResourceController::class, 'quotas'])->name('projects.quotas');
+            Route::get('projects/{id}/deploy-jobs', [\App\Http\Controllers\ProjectDeployController::class, 'index'])->name('projects.deploy-jobs');
+            Route::post('projects/{id}/deploy-jobs/rollback', [\App\Http\Controllers\ProjectDeployController::class, 'rollback'])->middleware('throttle:20,1')->name('projects.deploy-jobs.rollback');
+            Route::post('projects/{id}/deploy-jobs/{deploymentId}/retry', [\App\Http\Controllers\ProjectDeployController::class, 'retry'])->whereUuid('deploymentId')->middleware('throttle:20,1')->name('projects.deploy-jobs.retry');
+            Route::get('projects/{id}/networking', [\App\Http\Controllers\ProjectNetworkController::class, 'show'])->name('projects.networking');
+            Route::post('projects/{id}/networking/reconcile', [\App\Http\Controllers\ProjectNetworkController::class, 'reconcile'])->middleware('throttle:10,1')->name('projects.networking.reconcile');
+            // PWS-E: the project firewall; the project role is checked in the controller.
+            Route::get('projects/{id}/firewall', [\App\Http\Controllers\ProjectFirewallController::class, 'show'])->name('projects.firewall');
+            Route::post('projects/{id}/firewall/ips', [\App\Http\Controllers\ProjectFirewallController::class, 'storeIp'])->middleware('throttle:30,1')->name('projects.firewall.ips.store');
+            Route::delete('projects/{id}/firewall/ips/{entryId}', [\App\Http\Controllers\ProjectFirewallController::class, 'destroyIp'])->whereUuid('entryId')->name('projects.firewall.ips.destroy');
+            Route::post('projects/{id}/firewall/rate-limits', [\App\Http\Controllers\ProjectFirewallController::class, 'storeRule'])->middleware('throttle:30,1')->name('projects.firewall.rules.store');
+            Route::delete('projects/{id}/firewall/rate-limits/{ruleId}', [\App\Http\Controllers\ProjectFirewallController::class, 'destroyRule'])->whereUuid('ruleId')->name('projects.firewall.rules.destroy');
+            Route::post('projects/{id}/firewall/apps/{appId}/{action}', [\App\Http\Controllers\ProjectFirewallController::class, 'lock'])->whereUuid('appId')->whereIn('action', ['lock', 'unlock'])->name('projects.firewall.lock');
+            Route::match(['put', 'patch'], 'projects/{id}/quotas', [\App\Http\Controllers\ProjectResourceController::class, 'setQuotas'])->name('projects.quotas.set');
+            Route::post('projects/{id}/volumes', [\App\Http\Controllers\ProjectResourceController::class, 'storeVolume'])->name('projects.volumes.store');
+            Route::post('projects/{id}/volumes/{volumeId}/attach', [\App\Http\Controllers\ProjectResourceController::class, 'attachVolume'])->whereUuid(['volumeId'])->name('projects.volumes.attach');
+            Route::delete('projects/{id}/volumes/{volumeId}', [\App\Http\Controllers\ProjectResourceController::class, 'detachVolume'])->whereUuid(['volumeId'])->name('projects.volumes.detach');
+            Route::match(['put', 'patch'], 'projects/{id}/members/{userId}', [\App\Http\Controllers\ProjectWorkspaceController::class, 'setMember'])->name('projects.members.set');
+            Route::delete('projects/{id}/members/{userId}', [\App\Http\Controllers\ProjectWorkspaceController::class, 'removeMember'])->name('projects.members.remove');
+            Route::post('projects/{id}/backups', [\App\Http\Controllers\ProjectBackupController::class, 'store'])->name('projects.backups.store');
+            Route::match(['put', 'patch'], 'projects/{id}/backup-schedule', [\App\Http\Controllers\ProjectBackupController::class, 'schedule'])->name('projects.backup-schedule');
+            Route::get('project-backups/{id}', [\App\Http\Controllers\ProjectBackupController::class, 'show'])->name('project-backups.show');
+            Route::post('project-backups/{id}/restore', [\App\Http\Controllers\ProjectBackupController::class, 'restore'])->name('project-backups.restore');
             Route::post('projects', [Customer\ProjectController::class, 'store'])->name('projects.store');
             Route::patch('projects/{id}', [Customer\ProjectController::class, 'update'])->name('projects.update');
             Route::get('projects/{id}/canvas', [Customer\ProjectController::class, 'canvas'])->name('projects.canvas');
             Route::put('projects/{id}/canvas/layout', [Customer\ProjectController::class, 'saveLayout'])->name('projects.canvas.layout');
             Route::post('projects/{id}/canvas/links', [Customer\ProjectController::class, 'link'])->name('projects.canvas.link');
             Route::delete('projects/{id}/canvas/links', [Customer\ProjectController::class, 'unlink'])->name('projects.canvas.unlink');
+            // PDNS: Project → DNS & Domains.
+            Route::get('projects/{id}/dns', [Customer\ProjectDomainController::class, 'index'])->name('projects.dns.index');
+            Route::post('projects/{id}/dns/domains', [Customer\ProjectDomainController::class, 'store'])->middleware('throttle:30,1')->name('projects.dns.store');
+            Route::get('projects/{id}/dns/domains/{domain}', [Customer\ProjectDomainController::class, 'show'])->name('projects.dns.show');
+            Route::patch('projects/{id}/dns/domains/{domain}', [Customer\ProjectDomainController::class, 'update'])->name('projects.dns.update');
+            Route::delete('projects/{id}/dns/domains/{domain}', [Customer\ProjectDomainController::class, 'destroy'])->name('projects.dns.destroy');
+            Route::post('projects/{id}/dns/domains/{domain}/validate', [Customer\ProjectDomainController::class, 'validateDns'])->middleware('throttle:20,1')->name('projects.dns.validate');
+            Route::post('projects/{id}/dns/domains/{domain}/publish', [Customer\ProjectDomainController::class, 'publish'])->middleware('throttle:20,1')->name('projects.dns.publish');
+            Route::post('projects/{id}/dns/domains/{domain}/certificate', [Customer\ProjectDomainController::class, 'certificate'])->middleware('throttle:10,1')->name('projects.dns.certificate');
+            Route::get('projects/{id}/dns/history', [Customer\ProjectDomainController::class, 'history'])->name('projects.dns.history');
+            Route::get('projects/{id}/dns/permissions', [Customer\ProjectDomainController::class, 'grants'])->name('projects.dns.permissions');
+            Route::match(['put', 'patch'], 'projects/{id}/dns/permissions/{userId}', [Customer\ProjectDomainController::class, 'grant'])->name('projects.dns.permissions.update');
+            Route::delete('projects/{id}/dns/permissions/{userId}', [Customer\ProjectDomainController::class, 'revokeAll'])->name('projects.dns.permissions.revoke');
+            Route::get('projects/{id}/dns/providers', [Customer\ProjectDomainController::class, 'providers'])->name('projects.dns.providers');
+            Route::post('projects/{id}/dns/providers', [Customer\ProjectDomainController::class, 'connectProvider'])->middleware('throttle:10,1')->name('projects.dns.providers.store');
+            Route::get('projects/{id}/dns/providers/{account}/zones', [Customer\ProjectDomainController::class, 'providerZones'])->middleware('throttle:30,1')->name('projects.dns.providers.zones');
+            Route::delete('projects/{id}/dns/providers/{account}', [Customer\ProjectDomainController::class, 'disconnectProvider'])->name('projects.dns.providers.destroy');
+            Route::post('projects/{id}/dns/domains/{domain}/zone', [Customer\ProjectDomainController::class, 'attachZone'])->middleware('throttle:20,1')->name('projects.dns.zone');
+            Route::get('projects/{id}/dns/domains/{domain}/zone-records', [Customer\ProjectDomainController::class, 'zoneRecords'])->name('projects.dns.zone-records');
             Route::get('projects/{id}/environments', [Customer\EnvironmentController::class, 'index'])->name('environments.index');
             Route::post('projects/{id}/environments', [Customer\EnvironmentController::class, 'store'])->name('environments.store');
             Route::post('environments/{id}/promote', [Customer\EnvironmentController::class, 'promote'])->name('environments.promote');
@@ -743,10 +1055,14 @@ Route::middleware(['auth:sanctum', 'tenant', 'admin.network', 'throttle:api', 'i
             Route::post('security/threats/{id}/{action}', [Customer\SecurityController::class, 'act'])->whereIn('action', ['quarantine', 'ignore'])->name('security.act');
             // FW-015: protected paths and country rules on the customer's own domains.
             Route::get('firewall', [Customer\FirewallController::class, 'index'])->name('firewall.index');
-            Route::post('firewall/domains/{domain}/paths', [Customer\FirewallController::class, 'storePath'])->name('firewall.paths.store');
-            Route::patch('firewall/domains/{domain}/paths/{id}', [Customer\FirewallController::class, 'updatePath'])->name('firewall.paths.update');
-            Route::delete('firewall/domains/{domain}/paths/{id}', [Customer\FirewallController::class, 'destroyPath'])->name('firewall.paths.destroy');
-            Route::patch('firewall/domains/{domain}/countries', [Customer\FirewallController::class, 'countries'])->name('firewall.countries');
+            Route::post('firewall/domains/{domain}/paths', [Customer\FirewallController::class, 'storePath'])->middleware('perm:firewall.manage')->name('firewall.paths.store');
+            Route::patch('firewall/domains/{domain}/paths/{id}', [Customer\FirewallController::class, 'updatePath'])->middleware('perm:firewall.manage')->name('firewall.paths.update');
+            Route::delete('firewall/domains/{domain}/paths/{id}', [Customer\FirewallController::class, 'destroyPath'])->middleware('perm:firewall.manage')->name('firewall.paths.destroy');
+            Route::patch('firewall/domains/{domain}/countries', [Customer\FirewallController::class, 'countries'])->middleware('perm:firewall.manage')->name('firewall.countries');
+            Route::post('apps/{id}/lock', [Admin\FirewallController::class, 'lockApp'])->middleware('perm:app.lock')->name('apps.lock');
+            Route::post('apps/{id}/unlock', [Admin\FirewallController::class, 'unlockApp'])->middleware('perm:app.lock')->name('apps.unlock');
+            Route::put('apps/{id}/maintenance-schedule', [Admin\FirewallController::class, 'scheduleMaintenance'])->middleware('perm:app.lock')->name('apps.maintenance-schedule');
+            Route::delete('apps/{id}/maintenance-schedule', [Admin\FirewallController::class, 'clearMaintenanceSchedule'])->middleware('perm:app.lock')->name('apps.maintenance-schedule.clear');
             // UMAIL: email on the customer's domains.
             Route::get('mail', [Customer\MailController::class, 'index'])->name('mail.index');
             Route::post('mail/domains', [Customer\MailController::class, 'storeDomain'])->name('mail.domains.store');
@@ -845,6 +1161,8 @@ Route::middleware(['auth:sanctum', 'tenant', 'admin.network', 'throttle:api', 'i
         Route::get('account', [Customer\AccountController::class, 'show'])->name('account.show');
         Route::patch('account', [Customer\AccountController::class, 'update'])->name('account.update');
         Route::post('account/team', [Customer\AccountController::class, 'team'])->middleware('perm:app.team')->name('account.team');
+        Route::patch('account/team/{userId}', [Customer\AccountController::class, 'updateMember'])->whereUuid('userId')->middleware('perm:app.team')->name('account.team.update');
+        Route::delete('account/team/{userId}', [Customer\AccountController::class, 'removeMember'])->whereUuid('userId')->middleware('perm:app.team')->name('account.team.destroy');
         Route::middleware('perm:app.manage|app.team')->group(function () {
             Route::get('account/tokens', [Customer\AccountController::class, 'tokens'])->name('account.tokens');
             Route::post('account/tokens', [Customer\AccountController::class, 'createToken'])->name('account.tokens.store');

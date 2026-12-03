@@ -85,7 +85,11 @@ The organisation is the token user's current organisation (`users.current_organi
 | CRUD | /alert-rules ; GET /alerts ; POST /alerts/{id}/ack | |
 | CRUD | /scheduled-jobs ; POST /scheduled-jobs/{id}/run ; CRUD /maintenance-windows | |
 | GET | /users ; POST /users/invite ; PATCH /users/{id} {role} ; DELETE /users/{id} | |
+| GET | /users/{id}/effective-permissions ; PUT\|PATCH /users/{id}/overrides/{permission} {effect: inherit\|allow\|deny, constraint, requires_approval, expires_at, reason} | users.manage. Per-person overrides and the evaluation order: docs/iam/PLAN.md §9. |
 | GET | /roles ; GET /roles/{name} → permission matrix | |
+| POST | /users/invite (409 when already a member or invited) ; POST /users/{id}/resend-invite ; POST /users/{id}/revoke-invite | users.manage. Invitations last 7 days (`invite_expires_at`); rows carry `invite_status` pending\|expired\|failed. `GET /users?status=expired`, `GET /users/export?ids=a,b`. docs/iam/PLAN.md §10. |
+| POST | /users/bulk {action: suspend\|reactivate\|role\|resend_invite\|revoke_invite, ids[≤100], role?} → {ok, failed, results[{id, ok, code?, message?}]} | users.manage; each row through the single action's guards. |
+| GET | /roles/{name}/revisions ; GET /roles/{name}/export ; POST /roles/import {format: worksuite-cloudpanel-role, version: 1, role} | users.manage or audit.view to read; import needs users.manage and platform staff, and creates a new custom role. |
 | GET/PATCH | /settings | general + security policies |
 | POST | /settings/smtp/test | `{to?}` (defaults to your own email; 6 per minute). Sends a test email with the saved SMTP settings. Returns 409 without a host, or 502 with the SMTP server's error. Audited. |
 | GET | /email-templates | EML-1/3: `{brand {sender_name, logo_url, color, footer}, groups[{id, name, mandatory, templates[{key, name, subject, enabled, mandatory, customised}]}]}`. 20 templates in 7 groups (account, security, deployments, domains, backups, alerts, billing), defined in `config/email_templates.php`. Needs `settings.manage`. |
@@ -407,3 +411,26 @@ Every action is WP-CLI, run by the agent in a short-lived `wordpress:cli` contai
 | POST | `/wordpress/{id}/staging/push` | Run on the staging site; it must be `ready`. The live site gets a restore point (`reason: push`). Then `stg_` is copied to the live prefix, the live `wp-content` goes to the Trash (its restore dumps are kept), staging's `wp-content` is copied in, `search-replace` runs back, and `blog_public` returns to the live setting. |
 | POST | `/wordpress/{id}/staging/delete` | `wp.drop_tables` (the agent drops only `stg…_` prefixes), then the staging app is retired and its row removed. |
 | POST | `/wordpress/{id}/login-link` | WP-012 returns `{job_id, url, expires_in: 60}`. It writes the must-use plugin `wp-content/mu-plugins/ws-login.php` and stores `sha256(token):expiry` in the option `ws_login_token`. The plugin checks the token with `hash_equals`, deletes the option on any use, signs in the first administrator and redirects to wp-admin. Audited. |
+
+## SSH access management (phase 1, docs/ssh-access)
+
+Temporary, approved, logged access to a server. Phase 1 keeps the record, the approvals and the expiry; it issues
+nothing on the server (no account, certificate, shell or SSH login).
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/servers/{id}/ssh/access` | `ssh.view` | `{data, meta, stats, policy, server}`; without `ssh.view_all` only accesses you hold or asked for |
+| POST | `/servers/{id}/ssh/access` | `ssh.request` (self) / `ssh.assign` | `access_level` monitoring\|standard\|admin\|custom, `connection_methods[]` web\|ssh\|sftp, `duration_minutes` 15\|30\|60\|120\|240\|480\|1440, `purpose` (≥10 chars), optional `user_id`, `ticket_ref`, `project_id`, `user_ssh_key_id` (required for ssh/sftp), `starts_at` (≤7 days). 201 with `status` pending, approved (scheduled) or active |
+| GET | `/servers/{id}/ssh/activity`, `/ssh/activity` | `ssh.view` | filters `user_id`, `grant_id`, `event`, `from`, `to`, `search`; `format=csv` |
+| GET | `/ssh/overview`, `/ssh/options`, `/ssh/access`, `/ssh/access/{id}` | `ssh.view` | list filters `status` (all, open, pending, approved, active, expired, revoked, rejected), `server_id`, `user_id`, `search` |
+| GET / POST | `/servers/{id}/ssh/enforcement` | `ssh.view` / `ssh.policies` | Phase 2 (`SSH_ACCESS_ENFORCE`): node state `null\|pending\|ready\|failed`, CA fingerprint; POST sends `ssh.configure` (202). docs/ssh-access/PLAN.md §10 |
+| POST | `/ssh/access/{id}/certificate` | `ssh.view`, holder only | `otp` (required for production, sudo or MFA-policy access). 201 `{certificate, serial, principal, valid_before, ca_fingerprint, file_name, ssh_config}`; 409 `ssh_not_enforced` until the node confirms the account, 403 `mfa_required` |
+| POST | `/ssh/access/{id}/approve` `{notes?}`, `/reject` `{notes}` | `ssh.approve` | never the grantee or the requester; 409 when not pending |
+| POST | `/ssh/access/{id}/extend` `{minutes, notes?}` | `ssh.extend` | active only; policy caps total time and number of extensions |
+| POST | `/ssh/access/{id}/revoke` `{reason}` | own, or `ssh.revoke` | |
+| POST | `/ssh/access/revoke-all` `{reason, confirm: "REVOKE ALL"}` | `ssh.emergency` | `{data: {revoked}}` |
+| GET / POST / PATCH | `/ssh/policies`, `/ssh/policies/{id}` | `ssh.view` / `ssh.policies` | scope environment\|server_group\|server; the default policy cannot be disabled |
+
+`php artisan ssh:expire` (every minute) starts scheduled accesses and expires ended ones and requests nobody
+decided within `platform.approval_ttl_hours`. Every action writes an `ssh_access_events` row and a hash-chained
+`audit_logs` entry (`ssh.*`).

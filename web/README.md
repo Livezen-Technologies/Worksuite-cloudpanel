@@ -20,5 +20,10 @@ npm test         # vitest + Testing Library
 - `src/components/` — StatTile, Badge (always a word), Card, DataTable, Drawer/Modal/ConfirmDialog (typed confirmation), Toasts, Tabs, StepWizard, CommandPalette (Ctrl/⌘K → `/search`), SVG charts, LogView, Terminal, CodeEditor.
 - `src/pages/admin/*`, `src/pages/app/*`, `src/pages/auth/*`.
 
-Themes: CSS variables on `:root` / `.dark` mapped to Tailwind tokens; toggle in the header (stored in localStorage).
+Shell: the shared WorkSuite shell (`@worksuite/react`, vendored in `vendor/worksuite-ui/`, see its README): `AppShell`
+for /admin (`pages/admin/AdminLayout.tsx`) and /app (`pages/app/PanelLayout.tsx`) inside `WorkSuiteApp`; the panel's own
+sign-in feeds the shell's session through `lib/panelClient.tsx` (`lib/worksuite.ts`). `npm run check:shell` (also in
+`npm run lint` and CI) keeps app-local headers, launchers, icon libraries and theme toggles out.
+Themes: the WorkSuite ThemeProvider (`ws-theme`, `data-theme` and `.dark` on <html>); the panel's CSS variables map onto
+the WorkSuite tokens in `src/index.css`.
 Role routing: `owner|developer|billing` land on `/app`, others on `/admin`.

@@ -128,13 +128,24 @@ class McpOAuthService
         if (! $user || ! $client) {
             return 'invalid_grant';
         }
-        $t = $user->createToken('mcp:'.$client->name, $write ? ['mcp', 'mcp.write'] : ['mcp'], now()->addSeconds(self::ACCESS_TTL));
+        // DEVOPS 1b: a platform administrator's client may also read the staff DevOps MCP (read only). Recomputed on
+        // every refresh, so a person who loses the role loses it on the next token.
+        $abilities = array_merge(['mcp'], $write ? ['mcp.write'] : [], self::isPlatformStaff($user->id) ? ['devops.read'] : []);
+        $t = $user->createToken('mcp:'.$client->name, $abilities, now()->addSeconds(self::ACCESS_TTL));
         $t->accessToken->forceFill(['organization_id' => $orgId])->save();
         $refresh = Str::random(64);
         OAuthRefreshToken::create(['token_hash' => hash('sha256', $refresh), 'client_id' => $clientId, 'user_id' => $userId, 'organization_id' => $orgId,
             'access_token_id' => $t->accessToken->id, 'write' => $write, 'expires_at' => now()->addDays(self::REFRESH_DAYS)]);
 
-        return ['access_token' => $t->plainTextToken, 'token_type' => 'Bearer', 'expires_in' => self::ACCESS_TTL, 'refresh_token' => $refresh, 'scope' => $write ? 'mcp mcp.write' : 'mcp'];
+        return ['access_token' => $t->plainTextToken, 'token_type' => 'Bearer', 'expires_in' => self::ACCESS_TTL, 'refresh_token' => $refresh, 'scope' => implode(' ', $abilities)];
+    }
+
+    public static function isPlatformStaff(string $userId): bool
+    {
+        // The role in the person's current organisation, not the first membership row (docs/iam/PLAN.md §7, finding 7).
+        $role = \App\Models\User::find($userId)?->roleName();
+
+        return $role !== null && \Illuminate\Support\Facades\DB::table('roles')->where('name', $role)->value('scope') === 'platform';
     }
 
     private function revokeFamily(string $clientId, string $userId): void

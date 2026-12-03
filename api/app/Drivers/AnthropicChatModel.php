@@ -11,33 +11,35 @@ class AnthropicChatModel implements ChatModel
 {
     public function __construct(private string $apiKey, private string $model, private string $effort) {}
 
-    private function args(string $system, array $messages, array $tools): array
+    private function args(string $system, array $messages, array $tools, array $options = []): array
     {
+        $effort = in_array($options['effort'] ?? null, ['low', 'medium', 'high', 'xhigh', 'max'], true) ? $options['effort'] : $this->effort;
+
         return [
             'model' => $this->model,
-            'maxTokens' => 16000,
+            'maxTokens' => (int) ($options['max_tokens'] ?? 16000),
             'system' => $system,
             'messages' => $messages,
             'tools' => $tools,
-            'outputConfig' => ['effort' => $this->effort],
+            'outputConfig' => ['effort' => $effort],
             // Server-side refusal fallbacks ("default" lets the API pick the fallback model).
             'fallbacks' => 'default',
             'betas' => ['server-side-fallback-2026-07-01'],
         ];
     }
 
-    public function reply(string $system, array $messages, array $tools): array
+    public function reply(string $system, array $messages, array $tools, array $options = []): array
     {
         $client = new Client(apiKey: $this->apiKey);
 
-        return $this->normalise($client->beta->messages->create(...$this->args($system, $messages, $tools)));
+        return $this->normalise($client->beta->messages->create(...$this->args($system, $messages, $tools, $options)));
     }
 
-    public function streamReply(string $system, array $messages, array $tools, callable $onText): array
+    public function streamReply(string $system, array $messages, array $tools, callable $onText, array $options = []): array
     {
         $client = new Client(apiKey: $this->apiKey);
         $acc = MessageAccumulator::forBetaMessages();
-        foreach ($client->beta->messages->createStream(...$this->args($system, $messages, $tools)) as $event) {
+        foreach ($client->beta->messages->createStream(...$this->args($system, $messages, $tools, $options)) as $event) {
             $acc->accumulate($event);
             if ($event->type === 'content_block_delta' && ($event->delta->type ?? null) === 'text_delta') {
                 $onText((string) $event->delta->text);
@@ -70,6 +72,11 @@ class AnthropicChatModel implements ChatModel
             }
         }
 
-        return ['stop_reason' => (string) $r->stopReason, 'content' => $content, 'text' => $text, 'tool_uses' => $uses];
+        // DEVOPS 1b: what the call cost (ai_usage). The model can differ from the configured one after a fallback.
+        $u = $r->usage ?? null;
+
+        return ['stop_reason' => (string) $r->stopReason, 'content' => $content, 'text' => $text, 'tool_uses' => $uses,
+            'model' => (string) ($r->model ?? $this->model),
+            'usage' => ['input_tokens' => (int) ($u->inputTokens ?? 0), 'output_tokens' => (int) ($u->outputTokens ?? 0), 'cache_read_input_tokens' => (int) ($u->cacheReadInputTokens ?? 0)]];
     }
 }

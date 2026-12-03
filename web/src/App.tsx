@@ -7,6 +7,8 @@ import type { ReactNode } from 'react'
 import { isApiError } from './api/client'
 import { AuthProvider, useAuth } from './lib/auth'
 import { ToastProvider } from './components/Toasts'
+import { WorkSuiteApp } from '@worksuite/react'
+import { panelClient, SessionBridge } from './lib/panelClient'
 import { JobsProvider } from './api/jobs'
 import { ForgotPassword, InviteAccept, SsoCallback, Login, Register, ResetPassword, VerifyEmail } from './pages/auth/Auth'
 import { AdminLayout } from './pages/admin/AdminLayout'
@@ -18,14 +20,21 @@ import ServerDetail from './pages/admin/ServerDetail'
 import Containers from './pages/admin/Containers'
 import { Applications, Compose } from './pages/admin/Deploy'
 import DeploymentProgress from './pages/admin/DeploymentProgress'
+import { ProjectDomains } from './pages/admin/ProjectDomains'
 import { Images, Networks, Volumes, Domains, Databases } from './pages/admin/Resources'
 import { FileManager } from './pages/admin/FileManager'
 import { Backups, Monitoring, Logs, Automation } from './pages/admin/Operations'
-import { Users, Settings } from './pages/admin/Admin'
+import { Settings } from './pages/admin/Admin'
+import { UsersTeams } from './pages/admin/iam/UsersTeams'
+import { UserDetails } from './pages/admin/iam/UserDetails'
+import { RoleManager, RolePage } from './pages/admin/iam/RoleManager'
 import { AdminAccount } from './pages/admin/Account'
 import Firewall from './pages/admin/Firewall'
 import Store from './pages/admin/Store'
 import Antivirus from './pages/admin/Antivirus'
+import SshAccess from './pages/admin/SshAccess'
+import Attention, { AttentionList, AttentionCase, AttentionRules, AttentionActivity, AttentionSettings } from './pages/admin/Attention'
+import Approvals, { ApprovalDetail, ApprovalSettings } from './pages/admin/Approvals'
 import DnsZones from './pages/admin/DnsZones'
 import WordPress from './pages/admin/WordPress'
 import Migrations from './pages/admin/Migrations'
@@ -43,6 +52,7 @@ import UserAi from './pages/app/Ai'
 import UserVps from './pages/app/Vps'
 import GitSources from './pages/admin/GitSources'
 import AiAdmin from './pages/admin/AiAdmin'
+import DevOps from './pages/admin/DevOps'
 import Cluster from './pages/admin/Cluster'
 import Kubernetes from './pages/admin/Kubernetes'
 import OAuthConsent from './pages/auth/OAuthConsent'
@@ -50,6 +60,7 @@ import { UserCron, UserSecurity, UserMail, UserMigrations, UserFirewall } from '
 import { UserDomains, UserBackups, Billing, Account } from './pages/app/Panel'
 import Catalog from './pages/admin/Catalog'
 import Projects from './pages/admin/Projects'
+import ProjectDetail from './pages/admin/ProjectDetail'
 import PrivateNetwork from './pages/admin/PrivateNetwork'
 import { Packages } from './pages/admin/Hosting'
 import { FinanceOverview, FinanceReports, FinanceSettings, FinanceGateways, FinanceProfiles } from './pages/admin/Finance'
@@ -74,7 +85,7 @@ export const queryClient = new QueryClient({
 function RequireAuth({ children }: { children: ReactNode }) {
   const { me, loading } = useAuth()
   const loc = useLocation()
-  if (loading) return <div className="p-8 text-muted">Loading…</div>
+  if (loading) return <div className="p-8 text-fg-muted">Loading…</div>
   if (!me) return <Navigate to="/login" replace state={{ from: loc.pathname + loc.search }} />
   return <>{children}</>
 }
@@ -97,6 +108,7 @@ export function AppRoutes() {
       <Route path="/status" element={<Status />} />
       <Route path="/invite/:token" element={<InviteAccept />} />
       <Route path="/auth/sso/callback" element={<SsoCallback />} />
+      <Route path="/auth/wsc/callback" element={<SsoCallback />} />
       <Route path="/register" element={<Register />} />
       <Route path="/forgot-password" element={<ForgotPassword />} />
       <Route path="/reset-password" element={<ResetPassword />} />
@@ -112,7 +124,22 @@ export function AppRoutes() {
         <Route path="store" element={<Store />} />
         <Route path="store/:tab" element={<Store />} />
         <Route path="antivirus" element={<Antivirus />} />
+        <Route path="ssh-access" element={<SshAccess />} />
+        <Route path="attention" element={<Attention />} />
+        {(['cases', 'mine', 'critical', 'infrastructure', 'deployments', 'security', 'hosting', 'finance'] as const).map((p) => (
+          <Route key={p} path={`attention/${p}`} element={<AttentionList key={p} preset={p} />} />
+        ))}
+        <Route path="attention/cases/:id" element={<AttentionCase />} />
+        <Route path="attention/rules" element={<AttentionRules />} />
+        <Route path="attention/activity" element={<AttentionActivity />} />
+        <Route path="attention/settings" element={<AttentionSettings />} />
+        <Route path="approvals" element={<Approvals />} />
+        <Route path="approvals/pending" element={<Approvals key="pending" initial="pending" />} />
+        <Route path="approvals/history" element={<Approvals key="history" initial="history" />} />
+        <Route path="approvals/settings" element={<ApprovalSettings />} />
+        <Route path="approvals/:id" element={<ApprovalDetail />} />
         <Route path="dns" element={<DnsZones />} />
+        <Route path="project-domains" element={<ProjectDomains />} />
         <Route path="wordpress" element={<WordPress />} />
         <Route path="migrations" element={<Migrations />} />
         <Route path="mail" element={<Mail />} />
@@ -121,8 +148,10 @@ export function AppRoutes() {
         <Route path="applications" element={<Applications />} />
         <Route path="catalog" element={<Catalog />} />
         <Route path="projects" element={<Projects />} />
+        <Route path="projects/:id" element={<ProjectDetail />} />
         <Route path="git" element={<GitSources />} />
         <Route path="ai" element={<AiAdmin />} />
+        <Route path="devops" element={<DevOps />} />
         <Route path="cluster" element={<Cluster />} />
         <Route path="kubernetes" element={<Kubernetes />} />
         <Route path="leads" element={<SalesLeads />} />
@@ -161,7 +190,10 @@ export function AppRoutes() {
         <Route path="uptime" element={<Uptime />} />
         <Route path="logs" element={<Logs />} />
         <Route path="automation" element={<Automation />} />
-        <Route path="users" element={<Users />} />
+        <Route path="users" element={<UsersTeams />} />
+        <Route path="users/:id" element={<UserDetails />} />
+        <Route path="roles" element={<RoleManager />} />
+        <Route path="roles/:name" element={<RolePage />} />
         <Route path="settings" element={<Settings />} />
         <Route path="services" element={<ServicesPage />} />
         <Route path="account" element={<AdminAccount />} />
@@ -198,7 +230,10 @@ export function App() {
       <ToastProvider>
         <JobsProvider>
           <BrowserRouter>
-            <AuthProvider><AppRoutes /></AuthProvider>
+            <AuthProvider>
+              {/* The shared WorkSuite root (theme, language, toasts, notifications) around the panel's own sign-in. */}
+              <SessionBridge><WorkSuiteApp client={panelClient}><AppRoutes /></WorkSuiteApp></SessionBridge>
+            </AuthProvider>
           </BrowserRouter>
         </JobsProvider>
       </ToastProvider>

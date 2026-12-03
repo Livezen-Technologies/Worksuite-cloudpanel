@@ -21,7 +21,7 @@ class ApiTokenController extends Controller
     public function store(Request $request, Rbac $rbac)
     {
         $user = $request->user();
-        $allowed = array_merge(['read', '*'], $rbac->permissionsFor($user->roleName()));
+        $allowed = array_merge(['read', '*'], array_keys($user->effectivePermissions()));
         $data = $request->validate([
             'name' => 'required|string|max:120|not_in:session',
             'abilities' => 'required|array|min:1', 'abilities.*' => ['string', 'in:'.implode(',', $allowed)],

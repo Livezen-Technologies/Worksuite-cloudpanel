@@ -141,6 +141,12 @@ class BuildService
         if (! empty($source['build_args'])) {
             $payload['build_args'] = array_map('strval', (array) $source['build_args']);
         }
+        // First-party catalogue builds: the commit and its build number (commits on the branch), so the image's
+        // release stamp reads like a deploy's (<version>+<build>). The agent clones the branch (it cannot clone a
+        // bare commit), so a push in the seconds between this lookup and the clone can make the stamp one behind.
+        if (! empty($source['template_git']) && ($rel = $this->releaseInfo($payload['repo'], $payload['ref']))) {
+            $payload['build_args'] = array_merge(['WS_COMMIT' => $rel['commit'], 'WS_BUILD' => (string) $rel['build']], $payload['build_args'] ?? []);
+        }
         if (! empty($source['git_ssh_key_id'])) {
             $key = \App\Models\SshKey::find($source['git_ssh_key_id']) ?? throw ApiException::conflict('The deploy key referenced by this application no longer exists.');
             $payload['git_ssh_key'] = (string) $key->private_key;
@@ -151,6 +157,9 @@ class BuildService
                 throw ApiException::conflict('The repository is not on the Git connection\'s host, so its token is not sent there.');
             }
             $payload['git_auth'] = ['username' => match ($c->provider) { 'bitbucket' => (string) $c->username, 'gitlab' => 'oauth2', default => 'x-access-token' }, 'token' => (string) $c->token];
+        }
+        if (! isset($payload['git_auth']) && ! empty($source['template_git']) && ($auth = $this->catalogueAuth((string) $source['repo']))) {
+            $payload['git_auth'] = $auth;
         }
         if (! empty($source['git_secret_id'])) {
             $secret = Secret::find($source['git_secret_id']) ?? throw ApiException::conflict('The Git credential secret referenced by this application no longer exists.');
@@ -172,5 +181,56 @@ class BuildService
         }
 
         return $payload;
+    }
+
+    /**
+     * Catalogue apps built from a private first-party repository use the platform's read-only token
+     * (`platform.templates.git_token`), and only for repositories under `platform.templates.git_owners`,
+     * so a template cannot send it anywhere else.
+     */
+    public function catalogueAuth(string $repo): ?array
+    {
+        $token = (string) config('platform.templates.git_token');
+        if ($token === '' || str_contains($repo, '..') || str_contains($repo, '@')) {
+            return null;
+        }
+        foreach ((array) config('platform.templates.git_owners') as $owner) {
+            $owner = rtrim((string) $owner, '/').'/';
+            if ($owner !== '/' && str_starts_with(strtolower($repo), strtolower($owner))) {
+                return ['username' => 'x-access-token', 'token' => $token];
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * The head commit of a GitHub branch and how many commits lead to it (the build number deploys use),
+     * from the GitHub API with the catalogue token. Null when it is not GitHub or the API does not answer.
+     */
+    public function releaseInfo(string $repo, string $ref): ?array
+    {
+        if (! preg_match('#^https://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?/?$#', $repo, $m)) {
+            return null;
+        }
+        $auth = $this->catalogueAuth($repo);
+        $http = \Illuminate\Support\Facades\Http::timeout(10)->acceptJson()->withHeaders(['X-GitHub-Api-Version' => '2022-11-28']);
+        if ($auth) {
+            $http = $http->withToken($auth['token']);
+        }
+        try {
+            $r = $http->get("https://api.github.com/repos/{$m[1]}/{$m[2]}/commits", ['sha' => $ref, 'per_page' => 1]);
+            if (! $r->successful() || empty($r->json('0.sha'))) {
+                return null;
+            }
+            $build = 1;
+            if (preg_match('/[?&]page=(\d+)>;\s*rel="last"/', (string) $r->header('Link'), $p)) {
+                $build = (int) $p[1];
+            }
+
+            return ['commit' => (string) $r->json('0.sha'), 'build' => $build];
+        } catch (\Throwable) {
+            return null;
+        }
     }
 }

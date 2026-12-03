@@ -71,10 +71,12 @@ class OperationsTest extends TestCase
     public function test_users_invite_and_role_change(): void
     {
         [, , $token] = $this->org();
-        $invite = $this->api($token)->postJson('/api/v1/users/invite', ['email' => 'new@example.test', 'role' => 'devops'])->assertCreated()->json('data');
-        $this->api($token)->postJson('/api/v1/users/invite', ['email' => 'new@example.test', 'role' => 'devops'])->assertStatus(409);
+        $invite = $this->api($token)->postJson('/api/v1/users/invite', ['email' => 'new@example.test', 'role' => 'developer'])->assertCreated()->json('data');
+        $this->api($token)->postJson('/api/v1/users/invite', ['email' => 'new@example.test', 'role' => 'developer'])->assertStatus(409);
         $this->api($token)->postJson('/api/v1/users/invite', ['email' => 'x@example.test', 'role' => 'super_admin'])->assertForbidden();
-        $this->api($token)->patchJson("/api/v1/users/{$invite['id']}", ['role' => 'viewer'])->assertOk()->assertJsonPath('data.role', 'viewer');
+        // An organisation owner can't hand out a staff (platform) role: docs/iam/PLAN.md §7.1.
+        $this->api($token)->postJson('/api/v1/users/invite', ['email' => 'y@example.test', 'role' => 'devops'])->assertForbidden();
+        $this->api($token)->patchJson("/api/v1/users/{$invite['id']}", ['role' => 'billing'])->assertOk()->assertJsonPath('data.role', 'billing');
         $this->api($token)->getJson('/api/v1/users')->assertOk()->assertJsonPath('meta.total', 2);
         $this->api($token)->deleteJson("/api/v1/users/{$invite['id']}")->assertNoContent();
     }

@@ -111,6 +111,16 @@ func (e *Executor) dispatch(ctx context.Context, c protocol.Command, progress fu
 		return e.systemServices(ctx, c.Type, c.Payload, progress)
 	case "cron.exec":
 		return e.cronExec(ctx, c.Payload)
+	case "host.disk_usage":
+		return e.diskUsage(ctx, c.Payload)
+	case "ssh.configure":
+		return e.sshConfigure(ctx, c.Payload)
+	case "ssh.grant":
+		return e.sshGrant(ctx, c.Payload)
+	case "ssh.revoke":
+		return e.sshRevoke(ctx, c.Payload)
+	case "app.probe":
+		return e.appProbe(ctx, c.Payload)
 	case "mail.import":
 		return e.mailImport(ctx, c.Payload, progress)
 	case "cron.schedule":
@@ -131,10 +141,14 @@ func (e *Executor) dispatch(ctx context.Context, c protocol.Command, progress fu
 		return e.crowdsecApply(ctx, c.Payload)
 	case "crowdsec.alerts":
 		return e.crowdsecAlerts(ctx, c.Payload)
+	case "crowdsec.decisions":
+		return e.crowdsecDecisions(ctx, c.Payload)
 	case "fs.history_list", "fs.history_read", "fs.history_restore":
 		return e.history(ctx, c.Type, c.Payload)
 	case "firewall.apply":
 		return e.applyFirewall(ctx, c.Payload, progress)
+	case "edge.ports":
+		return e.applyEdgePorts(ctx, c.Payload)
 	case "firewall.confirm":
 		return e.confirmFirewall()
 	case "image.build":
@@ -191,6 +205,10 @@ func (e *Executor) dispatch(ctx context.Context, c protocol.Command, progress fu
 		return e.meshApply(ctx, c.Payload, progress)
 	case "mesh.status":
 		return e.meshStatus(ctx)
+	case "vpn.apply":
+		return e.vpnApply(ctx, c.Payload, progress)
+	case "vpn.status":
+		return e.vpnStatus(ctx, c.Payload)
 	case "tunnel.lockdown":
 		return e.tunnelLock(ctx, c.Payload)
 	case "mesh.confirm":

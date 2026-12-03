@@ -1,5 +1,5 @@
 import { Listbox, ListboxButton, ListboxOption, ListboxOptions } from '@headlessui/react'
-import { CheckIcon, ChevronDownIcon } from '@heroicons/react/16/solid'
+import { Icons } from '@worksuite/react'
 import { Children, isValidElement, useMemo, type ChangeEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
 
 type Opt = { value: string; label: string; disabled?: boolean }
@@ -66,7 +66,7 @@ export default function Select({
         className={`${className} group flex items-center justify-between gap-2 text-left cursor-pointer data-open:border-[var(--ctl-ring-hover,var(--muted))] data-disabled:opacity-50 data-disabled:cursor-not-allowed`}
       >
         <span className={`truncate ${selected ? '' : 'text-muted'}`}>{selected?.label ?? '—'}</span>
-        <ChevronDownIcon aria-hidden="true" className="size-4 flex-none text-muted transition-transform duration-150 group-data-open:rotate-180" />
+        <Icons.ChevronDown aria-hidden="true" className="size-4 flex-none text-muted transition-transform duration-150 group-data-open:rotate-180" />
       </ListboxButton>
 
       {/* anchor keeps it attached through scroll and resize, and flips it when
@@ -87,7 +87,7 @@ export default function Select({
                        data-disabled:cursor-not-allowed data-disabled:opacity-40"
           >
             <span className="flex-1 whitespace-nowrap group-data-selected:font-semibold">{o.label}</span>
-            <CheckIcon aria-hidden="true" className="size-4 flex-none text-white invisible group-data-selected:visible" />
+            <Icons.Check aria-hidden="true" className="size-4 flex-none text-white invisible group-data-selected:visible" />
           </ListboxOption>
         ))}
       </ListboxOptions>

@@ -25,7 +25,10 @@ class EmailTemplateService
 
     public const GLOBALS = ['platform_name', 'user_name', 'panel_url'];
 
-    public const BRAND_DEFAULTS = ['sender_name' => null, 'logo_url' => null, 'color' => '#030712', 'footer' => 'You receive this email because you have an account on {{platform_name}}.'];
+    public const BRAND_DEFAULTS = ['sender_name' => null, 'logo_url' => null, 'color' => '#0A6CFF', 'footer' => 'You are receiving this because you have a {{platform_name}} account.'];
+
+    /** The name in emails when none is set under Email branding (APP_NAME is the old internal name). */
+    public const PLATFORM_NAME = 'WorkSuite Cloud';
 
     public function __construct(private AuditLogger $audit) {}
 
@@ -124,10 +127,29 @@ class EmailTemplateService
             'retry_date' => now()->addDays(3)->format('j M'), 'resource' => 'apps', 'used' => '5', 'limit' => '5', 'plan' => 'Standard',
             'started' => now()->format('j M Y, H:i').' UTC', 'mode' => 'Browser check for every visitor (CrowdSec)', 'customer' => 'Acme Ltd', 'by' => 'ops@example.com',
             'scenario' => 'crowdsecurity/http-bf-wordpress_bf', 'origins' => 'VN 41% · BR 18% · RU 12%', 'targets' => '38 sites · /wp-login.php', 'window' => '5 minutes',
+            'deployment' => 'acme.worksuite.lk', 'run' => 'Update to 3.2.1-3100', 'result' => 'Failed', 'triggered_by' => 'Ops Person', 'versions' => '3.2.0-3011 → 3.2.1-3100',
+            'finished' => now()->format('j M Y, H:i').' UTC', 'backup' => 'b1c2… · failed', 'failure_count' => '1', 'summary' => 'Update to 3.2.1-3100 on acme.worksuite.lk finished with the result: Failed.',
+            'failures' => "✗ Backup of database ent-acme-db: restic is not installed on this server.\nFix: Install restic on the node, then run the update again.",
+            'outcome' => 'update to 3.2.1-3100 failed — nothing changed', 'headline' => 'Update to 3.2.1-3100 failed — nothing changed',
+            'first_failure' => 'Backup of database ent-acme-db: restic is not installed on this server.',
+            'steps' => "STEP                 RESULT       DETAIL\nPre-update backup    failed\n  database ent-acme-db failed     restic is not installed on this server",
             'log' => "1284   crowdsecurity/http-bf-wordpress_bf\n212    crowdsecurity/http-probing",
         ];
 
-        return array_intersect_key($samples, array_flip($this->definition($key)['vars']));
+        $out = array_intersect_key($samples, array_flip($this->definition($key)['vars']));
+        if (! empty($this->definition($key)['blocks'])) {
+            // Run summaries: the structured failure boxes and step table the layout draws.
+            $out += [
+                '_alerts' => [['title' => 'Backup of database ent-acme-db', 'text' => 'restic is not installed on this server.', 'hint' => 'restic is not installed on the node. Install it there (apt install restic), then run the backup or the update again.']],
+                '_steps' => [
+                    ['name' => 'Pre-update backup', 'state' => 'failed', 'detail' => 'in 4s'],
+                    ['name' => 'database ent-acme-db', 'state' => 'failed', 'detail' => 'restic is not installed on this server', 'child' => true],
+                    ['name' => 'application ent-acme', 'state' => 'failed', 'detail' => 'restic is not installed on this server', 'child' => true],
+                ],
+            ];
+        }
+
+        return $out;
     }
 
     /** @return array{subject: string, preview: string, html: string, text: string} */
@@ -135,8 +157,11 @@ class EmailTemplateService
     {
         $t = $this->resolved($key);
         $brand = $this->brand();
-        $platform = $brand['sender_name'] ?: config('app.name', 'WorkSuite CloudPanel');
+        $platform = $brand['sender_name'] ?: (string) config('platform.email_name', self::PLATFORM_NAME);
         $panel = rtrim((string) (config('platform.panel_url') ?: config('app.url')), '/');
+        // Structured blocks (run summaries): never admin copy, never {{variables}}; escaped by the layout.
+        $blocks = ['steps' => array_values((array) ($vars['_steps'] ?? [])), 'alerts' => array_values((array) ($vars['_alerts'] ?? []))];
+        $vars = array_filter($vars, fn ($v, $k) => ! str_starts_with((string) $k, '_') && (is_scalar($v) || $v === null || $v instanceof \Stringable), ARRAY_FILTER_USE_BOTH);
         $vars = array_map('strval', array_replace(['platform_name' => $platform, 'user_name' => $user?->name ?? 'there', 'panel_url' => $panel], $vars));
         // A variable may hold {{panel_url}} (sample links); resolve globals inside values once.
         $vars = array_map(fn ($v) => str_replace('{{panel_url}}', $panel, $v), $vars);
@@ -148,8 +173,8 @@ class EmailTemplateService
 
         return [
             'subject' => $f['subject'], 'preview' => (string) $f['preview'],
-            'html' => $this->html($f, $details, $brand, $platform, $footer, $t['tone'], (string) config('email_templates.groups.'.$t['group'].'.name')),
-            'text' => $this->text($f, $details, $footer),
+            'html' => $this->html($f, $details, $brand, $platform, $footer, $t['tone'], (string) config('email_templates.groups.'.$t['group'].'.name'), $blocks),
+            'text' => $this->text($f, $details, $footer, $blocks),
         ];
     }
 
@@ -171,9 +196,7 @@ class EmailTemplateService
         $brand = $this->brand();
         Mail::send([], [], function ($m) use ($mail, $to, $brand) {
             $m->to($to instanceof User ? $to->email : $to)->subject($mail['subject']);
-            if ($brand['sender_name']) {
-                $m->from(config('mail.from.address'), $brand['sender_name']);
-            }
+            $m->from(config('mail.from.address'), $brand['sender_name'] ?: (string) config('platform.email_name', self::PLATFORM_NAME));
             $m->html($mail['html']);
             $m->getSymfonyMessage()->text($mail['text']);
         });
@@ -218,7 +241,7 @@ class EmailTemplateService
         }
         $roles = self::RECIPIENTS[$this->definition($key)['group']] ?? self::RECIPIENTS['default'];
         $users = User::whereIn('id', Membership::allTenants()->where('organization_id', $organizationId)
-            ->where('status', 'active')->whereIn('role', $roles)->select('user_id'))->get();
+            ->where('status', 'active')->accepted()->whereIn('role', $roles)->select('user_id'))->get();
 
         return $users->filter(fn (User $u) => $this->notify($key, $u, $vars))->count();
     }
@@ -235,70 +258,192 @@ class EmailTemplateService
         $roles = array_keys(array_filter(config('rbac.roles'), fn ($r) => ($r['scope'] ?? '') === 'platform'));
         $roles = array_merge($roles, \App\Models\Role::where('scope', 'platform')->pluck('name')->all());
         $roles = array_values(array_diff(array_unique($roles), ['viewer', 'billing']));
-        $users = User::whereIn('id', Membership::allTenants()->where('status', 'active')->whereIn('role', $roles)->select('user_id'))->get();
+        $users = User::whereIn('id', Membership::allTenants()->where('status', 'active')->accepted()->whereIn('role', $roles)->select('user_id'))->get();
 
         return $users->filter(fn (User $u) => $this->notify($key, $u, $vars))->count();
     }
 
-    /** EML-4: a 600 px table layout with inline styles, fluid down to 360 px, with a dark-mode stylesheet. */
-    private function html(array $f, array $details, array $brand, string $platform, string $footer, string $tone = 'blue', string $tag = ''): string
+    /**
+     * EML-5: WorkSuite Cloud layout. A 600 px table layout with inline styles, fluid down to 360 px:
+     * a navy header with the WorkSuite mark (four table cells, so it shows with images off), a white card,
+     * a bulletproof button (table cell with bgcolor, plus VML for Outlook), and a footer. Dark mode: the
+     * `color-scheme` meta, a prefers-color-scheme sheet and Outlook.com's [data-ogsc] hooks, with colours
+     * chosen so a client that inverts them on its own still keeps contrast.
+     */
+    private function html(array $f, array $details, array $brand, string $platform, string $footer, string $tone = 'blue', string $tag = '', array $blocks = []): string
     {
-        [$tagBg, $tagFg, $bar] = self::TONES[$tone] ?? self::TONES['blue'];
+        [, $tagFg] = self::TONES[$tone] ?? self::TONES['blue'];
         $e = fn (?string $s) => htmlspecialchars((string) $s, ENT_QUOTES | ENT_HTML5, 'UTF-8');
-        $color = preg_match('/^#[0-9a-fA-F]{6}$/', (string) $brand['color']) ? $brand['color'] : self::BRAND_DEFAULTS['color'];
+        $color = preg_match('/^#[0-9a-fA-F]{6}$/', (string) $brand['color']) && strtolower((string) $brand['color']) !== '#030712' ? $brand['color'] : self::BRAND_DEFAULTS['color'];
         $safeUrl = fn (?string $u) => $u && preg_match('#^https?://#i', $u) ? $u : null;
+        $font = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
+        $mono = 'ui-monospace,SFMono-Regular,Menlo,Consolas,monospace';
+        // The WorkSuite mark: blue 2x2, cyan left, navy centre, cyan below (brand geometry, 7 px grid).
+        $cell = fn (string $bg, int $w = 7, int $h = 7) => '<td width="'.$w.'" height="'.$h.'" style="width:'.$w.'px;height:'.$h.'px;line-height:'.$h.'px;font-size:0;background:'.$bg.'">&nbsp;</td>';
+        $mark = '<table role="presentation" cellpadding="0" cellspacing="0" style="border-collapse:collapse"><tr>'.$cell('transparent').$cell('#0A6CFF').$cell('#0A6CFF').'</tr><tr>'.$cell('#00DAF2').$cell('#001842').$cell('#0A6CFF').'</tr><tr>'.$cell('transparent').$cell('#00DAF2').$cell('transparent').'</tr></table>';
         $logo = $safeUrl($brand['logo_url'])
-            ? '<img src="'.$e($brand['logo_url']).'" alt="'.$e($platform).'" height="32" style="height:32px;border:0;display:block">'
-            : '<span style="font-size:18px;font-weight:700;color:'.$color.'">'.$e($platform).'</span>';
-        $body = implode('', array_map(fn ($p) => '<p style="margin:0 0 16px">'.nl2br($e(trim($p)), false).'</p>', preg_split('/\n\s*\n/', trim((string) $f['body'])) ?: []));
-        $rows = implode('', array_map(fn ($k, $v) => '<tr><td class="muted" style="padding:6px 0;color:#6b7280;width:40%">'.$e($k).'</td><td style="padding:6px 0;font-weight:600">'.$e($v).'</td></tr>', array_keys($details), $details));
-        $button = ($url = $safeUrl($f['button_url'])) && $f['button_label']
-            ? '<table role="presentation" cellpadding="0" cellspacing="0" style="margin:8px 0 20px"><tr><td style="border-radius:999px;background:'.$color.'"><a href="'.$e($url).'" style="display:inline-block;padding:13px 24px;color:#ffffff;text-decoration:none;font-weight:600;border-radius:999px">'.$e($f['button_label']).'</a></td></tr></table>'
+            ? '<img src="'.$e($brand['logo_url']).'" alt="'.$e($platform).'" height="28" style="height:28px;border:0;display:block">'
+            : '<table role="presentation" cellpadding="0" cellspacing="0"><tr><td style="padding-right:10px;vertical-align:middle">'.$mark.'</td><td style="vertical-align:middle;font:700 17px/1 '.$font.';color:#ffffff;letter-spacing:-0.01em">'.$e($platform).'</td></tr></table>';
+        $tagHtml = $tag !== '' ? '<span style="display:inline-block;padding:4px 10px;border-radius:999px;border:1px solid rgba(255,255,255,.18);font:600 10.5px/1 '.$mono.';letter-spacing:.12em;color:#cbd5e1"><span style="color:'.$tagFg.'">&#9679;</span>&nbsp;'.$e(strtoupper($tag)).'</span>' : '';
+        $body = implode('', array_map(fn ($p) => '<p class="tx" style="margin:0 0 16px;color:#334155">'.nl2br($e(trim($p)), false).'</p>', preg_split('/\n\s*\n/', trim((string) $f['body'])) ?: []));
+        $rows = implode('', array_map(fn ($k, $v) => '<tr><td class="mu" style="padding:9px 0;border-bottom:1px solid #e2e8f0;color:#64748b;width:40%;vertical-align:top">'.$e($k).'</td><td class="hd" style="padding:9px 0;border-bottom:1px solid #e2e8f0;font-weight:600;color:#0f172a;word-break:break-word">'.$e($v).'</td></tr>', array_keys($details), $details));
+        $url = $safeUrl($f['button_url']);
+        $button = $url && $f['button_label']
+            ? '<table role="presentation" cellpadding="0" cellspacing="0" style="margin:4px 0 8px"><tr><td align="center" bgcolor="'.$color.'" style="border-radius:12px;background:'.$color.'">'
+              .'<!--[if mso]><v:roundrect xmlns:v="urn:schemas-microsoft-com:vml" href="'.$e($url).'" style="height:48px;v-text-anchor:middle;width:240px" arcsize="25%" stroke="f" fillcolor="'.$color.'"><center style="color:#ffffff;font-family:Segoe UI,Arial,sans-serif;font-size:15px;font-weight:bold">'.$e($f['button_label']).'</center></v:roundrect><![endif]-->'
+              .'<!--[if !mso]><!--><a href="'.$e($url).'" class="btn" style="display:inline-block;padding:14px 28px;font:600 15px/20px '.$font.';color:#ffffff;text-decoration:none;border-radius:12px;background:'.$color.';mso-hide:all">'.$e($f['button_label']).'&nbsp;&rarr;</a><!--<![endif]-->'
+              .'</td></tr></table>'
             : '';
         $secondary = ($url2 = $safeUrl($f['secondary_url'])) && $f['secondary_label']
-            ? '<p style="margin:0 0 16px"><a href="'.$e($url2).'" style="color:'.$color.'">'.$e($f['secondary_label']).'</a></p>' : '';
+            ? '<p style="margin:12px 0 0"><a href="'.$e($url2).'" class="ln" style="color:'.$color.';font-weight:600;text-decoration:none">'.$e($f['secondary_label']).'</a></p>' : '';
         $code = trim((string) ($f['code'] ?? '')) !== ''
-            ? '<div style="margin:0 0 20px;padding:14px;border-radius:12px;background:#030712;color:#e5e7eb;font:500 12.5px/1.6 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre-wrap;word-break:break-word">'.$e(mb_substr(trim((string) $f['code']), 0, 2000)).'</div>' : '';
-        $eyebrow = trim((string) ($f['eyebrow'] ?? '')) !== '' ? '<div style="margin:0 0 10px;font:600 11.5px/18px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.14em;text-transform:uppercase;color:#6b7280">'.$e($f['eyebrow']).'</div>' : '';
-        $tagHtml = $tag !== '' ? '<span style="display:inline-block;padding:3px 9px;border-radius:999px;font:600 11px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.06em;background:'.$tagBg.';color:'.$tagFg.'">'.$e(strtoupper($tag)).'</span>' : '';
-        $fallback = $url ? '<p class="muted" style="margin:16px 0 0;font-size:12px;color:#6b7280">If the button does not work, copy this link into your browser:<br><a href="'.$e($url).'" style="color:'.$color.';word-break:break-all">'.$e($url).'</a></p>' : '';
+            ? '<div style="margin:0 0 20px;padding:14px 16px;border-radius:12px;background:#0b1530;color:#e2e8f0;font:500 12.5px/1.6 '.$mono.';white-space:pre-wrap;word-break:break-word">'.$e(mb_substr(trim((string) $f['code']), 0, 2000)).'</div>' : '';
+        $eyebrow = trim((string) ($f['eyebrow'] ?? '')) !== '' ? '<div class="mu" style="margin:0 0 10px;font:600 11px/18px '.$mono.';letter-spacing:.14em;text-transform:uppercase;color:'.$color.'">'.$e($f['eyebrow']).'</div>' : '';
+        $fallback = $url ? '<p class="mu" style="margin:20px 0 0;font-size:12.5px;line-height:1.55;color:#64748b">Button not working? Paste this link into your browser:<br><a href="'.$e($url).'" class="ln" style="color:'.$color.';word-break:break-all">'.$e($url).'</a></p>' : '';
+        $alerts = $this->alertsHtml($blocks['alerts'] ?? [], $e);
+        $steps = $this->stepsHtml($blocks['steps'] ?? [], $e, $font, $mono);
+        $year = date('Y');
 
         return <<<HTML
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="color-scheme" content="light dark"><meta name="supported-color-schemes" content="light dark">
+<html lang="en" xmlns:v="urn:schemas-microsoft-com:vml"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="x-apple-disable-message-reformatting"><meta name="color-scheme" content="light dark"><meta name="supported-color-schemes" content="light dark">
 <title>{$e($f['subject'])}</title>
 <style>
-  @media (max-width:620px){ .container{width:100% !important} .pad{padding:24px 20px !important} }
-  @media (prefers-color-scheme:dark){ body,.bg{background:#0b0d12 !important} .card{background:#151922 !important;color:#e5e7eb !important} .muted{color:#9ca3af !important} h1{color:#f9fafb !important} }
+  :root{color-scheme:light dark;supported-color-schemes:light dark}
+  @media (max-width:620px){ .container{width:100% !important} .pad{padding:28px 22px !important} .hpad{padding:20px 22px !important} }
+  @media (prefers-color-scheme:dark){
+    body,.bg{background:#05080f !important}
+    .card{background:#0f172a !important}
+    .hd,h1{color:#f8fafc !important}
+    .tx{color:#cbd5e1 !important}
+    .mu{color:#94a3b8 !important}
+    .dt{background:#111c33 !important}
+    .dt td{border-color:#1e293b !important}
+    .ln{color:#60a5fa !important}
+    .ft{color:#64748b !important}
+    .st td,.st th{border-color:#1e293b !important}
+    .al{background:#2a1215 !important;border-color:#f87171 !important}
+    .alh{color:#fecaca !important} .alt{color:#fde2e2 !important}
+  }
+  [data-ogsc] .card{background:#0f172a !important} [data-ogsc] .hd,[data-ogsc] h1{color:#f8fafc !important} [data-ogsc] .tx{color:#cbd5e1 !important} [data-ogsc] .mu{color:#94a3b8 !important} [data-ogsc] .dt{background:#111c33 !important}
+  [data-ogsc] .st td,[data-ogsc] .st th{border-color:#1e293b !important} [data-ogsc] .al{background:#2a1215 !important} [data-ogsc] .alh{color:#fecaca !important} [data-ogsc] .alt{color:#fde2e2 !important}
 </style></head>
-<body style="margin:0;padding:0;background:#f4f5f7">
-<div style="display:none;max-height:0;overflow:hidden;opacity:0">{$e($f['preview'])}</div>
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" class="bg" style="background:#f4f5f7"><tr><td align="center" style="padding:24px 12px">
+<body style="margin:0;padding:0;background:#eef2f7;-webkit-text-size-adjust:100%">
+<div style="display:none;max-height:0;overflow:hidden;opacity:0;mso-hide:all">{$e($f['preview'])}&#8199;&#847;&#8199;&#847;&#8199;&#847;</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" class="bg" bgcolor="#eef2f7" style="background:#eef2f7"><tr><td align="center" style="padding:28px 12px 32px">
 <table role="presentation" width="600" cellpadding="0" cellspacing="0" class="container" style="width:600px;max-width:600px">
-<tr><td class="card" style="background:#ffffff;border-radius:24px 24px 0 0;height:8px;line-height:8px;font-size:0;background-image:linear-gradient(90deg,{$bar})">&nbsp;</td></tr>
-<tr><td class="card" style="background:#ffffff;padding:28px 40px 0;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td>{$logo}</td><td align="right">{$tagHtml}</td></tr></table></td></tr>
-<tr><td class="card pad" style="background:#ffffff;border-radius:0 0 24px 24px;padding:24px 40px 32px;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.6;color:#111827">
-{$eyebrow}<h1 style="margin:0 0 16px;font-size:26px;line-height:1.2;letter-spacing:-0.02em;color:#111827">{$e($f['heading'])}</h1>
-{$body}{$code}
+<tr><td class="hpad" bgcolor="#0b1530" style="background:#0b1530;background-image:linear-gradient(135deg,#0b1530 0%,#0f2a5c 100%);border-radius:20px 20px 0 0;padding:22px 36px">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td>{$logo}</td><td align="right">{$tagHtml}</td></tr></table>
+</td></tr>
+<tr><td class="card pad" bgcolor="#ffffff" style="background:#ffffff;border-radius:0 0 20px 20px;padding:36px 36px 36px;font-family:{$font};font-size:15.5px;line-height:1.65;color:#334155;box-shadow:0 1px 2px rgba(15,23,42,.04)">
+{$eyebrow}<h1 class="hd" style="margin:0 0 14px;font:700 26px/1.25 {$font};letter-spacing:-0.02em;color:#0f172a">{$e($f['heading'])}</h1>
+{$alerts}{$body}{$steps}{$code}
 {$this->detailsTable($rows)}
-<div style="height:20px;line-height:20px;font-size:0">&nbsp;</div>{$button}{$secondary}
+<div style="height:24px;line-height:24px;font-size:0">&nbsp;</div>{$button}{$secondary}
 {$fallback}
 </td></tr>
-<tr><td class="muted" style="padding:16px 4px;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;font-size:12px;color:#6b7280">{$e($footer)}</td></tr>
+<tr><td style="padding:22px 12px 0;font-family:{$font};font-size:12px;line-height:1.6;color:#64748b;text-align:center" class="ft">
+  <div style="font-weight:600;color:#475569" class="ft">{$e($platform)}</div>
+  <div class="ft">{$e($footer)}</div>
+  <div class="ft" style="margin-top:6px">&copy; {$year} Livezen Technologies</div>
+</td></tr>
 </table></td></tr></table>
 </body></html>
 HTML;
     }
 
-    private function detailsTable(string $rows): string
+    /** Result word of a step => [label, pill background, pill text]. Light tints keep contrast when a client inverts them. */
+    private const STEP_STATES = [
+        'succeeded' => ['Succeeded', '#dcfce7', '#166534'], 'failed' => ['Failed', '#fee2e2', '#991b1b'], 'partial' => ['Partly failed', '#fef3c7', '#92400e'],
+        'rolled_back' => ['Rolled back', '#fef3c7', '#92400e'], 'cancelled' => ['Cancelled', '#e5e7eb', '#374151'], 'skipped' => ['Skipped', '#e5e7eb', '#374151'],
+        'running' => ['Running', '#dbeafe', '#1e40af'], 'pending' => ['Pending', '#e5e7eb', '#374151'], 'queued' => ['Queued', '#e5e7eb', '#374151'],
+    ];
+
+    /** What failed and how to fix it: one red box per failure, above everything else in the card. */
+    private function alertsHtml(array $alerts, callable $e): string
     {
-        return $rows ? '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:8px 0 0;padding:4px 16px;border-radius:14px;background:#f9fafb;font-size:14px">'.$rows.'</table>' : '';
+        $out = '';
+        foreach (array_slice($alerts, 0, 10) as $a) {
+            $title = trim((string) ($a['title'] ?? ''));
+            $text = trim((string) ($a['text'] ?? ''));
+            $hint = trim((string) ($a['hint'] ?? ''));
+            $out .= '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" class="al" bgcolor="#fef2f2" style="margin:0 0 12px;background:#fef2f2;border-left:4px solid #dc2626;border-radius:10px"><tr><td style="padding:14px 16px;font-size:14.5px;line-height:1.55">'
+                .'<div class="alh" style="font-weight:700;color:#991b1b">&#10007;&nbsp;'.$e(mb_substr($title, 0, 160)).'</div>'
+                .($text !== '' ? '<div class="alt" style="margin-top:4px;color:#7f1d1d;word-break:break-word">'.nl2br($e(mb_substr($text, 0, 600)), false).'</div>' : '')
+                .($hint !== '' ? '<div class="alt" style="margin-top:8px;color:#7f1d1d"><strong>How to fix:</strong> '.$e(mb_substr($hint, 0, 400)).'</div>' : '')
+                .'</td></tr></table>';
+        }
+
+        return $out !== '' ? $out.'<div style="height:8px;line-height:8px;font-size:0">&nbsp;</div>' : '';
     }
 
-    private function text(array $f, array $details, string $footer): string
+    /** The run's steps as a real table (inline styles only): step, a coloured result pill, detail. */
+    private function stepsHtml(array $steps, callable $e, string $font, string $mono): string
     {
-        $lines = [$f['heading'], '', trim((string) $f['body'])];
+        if ($steps === []) {
+            return '';
+        }
+        $th = 'text-align:left;padding:0 10px 8px 0;border-bottom:2px solid #e2e8f0;font:600 11px/1.4 '.$mono.';letter-spacing:.08em;text-transform:uppercase;color:#64748b';
+        $td = 'padding:9px 10px 9px 0;border-bottom:1px solid #e2e8f0;vertical-align:top';
+        $rows = '';
+        foreach (array_slice($steps, 0, 60) as $s) {
+            $state = (string) ($s['state'] ?? '');
+            [$label, $bg, $fg] = self::STEP_STATES[$state] ?? [ucfirst(str_replace('_', ' ', $state)), '#e5e7eb', '#374151'];
+            $child = ! empty($s['child']);
+            $rows .= '<tr>'
+                .'<td class="hd" style="'.$td.';color:#0f172a;'.($child ? 'padding-left:14px;font-weight:400' : 'font-weight:600').';word-break:break-word">'.($child ? '&#8627;&nbsp;' : '').$e(mb_substr((string) ($s['name'] ?? ''), 0, 80)).'</td>'
+                .'<td style="'.$td.';white-space:nowrap"><span style="display:inline-block;padding:2px 9px;border-radius:999px;background:'.$bg.';color:'.$fg.';font:600 12px/18px '.$font.'">'.$e($label).'</span></td>'
+                .'<td class="tx" style="'.$td.';padding-right:0;color:#334155;word-break:break-word">'.$e(mb_substr((string) ($s['detail'] ?? ''), 0, 300)).'</td>'
+                .'</tr>';
+        }
+
+        return '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" class="st" style="margin:0 0 20px;border-collapse:collapse;font-size:13.5px;line-height:1.5">'
+            .'<tr><th class="mu" style="'.$th.';width:38%">Step</th><th class="mu" style="'.$th.'">Result</th><th class="mu" style="'.$th.';padding-right:0">Detail</th></tr>'
+            .$rows.'</table>';
+    }
+
+    /** The same blocks as plain text (the text/plain part). */
+    private function blocksText(array $blocks): array
+    {
+        $alerts = array_map(function ($a) {
+            $hint = trim((string) ($a['hint'] ?? ''));
+
+            return '✗ '.trim((string) ($a['title'] ?? '')).': '.trim((string) ($a['text'] ?? '')).($hint !== '' ? "\n  How to fix: ".$hint : '');
+        }, array_slice($blocks['alerts'] ?? [], 0, 10));
+        $steps = array_slice($blocks['steps'] ?? [], 0, 60);
+        $table = '';
+        if ($steps !== []) {
+            $name = fn ($s) => (! empty($s['child']) ? '  ' : '').mb_substr((string) ($s['name'] ?? ''), 0, 60);
+            $w = max(12, ...array_map(fn ($s) => mb_strlen($name($s)), $steps));
+            $pad = fn (string $v, int $n) => $v.str_repeat(' ', max(1, $n - mb_strlen($v)));
+            $table = implode("\n", array_merge([$pad('STEP', $w + 2).$pad('RESULT', 15).'DETAIL'], array_map(
+                fn ($s) => rtrim($pad($name($s), $w + 2).$pad(self::STEP_STATES[(string) ($s['state'] ?? '')][0] ?? (string) ($s['state'] ?? ''), 15).preg_replace('/\s+/', ' ', mb_substr((string) ($s['detail'] ?? ''), 0, 300))),
+                $steps,
+            )));
+        }
+
+        return [implode("\n\n", $alerts), $table];
+    }
+
+    private function detailsTable(string $rows): string
+    {
+        return $rows ? '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" class="dt" bgcolor="#f8fafc" style="margin:8px 0 0;padding:6px 18px;border-radius:14px;background:#f8fafc;font-size:14px">'.$rows.'</table>' : '';
+    }
+
+    private function text(array $f, array $details, string $footer, array $blocks = []): string
+    {
+        [$alerts, $steps] = $this->blocksText($blocks);
+        $lines = [$f['heading'], ''];
+        if ($alerts !== '') {
+            $lines[] = $alerts;
+            $lines[] = '';
+        }
+        $lines[] = trim((string) $f['body']);
+        if ($steps !== '') {
+            $lines[] = '';
+            $lines[] = $steps;
+        }
         if (trim((string) ($f['code'] ?? '')) !== '') {
             $lines[] = '';
             $lines[] = trim((string) $f['code']);

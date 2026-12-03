@@ -37,7 +37,13 @@ class AgentController extends Controller
             'cron_results' => 'nullable|array|max:500', 'cron_results.*.job_id' => 'required|string|max:64', 'cron_results.*.exit_code' => 'nullable|integer',
             'cron_results.*.output' => 'nullable|string|max:70000', 'cron_results.*.started_at' => 'required|date', 'cron_results.*.finished_at' => 'nullable|date',
             'cron_results.*.duration_ms' => 'nullable|integer', 'cron_results.*.timed_out' => 'nullable|boolean',
+            'ssh_events' => 'nullable|array|max:500', 'ssh_events.*' => 'array',
         ]);
+        // SSH access (docs/ssh-access/PLAN.md §11): events the agent wrote to its date-named log, copied to the panel.
+        if (! empty($data['ssh_events'])) {
+            app(\App\Services\SshAccessService::class)->ingestAgentEvents($request->attributes->get('agent')->server, $data['ssh_events']);
+        }
+        unset($data['ssh_events']);
         // CRON: runs the server made on its own while the panel was unreachable.
         if (! empty($data['cron_results'])) {
             app(\App\Services\ScheduledJobService::class)->recordRunnerResults($request->attributes->get('agent')->server, $data['cron_results']);

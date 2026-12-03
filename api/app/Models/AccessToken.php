@@ -12,7 +12,16 @@ class AccessToken extends PersonalAccessToken
 
     protected $table = 'access_tokens';
 
-    protected $hidden = ['token'];
+    protected $hidden = ['token', 'oneauth_access_token'];
+
+    protected function casts(): array
+    {
+        return parent::casts() + [
+            // The person's OneAuth access token (invite wizard look-up, D17): encrypted at rest, never serialised.
+            'oneauth_access_token' => 'encrypted',
+            'oneauth_token_expires_at' => 'datetime',
+        ];
+    }
 
     /**
      * Sanctum looks a "id|secret" token up by its id. Ids here are UUIDs, so an id that is

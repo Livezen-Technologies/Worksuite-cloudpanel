@@ -24,6 +24,20 @@ return [
         'host' => env('SSH_GATEWAY_HOST', parse_url((string) env('PANEL_URL', env('APP_URL', 'http://localhost')), PHP_URL_HOST) ?: 'localhost'),
         'port' => (int) env('SSH_GATEWAY_PORT', 2222),
     ],
+    // SSH Access Management phase 2 (docs/ssh-access/PLAN.md §10): the OpenSSH user CA and node enforcement.
+    // Off by default: with `enforce` off the panel behaves as in phase 1 (records only, no certificate, no agent
+    // command). With it on, external SSH / SFTP grants need a node that confirmed `ssh.configure`, the agent creates
+    // one Unix account per grant and kills it at the end, and certificates are issued after an MFA step-up.
+    'ssh_access' => [
+        'enforce' => (bool) env('SSH_ACCESS_ENFORCE', false),
+        // Key-encryption key for the CA private key ("base64:" + 32 random bytes). Not APP_KEY. Missing = no CA, so
+        // no certificate is ever issued (fail closed).
+        'ca_kek' => env('SSH_CA_KEK'),
+        // Seconds the agent has to confirm a revoke before the grant shows "revocation unconfirmed" and an alert fires.
+        'revoke_confirm_seconds' => (int) env('SSH_REVOKE_CONFIRM_SECONDS', 120),
+        // The forced command for "restricted monitoring" accounts; the agent installs it.
+        'monitoring_command' => '/usr/local/sbin/ws-monitor',
+    ],
     'terminal' => [
         // Fixed shell list (first entry is used); the agent enforces its own list too.
         'shells' => array_values(array_filter(explode(',', env('TERMINAL_SHELLS', '/bin/sh')))),

@@ -43,6 +43,9 @@ class DeploymentService implements HandlesCommandResults
         if ($app->server_id && $app->server?->maintenance) {
             throw ApiException::conflict("Server {$app->server->name} is in maintenance mode; deployments are blocked.");
         }
+        if ($app->project_id && ($project = \App\Models\Project::allTenants()->find($app->project_id))) {
+            app(ProjectQuotaService::class)->assert($project, $app);
+        }
         $customer = $app->kind === 'customer';
         if (! $release && $this->builds->needsBuild($app)) {
             $this->builds->assertWithinMinutes($app);
@@ -202,7 +205,7 @@ class DeploymentService implements HandlesCommandResults
         $image = $pushed ? $out['repo_digest'] : $command->payload['image_tag'];
         $commit = isset($out['commit']) ? substr((string) $out['commit'], 0, 12) : null;
         $deployment->update(['image' => $image, 'image_digest' => $out['digest'] ?? null]);
-        $app->update(['image' => $image]);
+        $app->update(['image' => $image] + (! empty($out['commit']) ? ['source' => array_merge((array) $app->source, ['built_commit' => (string) $out['commit']])] : []));
         $this->phase($job, 'built', ['pushed' => $pushed, 'commit' => $out['commit'] ?? null]);
         if ($customer) {
             $this->jobs->stage($job, 'build', 'succeeded', 'Built '.$command->payload['image_tag'].($commit ? " from {$commit}" : '').$this->cacheNote($deployment));
@@ -319,6 +322,12 @@ class DeploymentService implements HandlesCommandResults
             if ($server->maintenance) {
                 throw ApiException::conflict("Server {$server->name} is in maintenance mode; deployments are blocked.");
             }
+            if ($server->deploy_lock) {
+                throw ApiException::conflict("Deployments to server {$server->name} are locked.");
+            }
+            if ($server->status === 'offline') {
+                throw ApiException::conflict("Server {$server->name} is offline, so the app cannot be deployed to it. Bring it back or move the app.");
+            }
 
             return $server;
         }
@@ -331,25 +340,44 @@ class DeploymentService implements HandlesCommandResults
     private function dispatchDeploy(Deployment $deployment, Application $app, Server $server, array $config, Job $job): void
     {
         $old = Container::where('application_id', $app->id)->get();
-        $blueGreen = in_array($deployment->strategy, ['blue_green', 'rolling'], true) && $old->isNotEmpty();
+        // XNODE-3: an app the ingress reaches over this node's public IP publishes its port on the
+        // host at a fixed number, which two containers cannot share: it is always replaced in place.
+        $edgeRouted = EdgeRoutingService::offIngress($server) && ($config['port'] ?? $app->port);
+        $blueGreen = ! $edgeRouted && in_array($deployment->strategy, ['blue_green', 'rolling'], true) && $old->isNotEmpty();
         $name = $blueGreen ? $app->containerName().'-'.substr($deployment->id, 0, 6) : $app->containerName();
 
         $input = [
             'name' => $name,
             'image' => $config['image'],
             'env' => $config['env_encrypted'] ? json_decode(Crypt::decryptString($config['env_encrypted']), true) : [],
-            'ports' => [],
+            // XNODE-3b: with backend TLS the node's ws-edge-tls terminator publishes the port instead.
+            'ports' => $edgeRouted && ! EdgeRoutingService::tlsEnabled() ? [['container_port' => (int) ($config['port'] ?? $app->port), 'host_port' => app(EdgeRoutingService::class)->port($app)]] : [],
             'restart_policy' => ($config['auto_restart'] ?? true) ? 'unless-stopped' : 'no',
             'read_only_rootfs' => false,
             'memory_mb' => $config['memory_mb'] ?? null,
             'cpus' => $config['cpus'] ?? null,
             'networks' => $this->networks($app),
-            'mounts' => ! empty($config['volume_path']) ? [['type' => 'volume', 'source' => 'app-'.$app->name.'-data', 'target' => $config['volume_path']]] : [],
+            'mounts' => array_merge(
+                ! empty($config['volume_path']) ? [['type' => 'volume', 'source' => 'app-'.$app->name.'-data', 'target' => $config['volume_path']]] : [],
+                // Extra named volumes, which apps may share (an enterprise app and its worker).
+                array_map(fn ($m) => ['type' => 'volume', 'source' => (string) $m['source'], 'target' => (string) $m['target']], (array) ($app->source['mounts'] ?? [])),
+            ),
             'labels' => ['io.dockermgr.app' => $app->id, 'io.dockermgr.deployment' => $deployment->id],
             'pull' => $config['pull'] ?? 'always',
         ];
         if (! empty($config['registry_auth'])) {
             $input['registry_auth'] = $config['registry_auth'];
+        }
+        // A command other than the image default (one image, several roles: app, worker).
+        if (! empty($app->source['cmd'])) {
+            $input['cmd'] = array_values((array) $app->source['cmd']);
+        }
+        if (! empty($app->source['pull'])) {
+            $input['pull'] = (string) $app->source['pull'];
+        }
+        // Capabilities a catalogue app needs back from the secure defaults (only ContainerSpec::SAFE_CAPS).
+        if (! empty($app->source['cap_add'])) {
+            $input['cap_add'] = array_values((array) $app->source['cap_add']);
         }
         $spec = ContainerSpec::build($input, $app->organization, TraefikLabels::for($app, $config['port'] ?? null));
 
@@ -363,6 +391,11 @@ class DeploymentService implements HandlesCommandResults
             'server_id' => $server->id, 'application_id' => $app->id, 'name' => $name, 'image' => $spec['image'],
             'state' => 'creating', 'spec' => ContainerSpec::redact($spec), 'labels' => (array) $spec['labels'],
         ]);
+        if ($edgeRouted) {
+            // XNODE-3: filter the host port to the ingress IPs before the container publishes it.
+            app(EdgeRoutingService::class)->syncFirewall($server, true, $job);
+            app(EdgeTlsService::class)->syncNode($server);
+        }
         $this->bus->dispatch($server, 'container.create', $spec, $job);
         $job->update(['payload' => array_merge($job->payload ?? [], ['container_name' => $name, 'replaces' => $blueGreen ? $old->pluck('id')->all() : []])]);
         $app->update(['status' => 'deploying']);
@@ -521,7 +554,9 @@ class DeploymentService implements HandlesCommandResults
         });
         $deployment->refresh();
         // EML: a pull-request preview gets "Preview ready" with its address instead of the usual note.
-        if ($deployment->source === 'preview') {
+        if (EnterpriseRunReportService::ownsApplication($app->id)) {
+            // ENT-MAIL: an Enterprise container is reported once, in the run's summary (EnterpriseRunReportService).
+        } elseif ($deployment->source === 'preview') {
             app(EmailTemplateService::class)->notifyOrganization($app->organization_id, 'preview_ready', [
                 'app' => $app->name, 'branch' => (string) ($app->source['branch'] ?? $app->environmentModel?->branch ?? ''), 'url' => (string) $this->primaryUrl($app),
             ]);
@@ -590,6 +625,9 @@ class DeploymentService implements HandlesCommandResults
 
     private function notifyFailed(Application $app, string $stage, string $error): void
     {
+        if (EnterpriseRunReportService::ownsApplication($app->id)) {
+            return; // ENT-MAIL: in the Enterprise run's summary instead
+        }
         app(EmailTemplateService::class)->notifyOrganization($app->organization_id, 'deploy_failed', [
             'app' => $app->name, 'stage' => $stage, 'error' => $error,
             'deployment_url' => rtrim((string) (config('platform.panel_url') ?: config('app.url')), '/').'/admin/apps/'.$app->id,
@@ -725,8 +763,8 @@ class DeploymentService implements HandlesCommandResults
             'volume_path' => $app->volume_path,
             'strategy' => $app->strategy,
             'auto_restart' => $app->auto_restart,
-            'memory_mb' => $plan?->ram_mb,
-            'cpus' => $plan?->vcpu,
+            'memory_mb' => $app->memory_limit_mb ?? $plan?->ram_mb,
+            'cpus' => $app->cpu_limit ?? $plan?->vcpu,
             'env_keys' => array_keys($env),
             'env_encrypted' => $env ? Crypt::encryptString(json_encode($env)) : null,
             'env_warnings' => $warnings,

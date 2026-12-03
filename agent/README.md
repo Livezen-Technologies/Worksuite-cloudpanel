@@ -39,6 +39,8 @@ It detects the arch, downloads `<url>/agent/v1/download/dockermgr-agent-linux-<a
 | `agent rollback [--binary P]` | Restore `<binary>.old` after an update. |
 | `agent version` | Print version. |
 
+Signed releases: `go run ./cmd/release-sign keygen|sign|verify` on the operator's own machine (docs/devops-agent/AGENT-SIGNING.md). The heartbeat inventory also carries `restart_count`, `exit_code`, `oom_killed`, `started_at`, `finished_at` per container (1c).
+
 Config path: `--config`, else `$DOCKERMGR_AGENT_CONFIG`, else `/etc/dockermgr/agent.json`.
 Fields: `panel_url, server_id, agent_secret, hmac_key, heartbeat_interval, ca_file,
 state_dir (/var/lib/dockermgr), policy_path (/etc/dockermgr/policy.json), docker_socket,
@@ -106,6 +108,7 @@ A malformed policy file fails closed (all commands refused). Reloaded on change.
 | `backup.test` | `{repository, snapshot?, env?, engine?, check?}` — restore into `<state_dir>/tmp/test-*`, count files, validate dump magic (`PGDMP`, `REDIS`, gzip, SQL), optional `restic check`, remove scratch; output `{files, bytes, dump_valid?, check?}` |
 | `backup.export` | `{repository, snapshot?, path? (/), env?, upload{url (http/https), method PUT\|POST, headers?}}` — `restic dump --archive=tar` → gzip into a temp file → upload with Content-Length (S3 presigned PUT or the panel's signed URL); output `{bytes, sha256, format}` |
 | `mesh.apply` | `{address, listen_port?, peers[{public_key, endpoint?, allowed_ips[], keepalive?}], dns?{zone, image, records[{name, ip}]}, down?}` — PNET: WireGuard `dmp0` (key generated and kept in `state/wireguard/private.key`, 0600; config in `/etc/wireguard/dmp0.conf`; `wg-quick up` first, `wg syncconf` after) and the `dmp-coredns` container on the mesh address. `container_subnet` + `container_supernet` create the `dmp-mesh` Docker network, enable IP forwarding and add a DOCKER-USER accept from the mesh; `open_port` allows the UDP port in UFW/firewalld when active; `ssh_lock{port, allow[], confirm_within_seconds}` loads the `dockermgr_mesh` nftables table (SSH only from the mesh and `allow`) and removes it unless `mesh.confirm` arrives in time. Returns `public_key`, `port_opened`. Needs `wireguard-tools`. |
+| `edge.ports` | `{rules[{port, allow[]}], dry_run?}` — XNODE-3 (agent 1.37.0+): the `dockermgr_edge` nftables table, hooked at prerouting -150 (before Docker's DNAT, so it matches the published host port that UFW and DOCKER-USER cannot), accepts each port only from its `allow` addresses (the ingress/edge IPs) and drops the rest; checked with `nft --check` then loaded atomically. An empty `rules` deletes the table. Refuses when nft is missing. Not persisted across reboot: the panel re-sends it on the next deploy or proxy push. |
 | `mesh.confirm` | `{}` — keeps an SSH lock (cancels its rollback) |
 | `mesh.status` | `{}` — `wg show dmp0 dump`: each peer's last handshake and rx/tx bytes |
 | `proxy.config` | `{files{"<name>.yml": yaml}, prune_prefix?, secrets?{NAME: value}}` — atomic writes into `proxy_config_dir` (default `/etc/dockermgr/traefik/dynamic`), removes stale `<prefix>*.yml`, secrets → `../secrets/NAME` (0600) for Traefik `NAME_FILE` |
@@ -121,6 +124,8 @@ environment, never argv (mongodump is the exception: `--password=`).
 | `image.build` | `{repo, ref? (main), dockerfile_path? (Dockerfile), context? (.), build_args?{}, labels?{}, git_auth?{token, username?}, image_tag, push?{registry, username, password}}` → output `{image, image_id, digest, repo_digest?, commit, log[]}` |
 | `image.scan` | `{image}` → output `{image, scanner: "trivy", total, counts{critical,high,…}, vulnerabilities[{id, package, installed, fixed?, severity, title?, target}] (≤1000, worst first)}` |
 | `container.healthcheck` | `{container_id, port?, path? (/), timeout_s? (60, ≤900), interval_s? (2), log_lines? (50)}` → output `{healthy, method: docker\|http\|running, url?, status?}`; on failure `{healthy:false, reason, logs}` |
+| `host.disk_usage` | `{roots? (subset of /var/backups, /var/lib/docker, /var/log, /opt, /srv, /var/www, /home, /tmp), depth? (1–3, 2), top? (≤50, 15)}` → output `{roots[{root, total_mb, largest[{path, size_mb}], entries, truncated}]}`. DEVOPS 1c, read only: sizes only, one filesystem, no symlinks, ≤2 min and 2 million entries per call |
+| `app.probe` | `{container, probe}` (strict: no other field) → `docker exec -u <fixed user> -w <fixed dir> <container> <fixed argv>` from the compiled-in catalogue (`worksuite.migrate_pending`, `worksuite.enterprise_status`, `php.version`); output `{probe, exit_code, output (last 64 KB), duration_ms, timed_out?}`. DEVOPS 1c, read only |
 
 ### Builds, scans and health checks
 

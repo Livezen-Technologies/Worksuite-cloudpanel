@@ -31,6 +31,11 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->prepend(\App\Http\Middleware\AssignRequestId::class);
+        // Proxies in front of the panel (Traefik, nginx) whose X-Forwarded-For is believed, so
+        // request()->ip() is the real client. Only these: anything else could spoof an address.
+        if ($trusted = array_values(array_filter(array_map('trim', explode(',', (string) env('TRUSTED_PROXIES', '')))))) {
+            $middleware->trustProxies(at: $trusted);
+        }
         $middleware->append(\App\Http\Middleware\SecurityHeaders::class);
         $middleware->alias([
             'tenant' => \App\Http\Middleware\SetTenant::class,
@@ -40,6 +45,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'agent' => \App\Http\Middleware\AuthenticateAgent::class,
             'partner' => \App\Http\Middleware\AuthenticatePartner::class,
             'admin.network' => \App\Http\Middleware\AdminNetwork::class,
+            'project.role' => \App\Http\Middleware\ProjectRole::class,
         ]);
         $middleware->redirectGuestsTo(fn () => null);
         $middleware->trimStrings(except: ['yaml', 'source.compose', 'compose_yaml', 'password', 'value']);
@@ -51,7 +57,7 @@ return Application::configure(basePath: dirname(__DIR__))
                 'message' => $message,
                 'fields' => (object) $fields,
                 'request_id' => $request->attributes->get('request_id'),
-            ], $extra)], $status, $status === 429 ? ['Retry-After' => 60] : []);
+            ], $extra)], $status, $status === 429 ? ['Retry-After' => is_int($extra['retry_after'] ?? null) ? max(1, $extra['retry_after']) : 60] : []);
         };
 
         $exceptions->shouldRenderJsonWhen(fn (Request $request) => $request->is('api/*', 'agent/*', 'partner/*') || $request->expectsJson());

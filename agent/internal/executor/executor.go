@@ -31,7 +31,7 @@ var Types = map[string]bool{
 	"container.start": true, "container.stop": true, "container.restart": true,
 	"container.pause": true, "container.unpause": true, "container.remove": true,
 	"container.create": true, "vps.create": true, "swarm.init": true, "swarm.join": true, "swarm.leave": true, "swarm.inspect": true, "swarm.node_update": true, "swarm.service_scale": true, "swarm.service_create": true, "swarm.service_image": true, "swarm.service_remove": true, "swarm.secret_create": true, "swarm.secret_remove": true, "container.logs": true, "container.prune": true,
-	"image.pull": true, "image.remove": true, "image.prune": true, "server.cleanup": true, "mesh.apply": true, "mesh.status": true, "mesh.confirm": true, "tunnel.lockdown": true,
+	"image.pull": true, "image.remove": true, "image.prune": true, "server.cleanup": true, "mesh.apply": true, "mesh.status": true, "mesh.confirm": true, "tunnel.lockdown": true, "vpn.apply": true, "vpn.status": true,
 	"network.create": true, "network.remove": true,
 	"network.connect": true, "network.disconnect": true,
 	"volume.create": true, "volume.remove": true,
@@ -41,16 +41,20 @@ var Types = map[string]bool{
 	"agent.update": true, "agent.restart": true,
 	"terminal.open": true,
 	"image.build":   true, "image.scan": true, "container.healthcheck": true,
-	"firewall.apply": true, "firewall.confirm": true,
+	"firewall.apply": true, "firewall.confirm": true, "edge.ports": true,
 	"fs.list": true, "fs.read": true, "fs.write": true, "fs.mkdir": true,
 	"fs.rename": true, "fs.delete": true, "fs.upload": true, "fs.download": true,
 	"fs.copy": true, "fs.move": true, "fs.compress": true, "fs.extract": true,
 	"fs.trash": true, "fs.trash_list": true, "fs.trash_restore": true, "fs.trash_purge": true,
 	"fs.chmod": true, "fs.chown": true, "fs.search": true, "fs.scan": true,
 	"fs.history_list": true, "fs.history_read": true, "fs.history_restore": true,
-	"crowdsec.apply": true, "crowdsec.alerts": true, "fim.baseline": true, "fim.check": true, "egress.apply": true, "wp.cli": true, "wp.inventory": true, "wp.copy_tables": true, "wp.drop_tables": true, "cron.exec": true, "cron.stop": true, "cron.schedule": true, "mail.import": true, "mail.certs": true, "migrate.fetch": true, "migrate.inspect": true, "migrate.extract": true, "migrate.import_db": true, "migrate.cleanup": true, "av.realtime": true, "av.events": true,
+	"crowdsec.apply": true, "crowdsec.alerts": true, "crowdsec.decisions": true, "fim.baseline": true, "fim.check": true, "egress.apply": true, "wp.cli": true, "wp.inventory": true, "wp.copy_tables": true, "wp.drop_tables": true, "cron.exec": true, "cron.stop": true, "cron.schedule": true, "mail.import": true, "mail.certs": true, "migrate.fetch": true, "migrate.inspect": true, "migrate.extract": true, "migrate.import_db": true, "migrate.cleanup": true, "av.realtime": true, "av.events": true,
 	"svc.list": true, "svc.action": true, "svc.install": true, "svc.create": true, "svc.delete": true, "svc.logs": true,
 	"av.scan": true, "av.quarantine": true, "av.restore": true, "av.delete": true,
+	// DEVOPS phase 1c: read only (devops.go).
+	"host.disk_usage": true, "app.probe": true,
+	// SSH access (sshaccess.go): CA trust, one account per grant, revoke = lock + end sessions.
+	"ssh.configure": true, "ssh.grant": true, "ssh.revoke": true,
 }
 
 // Reporter sends a command result to the panel.
@@ -111,6 +115,10 @@ type Executor struct {
 	VolumeRoot func(ctx context.Context, name string) (string, error)
 	// Terminal enables terminal.open (nil = disabled).
 	Terminal *TerminalConfig
+	// SSHRoot prefixes the system paths ssh.* writes (tests; default "/").
+	SSHRoot string
+	// SSHLogDir holds the date-named SSH access logs (default SSHLogDirDefault).
+	SSHLogDir string
 	// Restart re-execs the agent; called after the result is reported.
 	Restart func()
 	Now     func() time.Time

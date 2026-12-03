@@ -85,6 +85,8 @@ func newAgent(cfg *config.Config, binary string, logger *log.Logger) (*agent, er
 		ClamAVContainer:   cfg.ClamAVContainer,
 		Log:               logger,
 	}
+	// XNODE-3: after a reboot Docker republishes ports at once; put the edge-port filter back first.
+	ex.RestoreEdgePorts(context.Background())
 	ex.Terminal = &executor.TerminalConfig{RelayURL: cfg.RelayURL, Secret: cfg.AgentSecret, Shells: cfg.TerminalShells,
 		TLS: func() *tls.Config { return tlsCfg }}
 	return &agent{cfg: cfg, client: client, docker: dc, sampler: &stats.Sampler{}, exec: ex, log: logger,
@@ -164,13 +166,14 @@ func (a *agent) cronRunnerLoop(ctx context.Context) {
 		case now := <-t.C:
 			down := now.Sub(time.Unix(a.lastContact.Load(), 0)) > executor.RunnerGrace
 			a.exec.CronRunnerTick(ctx, now, down)
+			a.exec.SshTick(ctx, now) // SSH access dead-man expiry, sign-ins, log retention
 		}
 	}
 }
 
 func (a *agent) beat(ctx context.Context) error {
 	req := protocol.HeartbeatRequest{AgentVersion: version, Stats: a.sampler.Sample()}
-	ictx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	ictx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	inv, err := stats.CollectInventory(ictx, a.docker)
 	cancel()
 	if err != nil {
@@ -182,6 +185,10 @@ func (a *agent) beat(ctx context.Context) error {
 	if len(results) > 0 {
 		req.CronResults = results
 	}
+	sshEvents, sshDelivered := a.exec.SshOutbox()
+	if len(sshEvents) > 0 {
+		req.SshEvents = sshEvents
+	}
 	hctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	resp, err := a.client.Heartbeat(hctx, req)
@@ -190,6 +197,7 @@ func (a *agent) beat(ctx context.Context) error {
 	}
 	a.lastContact.Store(time.Now().Unix())
 	delivered()
+	sshDelivered()
 	a.clearUpdateMarker()
 	if resp.RelayURL != "" {
 		a.advertisedRelay.Store(resp.RelayURL)

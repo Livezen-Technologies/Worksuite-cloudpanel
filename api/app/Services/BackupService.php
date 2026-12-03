@@ -43,7 +43,7 @@ class BackupService implements HandlesCommandResults
                     throw ApiException::conflict('This app has not been deployed yet, so there is nothing to back up.');
                 }
 
-                return [$app->server, ["/var/lib/docker/volumes/app-{$app->name}-data/_data"], $app->id, null];
+                return [$app->server, self::appPaths($app), $app->id, null];
             })(),
             'volume' => (function () use ($id) {
                 $volume = Volume::findOrFail($id);
@@ -58,6 +58,22 @@ class BackupService implements HandlesCommandResults
             'server' => [Server::findOrFail($id), ['/srv/dockermgr'], null, null],
             default => throw ApiException::validation(['target_type' => ['Unknown backup target.']]),
         };
+    }
+
+    /**
+     * The host paths of an application's data: its named volume mounts (source.mounts, e.g. an enterprise
+     * deployment's ent-<slug>-writable / -uploads) when it has them, else the default app-<name>-data volume.
+     *
+     * @return string[]
+     */
+    public static function appPaths(Application $app): array
+    {
+        $named = collect((array) (($app->source ?? [])['mounts'] ?? []))
+            ->map(fn ($m) => is_array($m) ? (string) ($m['source'] ?? '') : '')
+            ->filter(fn ($s) => preg_match('/^[A-Za-z0-9][A-Za-z0-9_.-]*$/', $s))
+            ->map(fn ($s) => "/var/lib/docker/volumes/{$s}/_data")->unique()->values()->all();
+
+        return $named ?: ["/var/lib/docker/volumes/app-{$app->name}-data/_data"];
     }
 
     /** BAK-002: an application-consistent dump through `docker exec` into the DB container. */
@@ -89,8 +105,14 @@ class BackupService implements HandlesCommandResults
 
     public function run(?BackupPolicy $policy, string $targetType, ?string $targetId, string $trigger = 'manual', array $jobPayload = []): BackupJob
     {
+        if ($policy?->method === 'external') {
+            throw ApiException::conflict('This policy is run by a job outside the panel, which reports each run here. It cannot be started from the panel.');
+        }
         $targetType = $policy?->target_type ?? $targetType;
         $targetId = $policy?->target_id ?? $targetId;
+        if ($targetType === 'project') {
+            return app(ProjectBackupService::class)->backup(\App\Models\Project::findOrFail($targetId), $trigger, $policy);
+        }
         [$server, $paths, $applicationId, $dump] = $this->target($targetType, $targetId);
         $job = $this->jobs->create('backup', $dump ? ['dump', 'snapshot', 'retention', 'verify'] : ['snapshot', 'retention', 'verify'], null, $jobPayload + ['paths' => $paths]);
         $backup = BackupJob::create([
@@ -139,6 +161,9 @@ class BackupService implements HandlesCommandResults
      */
     public function restore(BackupArtifact $artifact, ?string $userId, bool $freshBackupFirst, array $options = []): RestoreJob
     {
+        if (BackupPolicy::allTenants()->whereKey($artifact->backup_policy_id)->value('method') === 'external') {
+            throw ApiException::conflict('This backup was made by a job outside the panel. Restore it from its destination ('.$artifact->repository.').');
+        }
         $source = $artifact->backupJob;
         $hasDump = $source->target_type === 'database';
         $scope = $options['scope'] ?? 'everything';
@@ -202,6 +227,9 @@ class BackupService implements HandlesCommandResults
     /** BAK-005: restore the latest (or given) snapshot into a scratch dir on the agent and validate it. */
     public function restoreTest(BackupArtifact $artifact, ?string $userId = null): Job
     {
+        if (BackupPolicy::allTenants()->whereKey($artifact->backup_policy_id)->value('method') === 'external') {
+            throw ApiException::conflict('This backup was made by a job outside the panel. Restore it from its destination ('.$artifact->repository.').');
+        }
         $source = $artifact->backupJob;
         $server = Server::findOrFail($source->server_id);
         $dest = $this->destination($source->policy, $artifact->organization_id);
@@ -269,6 +297,9 @@ class BackupService implements HandlesCommandResults
 
     public function export(BackupArtifact $artifact, ?string $userId = null): Job
     {
+        if (BackupPolicy::allTenants()->whereKey($artifact->backup_policy_id)->value('method') === 'external') {
+            throw ApiException::conflict('This backup was made by a job outside the panel. Restore it from its destination ('.$artifact->repository.').');
+        }
         $source = $artifact->backupJob;
         $server = Server::findOrFail($source->server_id);
         $dest = $this->destination($source->policy, $artifact->organization_id);
@@ -391,10 +422,13 @@ class BackupService implements HandlesCommandResults
         }
     }
 
-    private function notifyFailed(BackupJob $backup, string $error): void
+    private function notifyFailed(BackupJob $backup, string $error, ?string $label = null): void
     {
+        if (EnterpriseRunReportService::ownsBackup($backup)) {
+            return; // ENT-MAIL: one summary for the whole backup set of an Enterprise deployment
+        }
         app(\App\Services\EmailTemplateService::class)->notifyOrganization($backup->organization_id, 'backup_failed', [
-            'target' => $this->label($backup->target_type, $backup->target_id), 'error' => $error,
+            'target' => $label ?? $this->label($backup->target_type, $backup->target_id), 'error' => $error,
             'time' => now()->toDayDateTimeString().' UTC',
         ]);
     }
@@ -629,11 +663,50 @@ class BackupService implements HandlesCommandResults
         ];
     }
 
+    /**
+     * Records one run of a policy whose backups are made outside the panel (method "external"),
+     * e.g. a host cron job that dumps database containers to an SFTP server. Each item becomes an
+     * artifact so the run shows in the Backup manager with its size and checksum.
+     *
+     * @param  array<int, array{name: string, bytes: int, sha256: string, location: string}>  $items
+     */
+    public function recordExternal(BackupPolicy $policy, string $status, ?string $error, \DateTimeInterface $startedAt, array $items, ?string $serverId = null, ?string $log = null): BackupJob
+    {
+        if ($policy->method !== 'external') {
+            throw ApiException::conflict('Only an external policy can record runs made outside the panel.');
+        }
+        $status = $status === 'succeeded' ? 'succeeded' : 'failed';
+        $serverId ??= $policy->target_type === 'server' ? $policy->target_id : null;
+        $backup = BackupJob::create([
+            'backup_policy_id' => $policy->id, 'server_id' => $serverId, 'target_type' => $policy->target_type, 'target_id' => $policy->target_id,
+            'trigger' => 'schedule', 'kind' => 'backup', 'status' => $status, 'error' => $status === 'failed' ? ($error ?: 'The external job reported a failure.') : null,
+            'started_at' => $startedAt, 'finished_at' => now(),
+            'log' => $log !== null ? mb_substr($log, -60000) : null,
+        ]);
+        if ($status === 'failed') {
+            $this->notifyFailed($backup, (string) $backup->error, $policy->name);
+        }
+        if ($status === 'succeeded') {
+            foreach ($items as $item) {
+                BackupArtifact::create([
+                    'backup_job_id' => $backup->id, 'backup_policy_id' => $policy->id,
+                    'snapshot_id' => $item['name'], 'repository' => $item['location'],
+                    'size_mb' => round($item['bytes'] / 1048576, 2), 'checksum' => $item['sha256'],
+                    'verified' => true, 'verified_at' => now(), 'verify_message' => 'Uploaded by the external job; size matched at the destination',
+                    'encrypted' => false, 'dump_engine' => 'sql', 'expires_at' => now()->addDays($policy->retention_days ?: 30),
+                ]);
+            }
+        }
+        $policy->forceFill(['last_run_at' => now(), 'last_status' => $status])->saveQuietly();
+
+        return $backup;
+    }
+
     /** BKM-004: run every policy that missed its last scheduled time, or whose last run failed. */
     public function runAll(string $which): array
     {
         $started = [];
-        foreach (BackupPolicy::where('enabled', true)->get() as $policy) {
+        foreach (BackupPolicy::where('enabled', true)->where('method', '!=', 'external')->get() as $policy) {
             $due = $which === 'due' && \Cron\CronExpression::isValidExpression($policy->schedule)
                 && (! $policy->last_run_at || $policy->last_run_at->lt((new \Cron\CronExpression($policy->schedule))->getPreviousRunDate(now(), 0, true)));
             $failed = $which === 'failed' && $policy->last_status === 'failed';
@@ -674,14 +747,14 @@ class BackupService implements HandlesCommandResults
 
     public function dueSchedules(): \Illuminate\Support\Collection
     {
-        return BackupPolicy::allTenants()->where('enabled', true)->get()
+        return BackupPolicy::allTenants()->where('enabled', true)->where('method', '!=', 'external')->get()
             ->filter(fn (BackupPolicy $p) => (new \Cron\CronExpression($p->schedule))->isDue(now()));
     }
 
     /** BAK-005: latest verified artifact of each policy whose restore-test schedule is due. */
     public function dueRestoreTests(): \Illuminate\Support\Collection
     {
-        return BackupPolicy::allTenants()->where('enabled', true)->whereNotNull('restore_test_schedule')->get()
+        return BackupPolicy::allTenants()->where('enabled', true)->where('method', '!=', 'external')->whereNotNull('restore_test_schedule')->get()
             ->filter(fn (BackupPolicy $p) => \Cron\CronExpression::isValidExpression($p->restore_test_schedule) && (new \Cron\CronExpression($p->restore_test_schedule))->isDue(now()))
             ->map(fn (BackupPolicy $p) => BackupArtifact::allTenants()->where('backup_policy_id', $p->id)->whereNotNull('snapshot_id')->latest()->first())
             ->filter()
