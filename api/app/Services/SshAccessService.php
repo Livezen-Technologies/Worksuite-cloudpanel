@@ -49,7 +49,7 @@ class SshAccessService
 
     /**
      * Spec v2 access profiles (docs/ssh-access/PLAN.md §11), mapped onto the access levels: monitoring and standard
-     * are a standard shell, admin and custom are sudo, and an emergency grant (break-glass, D24) is emergency root.
+     * are a standard shell, admin and custom are sudo, and an emergency grant (break-glass, D28) is emergency root.
      */
     public const PROFILES = [
         'standard' => ['Standard shell', 'Your own Linux account on the server, without sudo.'],
@@ -468,7 +468,7 @@ class SshAccessService
     }
 
     /**
-     * Emergency root (spec v2, D24 — the safest reading of the spec next to D6 and D16): break-glass started by a
+     * Emergency root (spec v2, D28 — the safest reading of the spec next to D6 and D16): break-glass started by a
      * Super Admin for themselves, after a current two-factor code. It is a time-boxed (≤ 60 minutes, no extension)
      * grant with full sudo on the person's own per-grant account and their own key, external SSH only; it is never a
      * direct root login (root keeps the owner's own key, D6). It needs no second person (the Super Admin is exempt,

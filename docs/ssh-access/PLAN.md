@@ -361,7 +361,7 @@ Input: the owner's "Panel SSH access v2" PDF, D1–D22, and the code at 1.69.0.
   - External SSH gives macOS/Linux, Windows (PowerShell OpenSSH) and SFTP commands. They use the person's own key file (named after the registered key) plus `-o CertificateFile=` for the short-lived certificate. No private key, placeholder key or root command is ever shown.
   - The in-app terminal is a disabled button with the reason.
 - **Super Administrator Access (1.64.0):** stays a record. Its commands are gone, the card is removed from the UI, and the API returns `commands: []`, `provisioned: false`.
-- **Emergency root (D24):** `POST /servers/{id}/ssh/emergency`.
+- **Emergency root (D28):** `POST /servers/{id}/ssh/emergency`.
   - Super Admin role, `ssh.emergency`, a current TOTP, at most 60 minutes, the person's own key, and the server must be enforceable.
   - Creates a personal `ws-…` account with full sudo (I/O logged), external SSH only, auto-opened, and raises a critical alert.
   - It cannot be extended and no Server Manager can approve it. It is never a direct root login.
@@ -425,10 +425,10 @@ Input: the owner's "Panel SSH access v2" PDF, D1–D22, and the code at 1.69.0.
 
 | # | Question | Recommendation |
 |---|---|---|
-| D23 | Server Manager scope: the PDF says "specific servers"; D2 recommended server groups. | **Per-server assignment** (built: `ssh_server_managers`). It reuses the IAM `assigned` constraint; groups can feed assignments later. Server Managers get SSH rights only, no server administration. |
-| D24 | "Emergency root" in the PDF vs. D6 (owner's root key is break-glass) and D16 (no open-ended certificate). | **Emergency root = a Super Admin's own time-boxed account with full sudo** (built). It needs a TOTP step-up, lasts at most 60 minutes, cannot be extended, uses external SSH with their own key, raises a critical alert and is locked by the dead-man timer. It is never a direct root login and never open-ended. D6 stays the true break-glass when the panel is down. Retire the existing open-ended super-access records (revoke them); the UI no longer offers them. |
-| D25 | Infrastructure Admin and DevOps still hold SSH rights on *all* servers. | Keep them for now (no surprise lock-out). Once Server Managers are assigned, switch those roles' `ssh.approve/extend/revoke` to `assigned` with an override, so only Super Admins decide everywhere. |
-| D26 | Self-approval. | **Server Managers never approve their own request** (built). D10/D16 auto-approval for all-reach approvers on non-production, non-privileged access is kept. Confirm, or turn it off so every access has a second person. |
-| D27 | Custom sudo policy (`sudo: policy`) has no command list in the policy model yet. | The agent fails closed (refuses the grant). Add a per-policy command list before offering "custom" on enforced servers. |
-| D28 | Home directories of locked accounts are kept for ever. | Add a retention: delete homes of accounts locked more than 90 days, after their events have shipped, as a separate confirmed agent job. |
+| D27 | Server Manager scope: the PDF says "specific servers"; D2 recommended server groups. | **Per-server assignment** (built: `ssh_server_managers`). It reuses the IAM `assigned` constraint; groups can feed assignments later. Server Managers get SSH rights only, no server administration. |
+| D28 | "Emergency root" in the PDF vs. D6 (owner's root key is break-glass) and D16 (no open-ended certificate). | **Emergency root = a Super Admin's own time-boxed account with full sudo** (built). It needs a TOTP step-up, lasts at most 60 minutes, cannot be extended, uses external SSH with their own key, raises a critical alert and is locked by the dead-man timer. It is never a direct root login and never open-ended. D6 stays the true break-glass when the panel is down. Retire the existing open-ended super-access records (revoke them); the UI no longer offers them. |
+| D29 | Infrastructure Admin and DevOps still hold SSH rights on *all* servers. | Keep them for now (no surprise lock-out). Once Server Managers are assigned, switch those roles' `ssh.approve/extend/revoke` to `assigned` with an override, so only Super Admins decide everywhere. |
+| D30 | Self-approval. | **Server Managers never approve their own request** (built). D10/D16 auto-approval for all-reach approvers on non-production, non-privileged access is kept. Confirm, or turn it off so every access has a second person. |
+| D31 | Custom sudo policy (`sudo: policy`) has no command list in the policy model yet. | The agent fails closed (refuses the grant). Add a per-policy command list before offering "custom" on enforced servers. |
+| D32 | Home directories of locked accounts are kept for ever. | Add a retention: delete homes of accounts locked more than 90 days, after their events have shipped, as a separate confirmed agent job. |
 

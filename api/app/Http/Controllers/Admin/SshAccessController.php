@@ -205,7 +205,7 @@ class SshAccessController extends Controller
         return $this->respond($request, $this->ssh->approve($this->ssh->findVisible($request->user(), $id), $request->user(), $data['notes'] ?? null, $data['access_level'] ?? null));
     }
 
-    /** POST /servers/{id}/ssh/emergency: break-glass for a Super Admin, after a current two-factor code (D24). */
+    /** POST /servers/{id}/ssh/emergency: break-glass for a Super Admin, after a current two-factor code (D28). */
     public function emergency(Request $request, string $id)
     {
         $server = Server::findOrFail($id);

@@ -204,7 +204,7 @@ function ManagersCard({ serverId }: { serverId: string }) {
   )
 }
 
-/** Emergency root (D24): Super Admin only, own key, a current two-factor code, at most an hour, never a root login. */
+/** Emergency root (D28): Super Admin only, own key, a current two-factor code, at most an hour, never a root login. */
 function EmergencyDialog({ serverId, onClose }: { serverId: string; onClose: () => void }) {
   const opts = useOne<SshOptions>('/ssh/options')
   const { run, busy } = useAction()
