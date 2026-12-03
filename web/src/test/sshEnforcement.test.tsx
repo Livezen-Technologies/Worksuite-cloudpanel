@@ -34,7 +34,8 @@ beforeEach(() => {
     if (method === 'POST' && path.endsWith('/ssh/enforcement')) return json(202, { data: {} })
     if (path.endsWith('/ssh/options')) return json(200, { data: OPTIONS })
     if (path.endsWith('/ssh/access/g1')) return json(200, { data: { ...grant(), events: [] } })
-    if (path.endsWith('/servers/s1/ssh/access')) return json(200, { data: [grant()], meta: { page: 1, per_page: 200, total: 1 }, stats: { active: 1, live_sessions: 0, pending: 0, expired: 0, scheduled: 0 }, policy: null,
+    if (path.endsWith('/servers/s1/ssh/access')) return json(200, { data: [grant()], meta: { page: 1, per_page: 200, total: 1 }, stats: { active: 1, live_sessions: null, pending: 0, expired: 0, scheduled: 0 }, policy: null,
+      scope: { role: 'super_admin', kind: 'super_admin', manager: false, max_profile: 'sudo', may_revoke: true, policies: true, emergency: true },
       enforcement: { enabled: true, ca_configured: true, ca_fingerprint: 'SHA256:ca', state: 'failed', at: '2026-12-02T09:00:00Z', message: 'The agent on node-01 is too old' } })
     return json(200, { data: [], meta: { page: 1, per_page: 100, total: 0 } })
   }))
