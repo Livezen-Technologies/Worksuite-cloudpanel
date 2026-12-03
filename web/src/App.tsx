@@ -30,6 +30,7 @@ import { UserDetails } from './pages/admin/iam/UserDetails'
 import { RoleManager, RolePage } from './pages/admin/iam/RoleManager'
 import { AdminAccount } from './pages/admin/Account'
 import Firewall from './pages/admin/Firewall'
+import Store from './pages/admin/Store'
 import Antivirus from './pages/admin/Antivirus'
 import SshAccess from './pages/admin/SshAccess'
 import Attention, { AttentionList, AttentionCase, AttentionRules, AttentionActivity, AttentionSettings } from './pages/admin/Attention'
@@ -120,6 +121,8 @@ export function AppRoutes() {
         <Route path="servers/:id" element={<ServerDetail />} />
         <Route path="containers" element={<Containers />} />
         <Route path="firewall" element={<Firewall />} />
+        <Route path="store" element={<Store />} />
+        <Route path="store/:tab" element={<Store />} />
         <Route path="antivirus" element={<Antivirus />} />
         <Route path="ssh-access" element={<SshAccess />} />
         <Route path="attention" element={<Attention />} />

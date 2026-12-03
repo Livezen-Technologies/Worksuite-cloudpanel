@@ -18,7 +18,7 @@ describe('admin on the shared layout', () => {
       ['Overview', ['Dashboard']],
       ['Infrastructure', ['Deploy', 'Resources', 'Hosting']],
       ['Operations & security', ['Security', 'Operations', 'Approvals']],
-      ['Business', ['Finance', 'Customers']],
+      ['Business', ['Finance', 'Customers', 'Store']],
       ['Administration', ['Settings']],
     ])
     expect(SHELL_SECTIONS.map((s) => s.label)).toEqual([...RAIL_GROUPS])

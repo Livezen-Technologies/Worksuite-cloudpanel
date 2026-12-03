@@ -113,6 +113,12 @@ export const ADMIN_SECTIONS: AdminSection[] = [
     { label: 'Contacts', to: '/admin/customers/contacts', icon: 'user', group: 'Directory' },
     { label: 'Customer Groups', to: '/admin/customers/groups', icon: 'tag', group: 'Directory' },
   ] },
+  { id: 'store', label: 'Store', icon: 'store', rail: 'Business', desc: 'Product catalogue, categories, brands and POS', items: [
+    { label: 'Products', to: '/admin/store', end: true, icon: 'box' },
+    { label: 'Categories', to: '/admin/store/categories', icon: 'layers' },
+    { label: 'Brands', to: '/admin/store/brands', icon: 'tag' },
+    { label: 'POS', to: '/admin/store/pos', icon: 'store' },
+  ] },
   { id: 'settings', label: 'Settings', icon: 'gear', rail: 'Administration', desc: 'Users, permissions and configuration', items: [
     { label: 'Users & Teams', to: '/admin/users', icon: 'users', group: 'People & access' },
     { label: 'Role Manager', to: '/admin/roles', icon: 'shield', group: 'People & access' },
