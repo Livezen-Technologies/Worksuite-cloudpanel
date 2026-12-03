@@ -421,14 +421,14 @@ Input: the owner's "Panel SSH access v2" PDF, D1–D22, and the code at 1.69.0.
 | Live session list | Not tracked |
 | Sub-second revoke | Next heartbeat (≤ 15 s) |
 
-### 11.5 New owner decisions
+### 11.5 New owner decisions (all accepted 2026-12-03: "accept D27–D32")
 
 | # | Question | Recommendation |
 |---|---|---|
-| D27 | Server Manager scope: the PDF says "specific servers"; D2 recommended server groups. | **Per-server assignment** (built: `ssh_server_managers`). It reuses the IAM `assigned` constraint; groups can feed assignments later. Server Managers get SSH rights only, no server administration. |
-| D28 | "Emergency root" in the PDF vs. D6 (owner's root key is break-glass) and D16 (no open-ended certificate). | **Emergency root = a Super Admin's own time-boxed account with full sudo** (built). It needs a TOTP step-up, lasts at most 60 minutes, cannot be extended, uses external SSH with their own key, raises a critical alert and is locked by the dead-man timer. It is never a direct root login and never open-ended. D6 stays the true break-glass when the panel is down. Retire the existing open-ended super-access records (revoke them); the UI no longer offers them. |
-| D29 | Infrastructure Admin and DevOps still hold SSH rights on *all* servers. | Keep them for now (no surprise lock-out). Once Server Managers are assigned, switch those roles' `ssh.approve/extend/revoke` to `assigned` with an override, so only Super Admins decide everywhere. |
-| D30 | Self-approval. | **Server Managers never approve their own request** (built). D10/D16 auto-approval for all-reach approvers on non-production, non-privileged access is kept. Confirm, or turn it off so every access has a second person. |
-| D31 | Custom sudo policy (`sudo: policy`) has no command list in the policy model yet. | The agent fails closed (refuses the grant). Add a per-policy command list before offering "custom" on enforced servers. |
-| D32 | Home directories of locked accounts are kept for ever. | Add a retention: delete homes of accounts locked more than 90 days, after their events have shipped, as a separate confirmed agent job. |
+| D27 (accepted 2026-12-03) | Server Manager scope: the PDF says "specific servers"; D2 recommended server groups. | **Per-server assignment** (built: `ssh_server_managers`). It reuses the IAM `assigned` constraint; groups can feed assignments later. Server Managers get SSH rights only, no server administration. |
+| D28 (accepted 2026-12-03) | "Emergency root" in the PDF vs. D6 (owner's root key is break-glass) and D16 (no open-ended certificate). | **Emergency root = a Super Admin's own time-boxed account with full sudo** (built). It needs a TOTP step-up, lasts at most 60 minutes, cannot be extended, uses external SSH with their own key, raises a critical alert and is locked by the dead-man timer. It is never a direct root login and never open-ended. D6 stays the true break-glass when the panel is down. Retire the existing open-ended super-access records (revoke them); the UI no longer offers them. |
+| D29 (accepted 2026-12-03) | Infrastructure Admin and DevOps still hold SSH rights on *all* servers. | Keep them for now (no surprise lock-out). Once Server Managers are assigned, switch those roles' `ssh.approve/extend/revoke` to `assigned` with an override, so only Super Admins decide everywhere. |
+| D30 (accepted 2026-12-03) | Self-approval. | **Server Managers never approve their own request** (built). D10/D16 auto-approval for all-reach approvers on non-production, non-privileged access is kept. Confirm, or turn it off so every access has a second person. |
+| D31 (accepted 2026-12-03) | Custom sudo policy (`sudo: policy`) has no command list in the policy model yet. | The agent fails closed (refuses the grant). Add a per-policy command list before offering "custom" on enforced servers. |
+| D32 (accepted 2026-12-03) | Home directories of locked accounts are kept for ever. | Add a retention: delete homes of accounts locked more than 90 days, after their events have shipped, as a separate confirmed agent job. |
 
