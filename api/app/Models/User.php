@@ -43,6 +43,11 @@ class User extends Authenticatable
         return $this->belongsTo(Organization::class, 'current_organization_id');
     }
 
+    /**
+     * The active, accepted membership in an organisation (the current one by default), or null. Finding 8 (D21): an
+     * invitation that has not been accepted yet (it still carries a link hash) is not a membership, so it gives no
+     * access, no role and no permissions until the person accepts it.
+     */
     public function membership(?string $organizationId = null): ?Membership
     {
         $organizationId ??= $this->current_organization_id;
@@ -51,6 +56,7 @@ class User extends Authenticatable
             ->where('organization_id', $organizationId)
             ->where('user_id', $this->id)
             ->where('status', 'active')
+            ->accepted()
             ->first();
     }
 
@@ -59,16 +65,23 @@ class User extends Authenticatable
         return $this->membership()?->role;
     }
 
-    /** Effective permission grant in the current org (role, then this person's Allow / Deny overrides), or null. */
+    /**
+     * Effective permission grant in the current org (role, then this person's Allow / Deny overrides), or null.
+     * Without an active, accepted membership there is nothing: an Allow override alone never grants (finding 8).
+     */
     public function grant(string $permission): ?array
     {
-        return app(Rbac::class)->effectiveGrant($this->current_organization_id, $this->id, $this->roleName(), $permission);
+        $role = $this->membership()?->role;
+
+        return $role === null ? null : app(Rbac::class)->effectiveGrant($this->current_organization_id, $this->id, $role, $permission);
     }
 
-    /** Every permission this person effectively holds in the current org: name => grant. */
+    /** Every permission this person effectively holds in the current org: name => grant (none without a membership). */
     public function effectivePermissions(): array
     {
-        return app(Rbac::class)->effective($this->current_organization_id, $this->id, $this->roleName());
+        $role = $this->membership()?->role;
+
+        return $role === null ? [] : app(Rbac::class)->effective($this->current_organization_id, $this->id, $role);
     }
 
     public function hasPermission(string $permission): bool

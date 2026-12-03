@@ -135,7 +135,7 @@ class AttentionController extends Controller
     {
         $rbac = app(\App\Support\Rbac::class);
 
-        return $this->data(Membership::where('status', 'active')->with('user:id,name,email')->get()
+        return $this->data(Membership::where('status', 'active')->accepted()->with('user:id,name,email')->get()
             ->filter(fn ($m) => $m->user && ($g = $rbac->effectiveGrant($m->organization_id, $m->user_id, $m->role, 'attention.manage')) && $g['constraint'] !== 'read')
             ->map(fn ($m) => ['id' => $m->user->id, 'name' => $m->user->name, 'email' => $m->user->email, 'role' => $m->role])->sortBy('name')->values());
     }

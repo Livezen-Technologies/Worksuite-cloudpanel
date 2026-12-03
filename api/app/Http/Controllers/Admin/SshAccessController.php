@@ -314,7 +314,7 @@ class SshAccessController extends Controller
         $people = [];
         if ($can('ssh.assign')) {
             $rbac = app(Rbac::class);
-            $people = Membership::where('status', 'active')->with('user:id,name,email')->get()
+            $people = Membership::where('status', 'active')->accepted()->with('user:id,name,email')->get()
                 ->filter(fn ($m) => $m->user && ($g = $rbac->effectiveGrant($m->organization_id, $m->user_id, $m->role, 'ssh.request')) && $g['constraint'] !== 'read')
                 ->map(fn ($m) => ['id' => $m->user->id, 'name' => $m->user->name, 'email' => $m->user->email, 'role' => $m->role,
                     'methods' => array_values(array_filter(array_keys(SshAccessService::METHODS), fn ($k) => $this->ssh->holderCan($m->user, "ssh.connect.{$k}")))])

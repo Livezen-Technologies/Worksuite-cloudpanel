@@ -184,12 +184,12 @@ class IamOverridesTest extends TestCase
         [$b] = $this->member($org, 'super_admin');
         // Two full Super Admins: one may deny the other users.manage.
         $this->setOverride($tokenA, $b->id, 'users.manage', ['effect' => 'deny'])->assertOk();
-        // Now A is the last who can manage people; B's denial means B no longer counts. A's own membership becomes an
-        // unaccepted invitation (it can still act), so B... is not full either: nobody else may be stripped or demoted.
+        // Now A is the last who can manage people; B's denial means B no longer counts, and neither does C, whose
+        // Super Admin membership is only an unaccepted invitation (finding 8): A can't remove themselves.
         [$c] = $this->member($org, 'super_admin');
-        Membership::allTenants()->where('user_id', $a->id)->update(['invite_token_hash' => str_repeat('a', 64)]);
-        $this->setOverride($tokenA, $c->id, 'users.manage', ['effect' => 'deny'])->assertStatus(409);
-        $this->api($tokenA)->patchJson("/api/v1/users/{$c->id}", ['role' => 'devops'])->assertStatus(409);
+        Membership::allTenants()->where('user_id', $c->id)->update(['invite_token_hash' => str_repeat('a', 64)]);
+        $this->api($tokenA)->deleteJson("/api/v1/users/{$a->id}")->assertStatus(409);
+        $this->assertSame('super_admin', Membership::allTenants()->where('user_id', $a->id)->value('role'));
         // B, already denied, can be demoted: B wasn't counted.
         $this->api($tokenA)->patchJson("/api/v1/users/{$b->id}", ['role' => 'devops'])->assertOk();
     }

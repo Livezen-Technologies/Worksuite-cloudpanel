@@ -45,7 +45,7 @@ class SshGatewayService
     public function targets(User $user): Collection
     {
         $out = collect();
-        foreach (Membership::withoutGlobalScope('organization')->where('user_id', $user->id)->with('organization')->get() as $m) {
+        foreach (Membership::withoutGlobalScope('organization')->where('user_id', $user->id)->accepted()->with('organization')->get() as $m) {
             $user->setAttribute('current_organization_id', $m->organization_id);
             if (! $user->grant('terminal')) {
                 continue;

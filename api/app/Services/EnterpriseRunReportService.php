@@ -237,7 +237,7 @@ class EnterpriseRunReportService
     public function recipients(?string $orgId, string $key): Collection
     {
         $roles = array_unique(array_merge(EmailTemplateService::RECIPIENTS['deployments'], EmailTemplateService::RECIPIENTS['default']));
-        $users = User::whereIn('id', Membership::allTenants()->where('organization_id', $orgId)->where('status', 'active')->whereIn('role', $roles)->select('user_id'))->get();
+        $users = User::whereIn('id', Membership::allTenants()->where('organization_id', $orgId)->where('status', 'active')->accepted()->whereIn('role', $roles)->select('user_id'))->get();
 
         return $users->reject(function (User $u) use ($key) {
             $out = (array) ($u->email_preferences['opt_out'] ?? []);
