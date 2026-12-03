@@ -337,7 +337,8 @@ class SshAccessV2Test extends TestCase
         // No extension; a Server Manager never approves or receives it.
         $this->as('super')->postJson("/api/v1/ssh/access/{$g['id']}/extend", ['minutes' => 60])->assertStatus(409);
 
-        // Switched off by policy: refused.
+        // Switched off by policy: refused. (Past the 6-per-minute throttle first.)
+        $this->travel(2)->minutes();
         $this->serverPolicy($dev, ['allow_emergency' => false]);
         $this->as('super')->postJson("/api/v1/servers/{$dev->id}/ssh/emergency", $body + ['otp' => Totp::code($secret)])->assertStatus(409);
     }
