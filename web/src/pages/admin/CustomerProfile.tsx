@@ -34,8 +34,8 @@ export default function CustomerProfile() {
   const [why, setWhy] = useState('')
   const [asErr, setAsErr] = useState<string | null>(null)
   const [reason, setReason] = useState('')
-  const [f, setF] = useState({ name: '', billing_email: '', notes: '' })
-  useEffect(() => { if (c) setF({ name: String(c.name ?? ''), billing_email: String(c.billing_email ?? ''), notes: String(c.notes ?? '') }) }, [c?.id, c?.name, c?.billing_email, c?.notes]) // eslint-disable-line react-hooks/exhaustive-deps
+  const [f, setF] = useState({ name: '', billing_email: '', notes: '', oneauth_org_id: '' })
+  useEffect(() => { if (c) setF({ name: String(c.name ?? ''), billing_email: String(c.billing_email ?? ''), notes: String(c.notes ?? ''), oneauth_org_id: String(c.oneauth_org_id ?? '') }) }, [c?.id, c?.name, c?.billing_email, c?.notes, c?.oneauth_org_id]) // eslint-disable-line react-hooks/exhaustive-deps
   if (isLoading || !c) return <Card>{isLoading ? 'Loading customer…' : <Empty>Customer not found.</Empty>}</Card>
   const n = (c.counts ?? {}) as R
   const suspended = c.status === 'suspended'
@@ -146,9 +146,12 @@ export default function CustomerProfile() {
             { key: 'ip', header: 'IP', render: (r) => <span className="font-mono text-xs">{r.ip ?? '—'}</span> },
           ]} />}
         {tab === 'settings' && <Card title="Account" subtitle="Only staff see the notes">
-          <form className="flex flex-col gap-4 max-w-2xl" onSubmit={(e) => { e.preventDefault(); run({ method: 'PATCH', path: `/customers/${id}`, body: f, label: 'Save customer', success: 'Customer saved' }).then(() => refetch()).catch(() => {}) }}>
+          <form className="flex flex-col gap-4 max-w-2xl" onSubmit={(e) => { e.preventDefault(); run({ method: 'PATCH', path: `/customers/${id}`, body: { ...f, oneauth_org_id: f.oneauth_org_id.trim() || null }, label: 'Save customer', success: 'Customer saved' }).then(() => refetch()).catch(() => {}) }}>
             <Field label="Name"><input className="input" required maxLength={120} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
             <Field label="Billing email"><input className="input" type="email" required value={f.billing_email} onChange={(e) => setF({ ...f, billing_email: e.target.value })} /></Field>
+            <Field label="WorkSuite organisation id" hint="The customer’s OneAuth (WorkSuite Cloud) organisation number. The invite wizard looks people up in that organisation’s directory (D25). Leave empty if they have none.">
+              <input className="input font-mono" inputMode="numeric" pattern="[1-9][0-9]{0,17}" maxLength={18} value={f.oneauth_org_id} onChange={(e) => setF({ ...f, oneauth_org_id: e.target.value })} placeholder="e.g. 1042" aria-label="WorkSuite organisation id" />
+            </Field>
             <Field label="Internal notes"><textarea className="input min-h-32 py-2" maxLength={5000} value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} placeholder="Contract terms, contacts, anything the team should know" /></Field>
             <FormActions><button className="btn btn-primary" disabled={busy}>Save</button></FormActions>
           </form>

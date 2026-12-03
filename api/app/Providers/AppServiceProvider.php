@@ -38,6 +38,7 @@ class AppServiceProvider extends ServiceProvider
         $this->app->scoped(\App\Support\ProjectGrant::class);
         $this->app->scoped(Rbac::class);
         $this->app->scoped(\App\Services\Auth\WscStaffSso::class);
+        $this->app->scoped(\App\Services\Auth\OneAuthSignIn::class);
         $this->app->singleton(ApprovalService::class);
 
         $drivers = config('platform.drivers');

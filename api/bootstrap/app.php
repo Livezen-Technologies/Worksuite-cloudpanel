@@ -57,7 +57,7 @@ return Application::configure(basePath: dirname(__DIR__))
                 'message' => $message,
                 'fields' => (object) $fields,
                 'request_id' => $request->attributes->get('request_id'),
-            ], $extra)], $status, $status === 429 ? ['Retry-After' => 60] : []);
+            ], $extra)], $status, $status === 429 ? ['Retry-After' => is_int($extra['retry_after'] ?? null) ? max(1, $extra['retry_after']) : 60] : []);
         };
 
         $exceptions->shouldRenderJsonWhen(fn (Request $request) => $request->is('api/*', 'agent/*', 'partner/*') || $request->expectsJson());

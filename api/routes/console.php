@@ -832,3 +832,48 @@ Artisan::command('devops:check {group? : fast|slow; empty runs every check} {--c
     return $s['errors'] && ! $s['checks'] ? 1 : 0;
 })->purpose('DEVOPS: run the read-only checks and open or resolve incidents (never changes the fleet)');
 
+
+/*
+ * D25: link a panel organization to its OneAuth (WorkSuite Cloud) organization, the tenant_id the invite wizard's
+ * directory look-up sends. `iam:oneauth-org` lists the unlinked organizations; `iam:oneauth-org <org>` shows one;
+ * `iam:oneauth-org <org> <oneauth id>` sets it; `--clear` removes it. <org> is the panel id or slug.
+ */
+Artisan::command('iam:oneauth-org {organization?} {oneauth_id?} {--clear}', function () {
+    $ref = $this->argument('organization');
+    if ($ref === null) {
+        $rows = \App\Models\Organization::query()->whereNull('oneauth_org_id')->whereNull('archived_at')->orderBy('name')->get(['id', 'slug', 'name']);
+        $this->table(['id', 'slug', 'name'], $rows->map(fn ($o) => [$o->id, $o->slug, $o->name])->all());
+        $this->info($rows->count().' organization(s) have no OneAuth id.');
+
+        return 0;
+    }
+    $org = \App\Models\Organization::query()->where('id', $ref)->orWhere('slug', $ref)->first();
+    if (! $org) {
+        $this->error("No organization {$ref}.");
+
+        return 1;
+    }
+    $id = $this->argument('oneauth_id');
+    if ($id === null && ! $this->option('clear')) {
+        $this->line("{$org->name} ({$org->slug}): ".($org->oneauth_org_id ?? 'not linked'));
+
+        return 0;
+    }
+    $new = $this->option('clear') ? null : (string) $id;
+    if ($new !== null && ! preg_match('/^[1-9][0-9]{0,17}$/', $new)) {
+        $this->error('A OneAuth organization id is a positive whole number (wscloud_accounts.id).');
+
+        return 1;
+    }
+    if ($new !== null && ($other = \App\Models\Organization::query()->where('oneauth_org_id', $new)->whereKeyNot($org->id)->first())) {
+        $this->error("OneAuth organization {$new} is already linked to {$other->name} ({$other->slug}).");
+
+        return 1;
+    }
+    $old = $org->oneauth_org_id;
+    $org->forceFill(['oneauth_org_id' => $new])->save();
+    app(\App\Services\AuditLogger::class)->log('customer.oneauth_org_linked', 'organizations', $org->id, ['from' => $old, 'to' => $new, 'by' => 'artisan'], $org->id);
+    $this->info($new === null ? "{$org->name}: OneAuth link removed." : "{$org->name}: linked to OneAuth organization {$new}.");
+
+    return 0;
+})->purpose('D25: show, set or clear an organization\'s OneAuth organization id (the invite look-up\'s tenant_id)');

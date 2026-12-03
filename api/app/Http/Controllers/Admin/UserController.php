@@ -195,8 +195,13 @@ class UserController extends Controller
                 : "{$email} is already a member of this organisation.");
         }
         $token = Str::random(40);
-        $membership = Membership::create(['user_id' => $user->id, 'role' => $role, 'status' => 'active', 'invite_token_hash' => hash('sha256', $token),
-            'invite_expires_at' => now()->addDays(self::INVITE_DAYS), 'invite_sent_at' => now(), 'invited_by' => auth()->id()]);
+        try {
+            $membership = Membership::create(['user_id' => $user->id, 'role' => $role, 'status' => 'active', 'invite_token_hash' => hash('sha256', $token),
+                'invite_expires_at' => now()->addDays(self::INVITE_DAYS), 'invite_sent_at' => now(), 'invited_by' => auth()->id()]);
+        } catch (\Illuminate\Database\UniqueConstraintViolationException) {
+            // Two invitations for the same address at once (a double click, two admins): the unique key keeps one.
+            throw ApiException::conflict("{$email} already has an invitation to this organisation. Resend or revoke it instead.");
+        }
         if (! $user->current_organization_id) {
             $user->forceFill(['current_organization_id' => $membership->organization_id])->save();
         }

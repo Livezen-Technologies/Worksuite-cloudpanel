@@ -67,6 +67,13 @@ return [
         // Empty: a public PKCE client. Set: sent as client_secret (a confidential client).
         'client_secret' => env('ONEAUTH_CLIENT_SECRET', ''),
         'scopes' => env('ONEAUTH_SCOPES', 'openid email profile'),
+        // Invite wizard → OneAuth directory look-up (docs/iam/PLAN.md D17/D25), off by default. It works only when the
+        // sign-in above is a confidential client (a secret) and its scopes include wsc_orgs: OneAuth refuses anything else.
+        'directory_lookup' => filter_var(env('ONEAUTH_DIRECTORY_LOOKUP', false), FILTER_VALIDATE_BOOL),
+        'directory_url' => env('ONEAUTH_DIRECTORY_URL', 'https://auth.worksuitecloud.com/api/v1/directory/lookup'),
+        // The panel's own budget, below OneAuth's (30 per person, 120 per organization, per 10 minutes).
+        'directory_per_user' => (int) env('ONEAUTH_DIRECTORY_PER_USER', 20),
+        'directory_per_org' => (int) env('ONEAUTH_DIRECTORY_PER_ORG', 100),
     ],
 
 ];
