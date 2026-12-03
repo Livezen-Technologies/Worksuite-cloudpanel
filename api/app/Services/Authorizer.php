@@ -11,7 +11,8 @@ use Illuminate\Database\Eloquent\Model;
 
 /**
  * Resource- and action-scoped checks (SEC-001, SEC-005): role grant, token
- * abilities, 'assigned' constraint (developers) and 'read' constraint.
+ * abilities, 'assigned' constraint and 'read' constraint. 'assigned' means application membership for application
+ * resources and a Server Manager assignment (ssh_server_managers) for a server.
  */
 class Authorizer
 {
@@ -37,6 +38,10 @@ class Authorizer
 
     public function isAssigned(User $user, Model $resource): bool
     {
+        // A server is "assigned" through a Server Manager assignment (docs/ssh-access/PLAN.md §11).
+        if ($resource instanceof \App\Models\Server) {
+            return \DB::table('ssh_server_managers')->where('server_id', $resource->id)->where('user_id', $user->id)->exists();
+        }
         $applicationId = match (true) {
             $resource instanceof Application => $resource->id,
             $resource instanceof Deployment, $resource instanceof Container => $resource->application_id,

@@ -6,6 +6,7 @@ import { CopyButton } from '../CopyButton'
 import { DataTable, type Column, type RowAction } from '../DataTable'
 import { Drawer, Modal } from '../Overlay'
 import { WizardChoice, WizardSection, WizardShell, type ShellStep } from '../WizardShell'
+import { Icon } from '../Icon'
 import Select from '../Select'
 import { ago } from '../../lib/format'
 import type { R } from '../../lib/util'
@@ -55,16 +56,33 @@ export interface SshGrant {
   /** Super-administrator access: no expiry, still one recorded and revocable grant. */
   open_ended?: boolean
   linux_user?: string | null
+  /** Spec v2 (docs/ssh-access/PLAN.md §11): the truthful status and what the server confirmed. */
+  display_status?: DisplayStatus
+  provisioned?: boolean
+  provision_note?: string | null
+  profile?: 'standard' | 'sudo' | 'emergency_root'
+  profile_label?: string
+  emergency?: boolean
+  linux_account?: { name: string; state: 'planned' | 'provisioning' | 'provisioned' | 'failed' | 'locked' | 'kill_pending' | 'unconfirmed' } | null
+  user_role?: string | null
+  user_is_manager?: boolean
+  connect?: SshConnect
+}
+export type DisplayStatus = 'requested' | 'approved' | 'provisioning' | 'active' | 'failed' | 'expired' | 'revoked' | 'rejected'
+export interface SshConnect {
+  terminal: { available: boolean; reason: string | null }
+  external: { available: boolean; reason: string | null; host?: string; account?: string | null; methods?: string[]; key_file?: string; key_fingerprint?: string | null; certificate_file?: string; expires_at?: string | null }
 }
 export type Enforcement = 'not_enforced' | 'pending' | 'enforced' | 'failed' | 'kill_pending' | 'revoked' | 'unconfirmed'
 export const ENFORCEMENT: Record<Enforcement, [string, Tone]> = {
   not_enforced: ['Record only', 'n'], pending: ['Creating account', 'y'], enforced: ['Account on server', 'g'], failed: ['Account failed', 'r'],
-  kill_pending: ['Removing account', 'y'], revoked: ['Account removed', 'n'], unconfirmed: ['Removal unconfirmed', 'r'],
+  kill_pending: ['Locking account', 'y'], revoked: ['Account locked', 'n'], unconfirmed: ['Lock unconfirmed', 'r'],
 }
-export interface SshEvent { id: number; grant_id: string; server_id: string; user_id: string; actor: string; event: string; from_status: string | null; to_status: string | null; notes: string | null; meta: R | null; ip: string | null; purpose: string | null; created_at: string }
-export interface SshStats { active: number; live_sessions: number; pending: number; expired: number; scheduled: number }
+export interface SshEvent { id: number; grant_id: string; server_id: string; user_id: string; actor: string; event: string; from_status: string | null; to_status: string | null; notes: string | null; meta: R | null; ip: string | null; purpose: string | null; source?: 'panel' | 'agent'; created_at: string }
+export interface SshStats { active: number; live_sessions: number | null; pending: number; expired: number; scheduled: number; provisioned?: number; provisioning?: number; failed?: number }
 export interface SshOptions {
-  levels: { id: string; label: string; description: string; privileged: boolean }[]
+  levels: { id: string; label: string; description: string; privileged: boolean; profile?: string }[]
+  profiles?: { id: string; label: string; description: string }[]
   durations: number[]
   methods: { id: string; label: string; allowed: boolean }[]
   people: (SshPerson & { role: string; methods: string[] })[]
@@ -94,7 +112,18 @@ const STATUS: Record<string, [string, Tone]> = {
   expired: ['Expired', 'n'], revoked: ['Revoked', 'r'], rejected: ['Rejected', 'r'],
 }
 
-export function SshStatusBadge({ grant }: { grant: Pick<SshGrant, 'status' | 'expiring_soon'> }) {
+/** Spec v2 statuses. "Active" only when the server's agent confirmed the account. */
+export const DISPLAY: Record<DisplayStatus, [string, Tone]> = {
+  requested: ['Requested', 'y'], approved: ['Approved', 'b'], provisioning: ['Provisioning', 'y'], active: ['Active', 'g'],
+  failed: ['Failed', 'r'], expired: ['Expired', 'n'], revoked: ['Revoked', 'r'], rejected: ['Rejected', 'r'],
+}
+
+export function SshStatusBadge({ grant }: { grant: Pick<SshGrant, 'status' | 'expiring_soon'> & { display_status?: DisplayStatus; provision_note?: string | null } }) {
+  if (grant.display_status) {
+    const soon = grant.display_status === 'active' && grant.expiring_soon
+    const [label, tone] = DISPLAY[grant.display_status] ?? [grant.display_status, 'n']
+    return <span title={grant.provision_note ?? undefined}><Badge tone={soon ? 'y' : tone}>{soon ? 'Active · expiring soon' : label}</Badge></span>
+  }
   if (grant.status === 'active' && grant.expiring_soon) return <Badge tone="y">Expiring soon</Badge>
   const [label, tone] = STATUS[grant.status] ?? [grant.status, 'n']
   return <Badge tone={tone}>{label}</Badge>
@@ -115,27 +144,41 @@ export function Countdown({ grant }: { grant: Pick<SshGrant, 'status' | 'expires
   return <span className="font-mono tabular-nums">{remaining(left)}</span>
 }
 
-/** Every SSH screen says what an access does on the server: nothing (records only) or, with enforcement on, an account and a certificate. */
+/**
+ * Every SSH screen says what an access does on the server. Spec v2: never mix "records only" with active accounts or
+ * connection instructions: with enforcement off nothing shows as Active and no instructions are shown at all.
+ */
 export function EnforcementNotice() {
   const opts = useOne<SshOptions>('/ssh/options')
   const on = !!opts.item?.enforcement?.enabled
   return (
     <div role="note" className="card p-3 text-sm flex gap-2 items-start" style={{ background: 'var(--b-bg)', color: 'var(--b-fg)' }}>
-      <span className="font-semibold whitespace-nowrap">{on ? 'Enforced.' : 'Records only.'}</span>
+      <span className="font-semibold whitespace-nowrap">{on ? 'Provisioning on.' : 'Not provisioned.'}</span>
       {on
-        ? <span>External SSH and SFTP accesses get their own account on the server and a certificate that ends with the access; the account and its sessions are removed when it ends or is revoked. A server must confirm its SSH configuration first. The web terminal on the host is still records only.{opts.item?.enforcement?.ca_configured === false && ' The SSH certificate authority is not configured, so external SSH is refused.'}</span>
-        : <span>Accesses here are requested, approved, logged and expired, but nothing is issued on the server yet: no account, certificate, shell or SSH login. SSH enforcement is switched off on this panel.</span>}
+        ? <span>Approved external SSH and SFTP accesses get a personal Linux account on the server once its agent confirms it, and a short-lived certificate for the person’s own key. When access ends or is revoked the account is locked and its sessions ended; its home directory and the history are kept. The in-app host terminal is not available yet.{opts.item?.enforcement?.ca_configured === false && ' The SSH certificate authority is not configured, so external SSH is refused.'}</span>
+        : <span>SSH enforcement is switched off on this panel. Accesses are requested, approved, logged and expired here, but nothing is provisioned on any server: no account, certificate, shell or SSH login. No access shows as Active and no connection instructions are shown.</span>}
     </div>
   )
 }
 
+export const PROFILE_LABEL: Record<string, string> = { standard: 'Standard shell', sudo: 'Sudo', emergency_root: 'Emergency root', none: 'Nothing' }
+const ROLE_LABEL: Record<string, string> = { super_admin: 'Super Admin', server_manager: 'Server Manager', infra_admin: 'Infrastructure Admin', devops: 'DevOps', support: 'Support', viewer: 'Viewer' }
+const ACCOUNT_STATE: Record<string, string> = { planned: 'not created', provisioning: 'creating', provisioned: 'on server', failed: 'failed', locked: 'locked, home kept', kill_pending: 'locking', unconfirmed: 'lock unconfirmed' }
+
 export function grantColumns(opts: { server?: boolean } = {}): Column<SshGrant>[] {
   const cols: Column<SshGrant>[] = [
-    { key: 'user', header: 'User', value: (r) => r.user?.email ?? '', render: (r) => <span className="flex flex-col"><span className="font-medium">{r.user?.name ?? '—'}</span><span className="text-xs text-muted">{r.user?.email}</span></span> },
-    { key: 'access_level', header: 'Access level', value: (r) => r.access_level_label, options: ['Restricted monitoring access', 'Standard Linux user', 'Administrator / sudo', 'Custom permission policy'] },
+    { key: 'user', header: 'User', value: (r) => r.user?.email ?? '', render: (r) => <span className="flex flex-col"><span className="font-medium">{r.user?.name ?? '—'}</span><span className="text-xs text-muted">{r.user?.email}</span>
+      {(r.user_role || r.user_is_manager) && <span className="text-xs text-muted">{ROLE_LABEL[r.user_role ?? ''] ?? r.user_role}{r.user_is_manager ? ' · manages this server' : ''}</span>}</span> },
+    { key: 'linux_account', header: 'Linux account', value: (r) => r.linux_account?.name ?? '', render: (r) => r.linux_account
+      ? <span className="flex flex-col"><span className="font-mono text-xs">{r.linux_account.name}</span><span className="text-xs text-muted">{ACCOUNT_STATE[r.linux_account.state] ?? r.linux_account.state}</span></span>
+      : <span className="text-xs text-muted">{r.open_ended ? 'record only' : 'none'}</span> },
+    { key: 'profile', header: 'Profile', value: (r) => r.profile_label ?? r.access_level_label, render: (r) => <span className="flex flex-col"><span>{r.profile_label ?? r.access_level_label}</span>{r.profile && <span className="text-xs text-muted">{r.access_level_label}</span>}</span> },
+    { key: 'access_level', header: 'Access level', value: (r) => r.access_level_label, hidden: true, options: ['Restricted monitoring access', 'Standard Linux user', 'Administrator / sudo', 'Custom permission policy'] },
     { key: 'methods', header: 'Methods', value: (r) => r.connection_methods.map((m) => METHOD_LABEL[m] ?? m).join(', '), hidden: true },
-    { key: 'expires', header: 'Expires in', value: (r) => r.expires_in_seconds ?? -1, render: (r) => r.open_ended && r.status === 'active' ? <span>No time limit</span> : <Countdown grant={r} /> },
-    { key: 'status', header: 'Status', value: (r) => r.status, options: ['pending', 'approved', 'active', 'expired', 'revoked', 'rejected'], render: (r) => <SshStatusBadge grant={r} /> },
+    { key: 'status', header: 'Status', value: (r) => r.display_status ?? r.status, options: ['requested', 'approved', 'provisioning', 'active', 'failed', 'expired', 'revoked', 'rejected'], render: (r) => <SshStatusBadge grant={r} /> },
+    { key: 'approver', header: 'Approver', value: (r) => r.decided_by?.email ?? '', render: (r) => <span className="text-xs">{r.decided_by?.email ?? '—'}</span> },
+    { key: 'starts', header: 'Start', value: (r) => r.activated_at ?? r.starts_at ?? '', kind: 'date', render: (r) => <span className="text-xs">{r.activated_at || r.starts_at ? new Date((r.activated_at ?? r.starts_at)!).toLocaleString() : '—'}</span> },
+    { key: 'expires', header: 'Expires', value: (r) => r.expires_in_seconds ?? -1, render: (r) => r.open_ended && r.status === 'active' ? <span>No time limit</span> : <span className="flex flex-col"><Countdown grant={r} />{r.expires_at && <span className="text-xs text-muted">{new Date(r.expires_at).toLocaleString()}</span>}</span> },
     { key: 'purpose', header: 'Purpose', className: 'whitespace-normal min-w-[12rem] max-w-[18rem]', value: (r) => `${r.purpose}${r.ticket_ref ? ` (${r.ticket_ref})` : ''}`, render: (r) => <span className="line-clamp-2">{r.purpose}{r.ticket_ref && <span className="text-muted"> · {r.ticket_ref}</span>}</span> },
     { key: 'created_at', header: 'Created', value: (r) => r.created_at, kind: 'date', render: (r) => ago(r.created_at), hidden: true },
   ]
@@ -146,19 +189,23 @@ export function grantColumns(opts: { server?: boolean } = {}): Column<SshGrant>[
 type Act = 'approve' | 'reject' | 'extend' | 'revoke'
 
 /** Row actions + their dialogs, shared by every list. Every action is re-checked by the API. */
-export function useGrantActions() {
+export function useGrantActions(opts: { maxProfile?: string } = {}) {
   const [open, setOpen] = useState<{ act: Act; grant: SshGrant } | null>(null)
   const [detail, setDetail] = useState<string | null>(null)
+  const [connect, setConnect] = useState<SshGrant | null>(null)
   const actions = (g: SshGrant): RowAction[] => [
     { label: 'Details', icon: 'eye', onClick: () => setDetail(g.id) },
+    // Spec v2: a connection action only when the server confirmed the access.
+    ...(g.display_status === 'active' && g.connect && (g.connect.external.available || g.connect.terminal.available) ? [{ label: 'Connect', icon: 'play', onClick: () => setConnect(g) }] : []),
     ...(g.can?.approve ? [{ label: 'Approve', icon: 'check', onClick: () => setOpen({ act: 'approve' as Act, grant: g }) }] : []),
     ...(g.can?.reject ? [{ label: 'Reject', icon: 'close', onClick: () => setOpen({ act: 'reject' as Act, grant: g }), menuOnly: true }] : []),
     ...(g.can?.extend ? [{ label: 'Extend', icon: 'clock', onClick: () => setOpen({ act: 'extend' as Act, grant: g }), menuOnly: true }] : []),
     ...(g.can?.revoke ? [{ label: 'Revoke', icon: 'stop', danger: true, confirm: false, onClick: () => setOpen({ act: 'revoke' as Act, grant: g }), menuOnly: true }] : []),
   ]
   const dialogs = <>
-    {open && <GrantActionDialog act={open.act} grant={open.grant} onClose={() => setOpen(null)} />}
-    <GrantDrawer id={detail} onClose={() => setDetail(null)} onAct={(act, grant) => setOpen({ act, grant })} />
+    {open && <GrantActionDialog act={open.act} grant={open.grant} maxProfile={opts.maxProfile} onClose={() => setOpen(null)} />}
+    <GrantDrawer id={detail} onClose={() => setDetail(null)} onAct={(act, grant) => setOpen({ act, grant })} onConnect={setConnect} />
+    {connect && <ConnectDialog grant={connect} onClose={() => setConnect(null)} />}
   </>
   return { actions, dialogs, showDetail: setDetail }
 }
@@ -170,7 +217,7 @@ const ACT: Record<Act, { title: string; label: string; field?: 'notes' | 'reason
   revoke: { title: 'Revoke SSH access', label: 'Revoke', field: 'reason', required: true, hint: 'The reason is kept in the activity log.' },
 }
 
-export function GrantActionDialog({ act, grant, onClose }: { act: Act; grant: SshGrant; onClose: () => void }) {
+export function GrantActionDialog({ act, grant, maxProfile, onClose }: { act: Act; grant: SshGrant; maxProfile?: string; onClose: () => void }) {
   const { run, busy } = useAction()
   const [text, setText] = useState('')
   const [minutes, setMinutes] = useState(30)
@@ -178,15 +225,28 @@ export function GrantActionDialog({ act, grant, onClose }: { act: Act; grant: Ss
   const missing = a.required && text.trim().length < 3
   const submit = () => run({
     path: `/ssh/access/${grant.id}/${act}`, label: a.title, success: `${a.label}d`,
-    body: act === 'extend' ? { minutes, notes: text || undefined } : { [a.field!]: text || undefined },
+    // Approve repeats the requested level: the API refuses any other, so an approver can never raise it silently.
+    body: act === 'extend' ? { minutes, notes: text || undefined } : act === 'approve' ? { notes: text || undefined, access_level: grant.access_level } : { [a.field!]: text || undefined },
   }).then(onClose).catch(() => {})
   return (
     <Modal open onClose={onClose} title={a.title} subtitle={`${grant.user?.email ?? ''} on ${grant.server?.name ?? 'the server'}`}
       footer={<><button type="button" className="btn" onClick={onClose}>Cancel</button>
         <button type="button" className={`btn btn-primary ${act === 'revoke' || act === 'reject' ? '!bg-danger !border-danger' : ''}`} disabled={busy || missing} onClick={submit}>{busy ? 'Working…' : a.label}</button></>}>
       <div className="flex flex-col gap-3 text-sm">
-        <p className="m-0"><span className="text-muted">Purpose:</span> {grant.purpose}</p>
-        <p className="m-0"><span className="text-muted">Access:</span> {grant.access_level_label} · {grant.connection_methods.map((m) => METHOD_LABEL[m]).join(', ')} · {durationLabel(grant.duration_minutes)}</p>
+        {(act === 'approve' || act === 'reject') ? (
+          <dl className="m-0 grid grid-cols-[150px_1fr] gap-x-3 gap-y-1.5">
+            <dt className="text-muted">Requester</dt><dd className="m-0">{grant.requested_by?.email ?? grant.user?.email}{grant.requested_by && grant.user && grant.requested_by.id !== grant.user.id ? ` for ${grant.user.email}` : ''}</dd>
+            <dt className="text-muted">Requested profile</dt><dd className="m-0">{grant.profile_label ?? grant.access_level_label} <span className="text-muted">({grant.access_level_label})</span></dd>
+            <dt className="text-muted">Duration</dt><dd className="m-0">{durationLabel(grant.duration_minutes)}{grant.starts_at ? `, from ${new Date(grant.starts_at).toLocaleString()}` : ', from approval'}</dd>
+            <dt className="text-muted">Methods</dt><dd className="m-0">{grant.connection_methods.map((m) => METHOD_LABEL[m]).join(', ')}</dd>
+            <dt className="text-muted">Reason</dt><dd className="m-0 whitespace-pre-wrap">{grant.purpose}{grant.ticket_ref ? ` · ${grant.ticket_ref}` : ''}</dd>
+            {maxProfile && <><dt className="text-muted">You may approve up to</dt><dd className="m-0">{PROFILE_LABEL[maxProfile] ?? maxProfile}</dd></>}
+          </dl>
+        ) : <>
+          <p className="m-0"><span className="text-muted">Purpose:</span> {grant.purpose}</p>
+          <p className="m-0"><span className="text-muted">Access:</span> {grant.access_level_label} · {grant.connection_methods.map((m) => METHOD_LABEL[m]).join(', ')} · {durationLabel(grant.duration_minutes)}</p>
+        </>}
+        {act === 'approve' && <p className="m-0 text-xs text-muted">You approve exactly what was asked for; the profile cannot be changed here. Reject and ask for a new request if it should differ.</p>}
         {act === 'extend' && (
           <Field label="Extend by">
             <Select className="input" value={String(minutes)} onChange={(e) => setMinutes(Number(e.target.value))} aria-label="Extend by">
@@ -207,11 +267,16 @@ const EVENT_LABEL: Record<string, string> = {
   extended: 'Extended', revoked: 'Revoked', withdrawn: 'Withdrawn by the requester', expired: 'Expired',
   node_account_created: 'Account created on the server', node_account_failed: 'The server could not create the account',
   node_access_removed: 'Account and sessions removed from the server', revocation_unconfirmed: 'Removal not confirmed by the server',
-  certificate_issued: 'Certificate downloaded',
+  certificate_issued: 'Certificate downloaded', denied: 'Action refused', emergency_opened: 'Emergency root started',
+  super_access_opened: 'Open-ended access recorded', super_access_changed: 'Open-ended access changed',
+  node_configured: 'Server: SSH configuration confirmed', node_configure_failed: 'Server: SSH configuration failed', node_configure_rolled_back: 'Server: SSH configuration rolled back',
+  node_account_provisioned: 'Server: account provisioned', node_account_updated: 'Server: account updated', node_provision_failed: 'Server: provisioning failed',
+  node_account_locked: 'Server: account locked (home kept)', node_sessions_terminated: 'Server: sessions ended', node_revoke_failed: 'Server: revocation failed',
+  node_expired_locally: 'Server: expired by its own timer', ssh_login_accepted: 'SSH sign-in', ssh_login_failed: 'SSH sign-in refused', ssh_session_closed: 'SSH sign-out',
 }
 export const eventLabel = (e: string) => EVENT_LABEL[e] ?? e
 
-export function GrantDrawer({ id, onClose, onAct }: { id: string | null; onClose: () => void; onAct: (a: Act, g: SshGrant) => void }) {
+export function GrantDrawer({ id, onClose, onAct, onConnect }: { id: string | null; onClose: () => void; onAct: (a: Act, g: SshGrant) => void; onConnect?: (g: SshGrant) => void }) {
   const { item: g } = useOne<SshGrant>(id ? `/ssh/access/${id}` : null)
   const config = g ? accessConfig(g) : ''
   const [cert, setCert] = useState(false)
@@ -222,16 +287,19 @@ export function GrantDrawer({ id, onClose, onAct }: { id: string | null; onClose
         {g.can.approve && <button type="button" className="btn btn-primary" onClick={() => onAct('approve', g)}>Approve</button>}
         {g.can.reject && <button type="button" className="btn" onClick={() => onAct('reject', g)}>Reject</button>}
         {g.can.extend && <button type="button" className="btn" onClick={() => onAct('extend', g)}>Extend</button>}
-        {g.can.certificate && <button type="button" className="btn btn-primary" onClick={() => setCert(true)}>Get certificate</button>}
+        {g.display_status === 'active' && g.connect?.external.available && onConnect && <button type="button" className="btn btn-primary" onClick={() => onConnect(g)}>Connect</button>}
+        {g.can.certificate && <button type="button" className="btn" onClick={() => setCert(true)}>Get certificate</button>}
         {g.can.revoke && <button type="button" className="btn btn-ghost text-danger" onClick={() => onAct('revoke', g)}>Revoke</button>}
       </div>}>
       {!g ? <p className="text-sm text-muted">Loading…</p> : (
         <div className="flex flex-col gap-4 text-sm">
           <div className="flex items-center gap-2"><SshStatusBadge grant={g} /><Countdown grant={g} /></div>
+          {g.provision_note && <p role="note" className="m-0 text-sm text-muted">{g.provision_note}</p>}
           <dl className="m-0 grid grid-cols-[120px_1fr] gap-x-3 gap-y-1.5">
             <dt className="text-muted">User</dt><dd className="m-0">{g.user?.name} <span className="text-muted">{g.user?.email}</span></dd>
             <dt className="text-muted">Server</dt><dd className="m-0">{g.server?.name} <span className="text-muted">{g.server?.environment}</span></dd>
-            <dt className="text-muted">Access level</dt><dd className="m-0">{g.access_level_label}</dd>
+            <dt className="text-muted">Profile</dt><dd className="m-0">{g.profile_label ?? g.access_level_label} <span className="text-muted">({g.access_level_label})</span></dd>
+            {g.linux_account && <><dt className="text-muted">Linux account</dt><dd className="m-0"><span className="font-mono text-xs">{g.linux_account.name}</span> <span className="text-muted">{ACCOUNT_STATE[g.linux_account.state] ?? g.linux_account.state}</span></dd></>}
             <dt className="text-muted">Methods</dt><dd className="m-0">{g.connection_methods.map((m) => METHOD_LABEL[m]).join(', ')}</dd>
             <dt className="text-muted">Duration</dt><dd className="m-0">{durationLabel(g.duration_minutes)}{g.extensions ? ` + ${g.extensions} extension(s)` : ''}</dd>
             <dt className="text-muted">Purpose</dt><dd className="m-0 whitespace-pre-wrap">{g.purpose}</dd>
@@ -347,10 +415,10 @@ export function CreateSshAccessWizard({ open, onClose, serverId }: { open: boole
   const forOther = !!f.user_id
   const opts = useOne<SshOptions>(open ? '/ssh/options' : null, forOther ? { user_id: f.user_id } : undefined)
   const o = opts.item
-  const servers = useList<R>(open && !serverId ? '/servers' : null)
-  const server = useOne<R>(open && f.server_id ? `/servers/${f.server_id}` : null)
+  const servers = useList<R>(open && !serverId ? '/ssh/servers' : null)
   const access = useList<SshGrant>(open && f.server_id ? `/servers/${f.server_id}/ssh/access` : null, { per_page: 1 })
-  const policy = (access.data as unknown as { policy?: R | null; policy_error?: string } | undefined)
+  const policy = (access.data as unknown as { policy?: R | null; policy_error?: string; server?: R } | undefined)
+  const server = { item: policy?.server }
   const { run, busy } = useAction()
   useEffect(() => { if (open) { setStep(0); setReach(0); setErr(null) } }, [open])
   useEffect(() => { if (serverId) set({ server_id: serverId }) }, [serverId])
@@ -413,7 +481,7 @@ export function CreateSshAccessWizard({ open, onClose, serverId }: { open: boole
           {serverId ? <p className="m-0 text-sm"><span className="font-semibold">{String(server.item?.name ?? '…')}</span> <span className="text-muted">{env} · {String(server.item?.status ?? '')}</span></p> : (
             <Select className="input" value={f.server_id} onChange={(e) => set({ server_id: e.target.value })} aria-label="Server">
               <option value="">Choose a server…</option>
-              {servers.rows.map((s) => <option key={String(s.id)} value={String(s.id)}>{String(s.name)} · {String(s.environment)} · {String(s.status)}</option>)}
+              {servers.rows.map((s) => <option key={String(s.id)} value={String(s.id)}>{String(s.name)} · {String(s.environment)}</option>)}
             </Select>
           )}
           {policy?.policy && <p className="m-0 text-xs text-muted">Policy: {String(policy.policy.name)} · up to {durationLabel(maxMin)}</p>}
@@ -480,18 +548,74 @@ export function CreateSshAccessWizard({ open, onClose, serverId }: { open: boole
 /** The event log, used by the server tab and the central page. */
 export function ActivityLog({ path, label = 'SSH activity log', server = false }: { path: string; label?: string; server?: boolean }) {
   const [event, setEvent] = useState('')
-  const q = useList<SshEvent>(path, { per_page: 200, event: event || undefined })
+  const [source, setSource] = useState('')
+  const q = useList<SshEvent>(path, { per_page: 200, event: event || undefined, source: source || undefined })
   const cols: Column<SshEvent>[] = [
     { key: 'created_at', header: 'Time', kind: 'date', value: (e) => e.created_at, render: (e) => <span title={e.created_at}>{new Date(e.created_at).toLocaleString()}</span> },
     { key: 'event', header: 'Event', value: (e) => eventLabel(e.event) },
     { key: 'actor', header: 'By', value: (e) => e.actor },
+    { key: 'source', header: 'Source', value: (e) => (e.source === 'agent' ? 'Server (agent)' : 'Panel') },
     { key: 'purpose', header: 'Purpose', value: (e) => e.purpose ?? '' },
     { key: 'notes', header: 'Notes', value: (e) => e.notes ?? '' },
     { key: 'ip', header: 'IP', value: (e) => e.ip ?? '', hidden: true },
     ...(server ? [] : [{ key: 'server_id', header: 'Server', value: (e: SshEvent) => e.server_id, hidden: true }]),
   ]
   return <DataTable label={label} rows={q.rows} columns={cols} rowKey={(e) => String(e.id)} loading={q.isLoading} exportable
-    toolbar={<Select className="input !w-auto" value={event} onChange={(e) => setEvent(e.target.value)} aria-label="Event">
-      <option value="">All events</option>{Object.keys(EVENT_LABEL).map((k) => <option key={k} value={k}>{EVENT_LABEL[k]}</option>)}
-    </Select>} />
+    searchKeys={(e) => `${e.actor} ${eventLabel(e.event)} ${e.purpose ?? ''} ${e.notes ?? ''} ${e.ip ?? ''}`}
+    toolbar={<span className="flex flex-wrap gap-2">
+      <Select className="input !w-auto" value={event} onChange={(e) => setEvent(e.target.value)} aria-label="Event">
+        <option value="">All events</option>{Object.keys(EVENT_LABEL).map((k) => <option key={k} value={k}>{EVENT_LABEL[k]}</option>)}
+      </Select>
+      <Select className="input !w-auto" value={source} onChange={(e) => setSource(e.target.value)} aria-label="Source">
+        <option value="">Panel and server</option><option value="panel">Panel</option><option value="agent">Server (agent)</option>
+      </Select>
+    </span>} />
+}
+
+/**
+ * Spec v2 "Connect": shown only for an access the server confirmed. The in-app host terminal is not built yet and says
+ * so. External SSH uses the person's own key (which never leaves their device) plus a short-lived certificate fetched
+ * from the panel: nothing here is a password, a shared credential or a placeholder private key.
+ */
+export function ConnectDialog({ grant, onClose }: { grant: SshGrant; onClose: () => void }) {
+  const [cert, setCert] = useState(false)
+  const ext = grant.connect?.external
+  const term = grant.connect?.terminal
+  const host = ext?.host ?? ''
+  const acct = ext?.account ?? ''
+  const keyFile = ext?.key_file ?? 'id_ed25519'
+  const certFile = ext?.certificate_file ?? `${acct}-cert.pub`
+  const unix = `ssh -i ~/.ssh/${keyFile} -o CertificateFile=~/.ssh/${certFile} -o IdentitiesOnly=yes ${acct}@${host}`
+  const win = `ssh -i $env:USERPROFILE\\.ssh\\${keyFile} -o CertificateFile=$env:USERPROFILE\\.ssh\\${certFile} -o IdentitiesOnly=yes ${acct}@${host}`
+  const sftp = `sftp -i ~/.ssh/${keyFile} -o CertificateFile=~/.ssh/${certFile} ${acct}@${host}`
+  const cmds: [string, string][] = [['macOS / Linux', unix], ['Windows (PowerShell, OpenSSH)', win], ...(ext?.methods?.includes('sftp') ? [['SFTP', sftp] as [string, string]] : [])]
+  return <>
+    <Modal open onClose={onClose} title="Connect" subtitle={`${acct || grant.user?.email || ''} on ${grant.server?.name ?? 'the server'}`} footer={<button type="button" className="btn" onClick={onClose}>Close</button>}>
+      <div className="flex flex-col gap-4 text-sm">
+        <section className="flex flex-col gap-1.5">
+          <div className="font-semibold">In-app terminal</div>
+          <button type="button" className="btn self-start" disabled aria-describedby="ssh-terminal-note"><Icon name="play" size={16} /> Open terminal</button>
+          <p id="ssh-terminal-note" className="m-0 text-xs text-muted">{term?.reason ?? 'Not available.'}</p>
+        </section>
+        <section className="flex flex-col gap-2">
+          <div className="font-semibold">External terminal</div>
+          {!ext?.available ? <p className="m-0 text-muted">{ext?.reason ?? 'External SSH is not ready for this access.'}</p> : <>
+            <ol className="m-0 flex flex-col gap-2 pl-5">
+              <li>Get the certificate for your key <span className="font-mono text-xs break-all">{ext.key_fingerprint}</span> and save it as <span className="font-mono">~/.ssh/{certFile}</span>.
+                <div className="mt-1"><button type="button" className="btn btn-sm btn-primary" onClick={() => setCert(true)}>Get certificate</button></div></li>
+              <li>Connect with the private key you already have on this device. <span className="font-mono">~/.ssh/{keyFile}</span> is named after the key you registered; use the path where you keep that key. Your private key never leaves your device and the panel never sees it.</li>
+            </ol>
+            {cmds.map(([label, c]) => (
+              <div key={label} className="rounded-lg border border-line p-2">
+                <div className="flex items-center justify-between gap-2"><span className="text-xs text-muted">{label}</span><CopyButton value={c} label="Copy" /></div>
+                <code className="mt-1 block overflow-x-auto whitespace-pre text-xs">{c}</code>
+              </div>
+            ))}
+            <p className="m-0 text-xs text-muted">The certificate and the account end at {ext.expires_at ? new Date(ext.expires_at).toLocaleString() : 'the end of the access'}. Revoking the access puts the certificate on the server’s revocation list, locks the account and ends its open sessions; the server also locks it by itself at expiry. Your home directory and the activity history are kept.</p>
+          </>}
+        </section>
+      </div>
+    </Modal>
+    {cert && <CertificateDialog grant={grant} onClose={() => setCert(false)} />}
+  </>
 }

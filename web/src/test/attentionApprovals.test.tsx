@@ -7,7 +7,6 @@ import type { ReactNode } from 'react'
 import { ToastProvider } from '../components/Toasts'
 import Attention, { AttentionCase, AttentionRules } from '../pages/admin/Attention'
 import Approvals from '../pages/admin/Approvals'
-import { SuperAdminAccess } from '../components/ssh/SuperAdminAccess'
 import { HeaderCounts, navBadges, shellSections } from '../pages/admin/AdminLayout'
 
 function json(status: number, body: unknown) { return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } }) }
@@ -118,23 +117,6 @@ describe('Attention and Approval Centers', () => {
     await userEvent.click(screen.getAllByRole('button', { name: 'Approve' })[0])
     await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Approve' }))
     await waitFor(() => expect(sent('POST', '/approvals/a1/approve')).toBeTruthy())
-  })
-
-  it('super administrator access: no approval, commands to copy, Connect waits for the gateway', async () => {
-    wrap(<SuperAdminAccess serverId="s1" />)
-    expect(await screen.findByText('Super Administrator Access')).toBeInTheDocument()
-    expect(screen.getByText('No approval, task description or access time limit required.')).toBeInTheDocument()
-    expect(screen.getByText('Session recording enabled')).toBeInTheDocument()
-    expect(screen.getByText('ssh root@203.0.113.5')).toBeInTheDocument()
-    expect(screen.getByText('ssh -J gw.example.test:2222 root@10.0.0.5')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Connect/ })).toBeDisabled()
-    expect(screen.getAllByText('Connect arrives with the SSH gateway.').length).toBeGreaterThan(0)
-    expect(document.body.textContent).not.toMatch(/PRIVATE KEY|password/i)
-
-    await userEvent.click(screen.getByRole('button', { name: /Linux user/ }))
-    await userEvent.click(await screen.findByRole('option', { name: 'Admin' }))
-    await userEvent.click(screen.getByRole('button', { name: 'Open access' }))
-    await waitFor(() => expect(JSON.parse(sent('POST', '/servers/s1/ssh/super-access')!.body!)).toEqual({ linux_user: 'admin', user_ssh_key_id: 'k1' }))
   })
 
   it('header counters link to both centers and the menu shows badges', () => {

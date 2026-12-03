@@ -28,6 +28,8 @@ class SshAccessPolicy extends Model
             'allow_sudo' => 'boolean',
             'enabled' => 'boolean',
             'is_default' => 'boolean',
+            'manager_may_revoke' => 'boolean',
+            'allow_emergency' => 'boolean',
         ];
     }
 }

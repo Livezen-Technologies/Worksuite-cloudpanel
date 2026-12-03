@@ -357,7 +357,7 @@ class SshAccessTest extends TestCase
         $this->create('super', $this->dev);
 
         $this->as('staff')->getJson('/api/v1/ssh/access')->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('stats.pending', 1)->assertJsonPath('stats.active', 0);
-        $this->as('infra')->getJson('/api/v1/ssh/access')->assertJsonCount(3, 'data')->assertJsonPath('stats.active', 2)->assertJsonPath('stats.pending', 1)->assertJsonPath('stats.live_sessions', 0);
+        $this->as('infra')->getJson('/api/v1/ssh/access')->assertJsonCount(3, 'data')->assertJsonPath('stats.active', 2)->assertJsonPath('stats.pending', 1)->assertJsonPath('stats.live_sessions', null); // spec v2: sessions are not tracked
         $this->as('viewer')->getJson('/api/v1/ssh/access?status=active')->assertJsonCount(2, 'data');
         $this->as('infra')->getJson('/api/v1/ssh/access?status=pending')->assertJsonCount(1, 'data');
         $this->as('infra')->getJson("/api/v1/servers/{$this->dev->id}/ssh/access")->assertOk()->assertJsonCount(2, 'data')
@@ -398,7 +398,7 @@ class SshAccessTest extends TestCase
         $this->as('infra')->getJson("/api/v1/ssh/activity?user_id={$this->id('staff')}")->assertJsonCount(3, 'data');
 
         $csv = $this->as('infra')->get('/api/v1/ssh/activity?format=csv')->assertOk()->streamedContent();
-        $this->assertStringStartsWith('time,event,actor,user,server', $csv);
+        $this->assertStringStartsWith('time,event,source,actor,user,server', $csv);
         $this->assertStringContainsString("'=HYPERLINK", $csv);
         $this->assertStringNotContainsString(',=HYPERLINK', $csv);
 

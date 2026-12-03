@@ -17,8 +17,9 @@ import {
   ActivityLog, CreateSshAccessWizard, EnforcementNotice, durationLabel, grantColumns, METHOD_LABEL, useGrantActions,
   type SshGrant, type SshOptions, type SshStats,
 } from '../../components/ssh/sshShared'
+import { ServerSshPanel } from '../../components/ssh/ServerSshPanel'
 
-const TABS = ['Overview', 'All SSH Access', 'Active Sessions', 'Access Requests', 'SSH Public Keys', 'Access Policies', 'User Permissions', 'Session Recordings', 'Activity Logs', 'Settings'] as const
+const TABS = ['Overview', 'Servers', 'All SSH Access', 'Active Sessions', 'Access Requests', 'SSH Public Keys', 'Access Policies', 'User Permissions', 'Session Recordings', 'Activity Logs', 'Settings'] as const
 type Tab = (typeof TABS)[number]
 
 /** Security › SSH Access Management: every server's temporary SSH access in one place (docs/ssh-access/PLAN.md). */
@@ -38,8 +39,9 @@ export default function SshAccess() {
       {tab === 'Overview' && <Overview onTab={setTab} />}
       {tab === 'All SSH Access' && <GrantList label="All SSH access" />}
       {tab === 'Access Requests' && <GrantList label="SSH access requests" status="pending" />}
-      {tab === 'Active Sessions' && <Card><Empty icon="pulse">No live sessions. Sessions are opened through the SSH gateway and the web terminal, which arrive in the next phase. Today no access opens a shell.</Empty></Card>}
-      {tab === 'Session Recordings' && <Card><Empty icon="file">No recordings. Session recording starts with the web terminal (next phase); recordings will be kept on the panel, never on the accessed server.</Empty></Card>}
+      {tab === 'Servers' && <ServerPicker />}
+      {tab === 'Active Sessions' && <Card><Empty icon="pulse">Live sessions are not tracked. People connect straight to the server with their own key and a short-lived certificate; sign-ins and sign-outs reported by the server's agent appear under Activity Logs. The in-app host terminal is not available yet.</Empty></Card>}
+      {tab === 'Session Recordings' && <Card><Empty icon="file">Terminal session recording is not available. What is recorded today: access requests, approvals, provisioning, revocation and SSH sign-ins (Activity Logs), kept in the panel's append-only log. Recording needs the host terminal or a recording proxy, which are not built yet.</Empty></Card>}
       {tab === 'SSH Public Keys' && <Card title="Your SSH public keys" subtitle="External SSH and SFTP access use one of these keys. Each person manages their own under Account › SSH keys."><SshKeyManager /></Card>}
       {tab === 'Access Policies' && <Policies canEdit={!!can?.policies} />}
       {tab === 'User Permissions' && <Permissions />}
@@ -64,7 +66,7 @@ function Overview({ onTab }: { onTab: (t: Tab) => void }) {
     <div className="flex flex-col gap-4">
       <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))' }}>
         <StatTile label="Active access" value={s?.active ?? '—'} delta={s?.scheduled ? `${s.scheduled} scheduled` : 'Across all servers'} icon={<Icon name="users" size={16} />} iconTone="g" />
-        <StatTile label="Live sessions" value={s ? s.live_sessions : '—'} delta="With the gateway, next phase" icon={<Icon name="pulse" size={16} />} iconTone="b" />
+        <StatTile label="Live sessions" value="Not tracked" delta={s?.provisioned != null ? `${s.provisioned} provisioned on servers` : 'Sessions connect directly'} icon={<Icon name="pulse" size={16} />} iconTone="b" />
         <StatTile label="Pending approval" value={s?.pending ?? '—'} delta="Waiting for a second person" icon={<Icon name="clock" size={16} />} iconTone="y" />
         <StatTile label="Expired access" value={s?.expired ?? '—'} delta="Ended by time" icon={<Icon name="archive" size={16} />} iconTone="n" />
       </div>
@@ -224,6 +226,24 @@ function Settings({ canEmergency }: { canEmergency: boolean }) {
         onConfirm={() => run({ path: '/ssh/access/revoke-all', body: { reason, confirm: 'REVOKE ALL' }, label: 'Revoke all SSH access', success: 'Every open access was revoked' }).then(() => setOpen(false)).catch(() => {})}>
         <Field label="Reason" required><textarea className="input min-h-[70px]" value={reason} onChange={(e) => setReason(e.target.value)} aria-label="Reason" /></Field>
       </ConfirmDialog>
+    </div>
+  )
+}
+
+/** Servers: one server's SSH tab, for Server Managers (who have no Servers menu) and everyone else; the list is scoped by the API. */
+function ServerPicker() {
+  const q = useList<{ id: string; name: string; environment: string; ssh_enforcement: string | null }>('/ssh/servers')
+  const [id, setId] = useState('')
+  const current = id || q.rows[0]?.id || ''
+  if (!q.isLoading && !q.rows.length) return <Card><Empty icon="server">No server is assigned to you.</Empty></Card>
+  return (
+    <div className="flex flex-col gap-4">
+      <Field label="Server">
+        <Select className="input !w-auto" value={current} onChange={(e) => setId(e.target.value)} aria-label="Server">
+          {q.rows.map((r) => <option key={r.id} value={r.id}>{r.name} · {r.environment}</option>)}
+        </Select>
+      </Field>
+      {current && <ServerSshPanel key={current} serverId={current} />}
     </div>
   )
 }

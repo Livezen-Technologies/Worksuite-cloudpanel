@@ -272,8 +272,8 @@ All three commands are signed like every command, added to the agent's closed ty
 3. Run `loginctl terminate-user` and `pkill -KILL -u <account>`.
 4. Lock the account with `usermod -L -e 1`.
 5. Remove the sudoers drop-in.
-6. Delete the account and its home (after the evidence has shipped, phase 3).
-7. Report `{"processes_killed": n}`.
+6. ~~Delete the account and its home~~. Changed in 1.70.0 (§11): the account stays locked and its home is kept; it is never deleted by the agent.
+7. Report `{"processes_killed": n, "account_locked": true, "home_kept": true}`.
 
 The agent release follows `docs/devops-agent/AGENT-SIGNING.md`.
 
@@ -289,3 +289,146 @@ The agent release follows `docs/devops-agent/AGENT-SIGNING.md`.
 | # | Question | Recommendation |
 |---|---|---|
 | D16 (accepted 2026-12-03) | Super-administrator open-ended access (1.64.0) has no expiry, so a certificate couldn't be bounded. Issue one? | **No** (built: open-ended grants stay records and get no certificate or node account). A super admin who needs SSH takes a time-boxed access like everyone else (it is approved at once for them), so every credential still expires and lands on the KRL. Break-glass stays the owner's root key (D6). |
+
+## 11. Spec v2 audit and the agent slice (1.70.0)
+
+Input: the owner's "Panel SSH access v2" PDF, D1–D22, and the code at 1.69.0.
+
+### 11.1 The SSH flow at 1.69.0
+
+| Step | What happened at 1.69.0 |
+|---|---|
+| Request | A person picks a server, a level (monitoring/standard/admin/custom), methods (web/ssh/sftp), a duration and a purpose. The policy snapshot is stored on the grant. |
+| Approval | Anyone holding `ssh.approve` (`all`) could approve anywhere, at any level. D10/D16 auto-approve for exempt approvers. |
+| Activation | The grant became `active` when approved. With `SSH_ACCESS_ENFORCE` on, `ssh.grant` was queued and `enforcement` tracked the agent's result. With it off (the default), `active` meant nothing was created anywhere, but the UI still said **Active**. |
+| Connection | The "Super Administrator Access" card printed `ssh -i ~/.ssh/<key> root@<ip>` commands for open-ended access that is never provisioned. The web terminal button existed but had no host terminal behind it. |
+| Revocation | Status changed; `ssh.revoke` was queued when enforced. The §10 contract deleted the account and home. |
+| Activity | Panel-side events only. "Live sessions" and "Session recordings" tiles promised features that do not exist. |
+| Agent | No `ssh.*` handlers at all. Every `ssh.*` command was rejected as an unknown type, so the server showed "not enforceable". |
+
+### 11.2 What the spec asks for that was missing
+
+**Missing on the server (agent):**
+- The `ssh.configure`, `ssh.grant` and `ssh.revoke` handlers.
+- A dead-man expiry that works while the panel is unreachable.
+- A local, date-named log on the server.
+- Shipping sign-in and sign-out events to the panel.
+
+**Missing in the panel:**
+- A Server Manager scoped to *specific servers*.
+- Per-server approval limits.
+- Profiles (standard / sudo / emergency root).
+- Rules against self-approval and against changing the profile on approve.
+- Statuses that only say Active once the server confirmed.
+- Connection actions only when provisioned.
+- External SSH instructions built on the person's own key plus a certificate.
+- Truthful coverage: access events are not terminal recording.
+
+**Still needs infrastructure this PR does not build:**
+- The in-app host terminal: a panel→agent PTY over the relay, or the SSH gateway.
+- Terminal recording and command capture.
+- Live session tracking, because sessions go straight to sshd.
+- Sub-second revocation over the relay control channel. Today revocation arrives with the next heartbeat (≤ 15 s), and the dead-man timer covers expiry.
+- CA rotation.
+
+### 11.3 What 1.70.0 builds
+
+**Panel**
+
+- **Server Manager:**
+  - New table `ssh_server_managers` (server_id, user_id), and a template role `server_manager` in `config/rbac.php`.
+  - The role holds `ssh.view/view_all/request/approve/extend/revoke` as `assigned`, plus `ssh.connect.*`. It has no `servers.*`, `ssh.policies`, `ssh.assign` or `ssh.emergency`.
+  - `Authorizer::isAssigned` now treats a Server resource as "is this user a Server Manager of it". This is the existing IAM role / permission / override system, not a second one; overrides and custom roles work unchanged.
+  - The `perm:` middleware passes no resource, so `SshAccessService` checks the server scope itself (`canOn`, `assertServerVisible`, scoped lists).
+  - Every refusal is written as a `denied` event plus an `ssh.denied` audit entry.
+  - Managers reach their servers through Security › SSH › Servers (`GET /ssh/servers`), because they hold no `servers.view`.
+- **Limits per server:**
+  - New policy columns `manager_max_profile` (none / standard / sudo, default standard), `manager_may_revoke` and `allow_emergency`.
+  - Only a full-reach `ssh.policies` holder writes policies or assigns managers.
+  - A Server Manager's limit is read from the *current* policy at decision time, and sudo is capped to standard when the policy forbids sudo.
+- **Profiles:** standard = monitoring/standard levels; sudo = admin/custom; emergency root = an emergency grant. The levels and the agent contract are unchanged.
+- **Approve:**
+  - Never by the grantee or the requester. A Server Manager's own request is never auto-approved.
+  - Never above the approver's limit.
+  - Never at another level: the client sends the level it showed, and a mismatch is refused.
+  - The dialog shows the requested profile next to the most the approver may grant.
+- **Statuses:**
+  - `display_status` is one of requested / approved / provisioning / active / failed / expired / revoked / rejected.
+  - **Active only when the agent confirmed `ssh.grant`.** With enforcement off, or for web-only and open-ended grants, an open access shows **Approved**.
+  - Counts at the top: Active users (provisioned), Pending requests, Active sessions "Not tracked", and Approved but not provisioned.
+- **Connect:**
+  - Shown only for an active (provisioned) access, and only to its holder.
+  - External SSH gives macOS/Linux, Windows (PowerShell OpenSSH) and SFTP commands. They use the person's own key file (named after the registered key) plus `-o CertificateFile=` for the short-lived certificate. No private key, placeholder key or root command is ever shown.
+  - The in-app terminal is a disabled button with the reason.
+- **Super Administrator Access (1.64.0):** stays a record. Its commands are gone, the card is removed from the UI, and the API returns `commands: []`, `provisioned: false`.
+- **Emergency root (D28):** `POST /servers/{id}/ssh/emergency`.
+  - Super Admin role, `ssh.emergency`, a current TOTP, at most 60 minutes, the person's own key, and the server must be enforceable.
+  - Creates a personal `ws-…` account with full sudo (I/O logged), external SSH only, auto-opened, and raises a critical alert.
+  - It cannot be extended and no Server Manager can approve it. It is never a direct root login.
+- **Activity:**
+  - The panel timeline plus agent events, with a source filter (panel/agent) and the source in the CSV export.
+  - A "What is recorded" card: access events on; the server log and sign-ins only when the server is enforceable; terminal recording and command capture shown as not available.
+- **Agent events in:**
+  - The heartbeat accepts `ssh_events` (≤ 500 per beat).
+  - Only whitelisted event names and fields are stored, deduplicated by `(server_id, agent_event_id)`.
+  - A grant id is linked only when the grant is on the same server.
+  - Events are stored with `source=agent` and also written to the hash-chained audit log.
+
+**Agent** (Go; `agent/internal/executor/sshaccess.go`, `sshlog.go`)
+
+- **Command types:**
+  - `ssh.configure`, `ssh.grant` and `ssh.revoke` are in the closed type list, HMAC-signed like every command, and can be disabled in `policy.json` (`disabled_types`).
+  - Each runs only fixed binaries with fixed argument shapes: `sshd`, `useradd`, `usermod`, `groupadd`, `visudo`, `pgrep`, `pkill`, `loginctl`, `systemctl`, `journalctl`. There is no shell.
+  - Every field is validated first: account `^ws-[0-9a-f]{8}$`, UUIDs, CA key type and blob, KRL magic and size, CIDRs, expiry ≤ 48 h, profile/sudo consistency.
+- **`ssh.configure`:**
+  - Requires `Include /etc/ssh/sshd_config.d/*.conf`.
+  - Refuses when another CA, KRL or principals file is already configured.
+  - Probes the sshd banner before changing anything, then snapshots every file it will touch.
+  - Writes the CA, the KRL, the monitoring wrapper and `50-worksuite.conf`. That file is the only sshd config it writes: CA trust, the KRL, `AuthorizedPrincipalsFile /etc/ssh/worksuite_principals/%u`, and `Match Group ws-access` with no forwarding, no tunnels and no authorized_keys.
+  - Runs `sshd -t`, reloads, probes the banner again and checks `sshd -T` for the CA.
+  - Any failure restores the snapshot. A pending file with a deadline (confirm timer, default 120 s) makes the runner loop roll back a configure that was interrupted half-way.
+  - Root login, `sshd_config` and existing keys are never touched (D3).
+- **`ssh.grant`** (idempotent):
+  - Creates a no-password account (`useradd -p '*' -e <expiry+1d>`) under `/home/ws-access/`, or updates an account it owns (checked by the grant id in GECOS).
+  - Writes the principals line with `restrict`, `from=` and `command=` options as the profile needs, and installs the KRL.
+  - Sudo goes through a sudoers drop-in checked by `visudo -cf` before it is moved into place, with `log_input,log_output` (D4). A custom policy with no command list fails closed.
+  - SFTP-only accounts use `ws-sftp` and `ForceCommand internal-sftp`.
+  - The grant is recorded in the agent's state for the dead-man timer.
+- **`ssh.revoke`** (idempotent):
+  - Installs the KRL, empties the principals file, then `usermod -L -e 1`, `loginctl terminate-user` and `pkill -KILL -u`, and removes the sudoers drop-in.
+  - **Never `userdel`: the home directory is kept.** Accounts the agent does not own are never touched.
+  - Reports `{processes_killed, account_locked, home_kept}`.
+- **Dead-man:** the runner loop (every 20 s) locks every grant whose expiry has passed, panel or no panel, and logs `node_expired_locally`.
+- **Logs:**
+  - JSON Lines at `/var/log/work-suite/ssh/YYYY-MM-DD.jsonl` (UTC date). Directory 0750, files 0640 root:adm, or root-only when `adm` is missing. Files are kept 180 days and pruned by the agent.
+  - Every line is also queued in an outbox (capped at 8 MB) that the next heartbeat ships and drops on success.
+  - sshd sign-ins (accepted, failed, closed) for `ws-…` accounts are read from journald with a cursor. The certificate key id is reduced to the grant id and the e-mail address is dropped.
+  - No line carries a key, certificate, token or password.
+
+**The Go code is uncompiled.** Go is not installed on the build Mac. The code is stdlib plus the existing `go.mod` modules, written gofmt-style, with unit tests using a fake command runner. It must be built with `go vet ./... && go test ./...` and `gofmt -l` before release, then run for a week on a non-production node before `SSH_ACCESS_ENFORCE` is turned on (still off by default).
+
+### 11.4 Supported now vs. needs server-side infrastructure
+
+| Capability | 1.70.0 |
+|---|---|
+| Request / approve / reject / extend / revoke with Server Manager scope and limits | Supported (panel) |
+| Personal Linux account, certificate login, sudo profiles, lock at end, dead-man expiry | Built in the agent, **uncompiled**; live once the agent is built and enforcement is on |
+| Date-named log on the server, shipped to the panel | Built in the agent, uncompiled |
+| SSH sign-in / sign-out events | Built (journald), uncompiled |
+| Emergency root | Supported (panel); provisioning needs the agent |
+| In-app host terminal | Not available: needs a PTY over the relay or the SSH gateway |
+| Terminal recording / command capture | Not available: needs the terminal or a recording proxy |
+| Live session list | Not tracked |
+| Sub-second revoke | Next heartbeat (≤ 15 s) |
+
+### 11.5 New owner decisions (all accepted 2026-12-03: "accept D27–D32")
+
+| # | Question | Recommendation |
+|---|---|---|
+| D27 (accepted 2026-12-03) | Server Manager scope: the PDF says "specific servers"; D2 recommended server groups. | **Per-server assignment** (built: `ssh_server_managers`). It reuses the IAM `assigned` constraint; groups can feed assignments later. Server Managers get SSH rights only, no server administration. |
+| D28 (accepted 2026-12-03) | "Emergency root" in the PDF vs. D6 (owner's root key is break-glass) and D16 (no open-ended certificate). | **Emergency root = a Super Admin's own time-boxed account with full sudo** (built). It needs a TOTP step-up, lasts at most 60 minutes, cannot be extended, uses external SSH with their own key, raises a critical alert and is locked by the dead-man timer. It is never a direct root login and never open-ended. D6 stays the true break-glass when the panel is down. Retire the existing open-ended super-access records (revoke them); the UI no longer offers them. |
+| D29 (accepted 2026-12-03) | Infrastructure Admin and DevOps still hold SSH rights on *all* servers. | Keep them for now (no surprise lock-out). Once Server Managers are assigned, switch those roles' `ssh.approve/extend/revoke` to `assigned` with an override, so only Super Admins decide everywhere. |
+| D30 (accepted 2026-12-03) | Self-approval. | **Server Managers never approve their own request** (built). D10/D16 auto-approval for all-reach approvers on non-production, non-privileged access is kept. Confirm, or turn it off so every access has a second person. |
+| D31 (accepted 2026-12-03) | Custom sudo policy (`sudo: policy`) has no command list in the policy model yet. | The agent fails closed (refuses the grant). Add a per-policy command list before offering "custom" on enforced servers. |
+| D32 (accepted 2026-12-03) | Home directories of locked accounts are kept for ever. | Add a retention: delete homes of accounts locked more than 90 days, after their events have shipped, as a separate confirmed agent job. |
+

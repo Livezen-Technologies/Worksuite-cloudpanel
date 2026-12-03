@@ -35,6 +35,13 @@ const OPTIONS = {
 }
 const POLICY = { id: 'p1', name: 'Default policy', access_levels: ['monitoring', 'standard', 'admin', 'custom'], connection_methods: ['web', 'ssh', 'sftp'], max_duration_minutes: 1440, max_extensions: 2, approval: 'production_or_privileged', require_mfa: true, allow_sudo: true, allowed_cidrs: [], max_concurrent_sessions: 2 }
 
+const SCOPE = { role: 'server_manager', kind: 'server_manager', manager: true, max_profile: 'standard', may_revoke: true, policies: false, emergency: false }
+const COVERAGE = {
+  access_events: { state: 'on', text: 'Requests, approvals and revocations.' },
+  server_log: { state: 'off', text: 'Needs SSH enforcement on this server.' },
+  terminal_recording: { state: 'unsupported', text: 'Not available yet.' },
+}
+
 describe('SSH access', () => {
   const calls: { url: string; method: string; body?: string }[] = []
   let options: typeof OPTIONS
@@ -48,8 +55,8 @@ describe('SSH access', () => {
       if (method === 'POST') return json(path.endsWith('/ssh/access') ? 201 : 200, { data: grant({ status: 'pending' }) })
       if (path.endsWith('/ssh/options')) return json(200, { data: options })
       if (path.endsWith('/servers/s1/ssh/access')) {
-        return json(200, { data: [grant(), grant({ id: 'g2', status: 'pending', expires_in_seconds: null, activated_at: null, expires_at: null, user: person('u3', 'other@x.test'), can: { approve: true, reject: true, extend: false, revoke: true } })],
-          meta: { page: 1, per_page: 200, total: 2 }, stats: { active: 1, live_sessions: 0, pending: 1, expired: 4, scheduled: 0 }, policy: POLICY, server: { id: 's1', name: 'node-01', environment: 'production', status: 'online' } })
+        return json(200, { data: [grant({ display_status: 'approved' }), grant({ id: 'g2', status: 'pending', display_status: 'requested', expires_in_seconds: null, activated_at: null, expires_at: null, user: person('u3', 'other@x.test'), can: { approve: true, reject: true, extend: false, revoke: true } })],
+          meta: { page: 1, per_page: 200, total: 2 }, stats: { active: 1, live_sessions: null, pending: 1, expired: 4, scheduled: 0, provisioned: 0, provisioning: 0, failed: 0 }, policy: POLICY, scope: SCOPE, coverage: COVERAGE, limits: { max_profile: 'standard', may_revoke: true, allow_emergency: true }, server: { id: 's1', name: 'node-01', environment: 'production', status: 'online' } })
       }
       if (path.endsWith('/servers/s1')) return json(200, { data: { id: 's1', name: 'node-01', environment: 'production', status: 'online' } })
       if (path.endsWith('/ssh/overview')) return json(200, { data: { stats: { active: 3, live_sessions: 0, pending: 2, expired: 9, scheduled: 1 }, pending: [], servers: [], enforcement: { enabled: false } } })
@@ -75,32 +82,35 @@ describe('SSH access', () => {
     expect(text).not.toMatch(/PRIVATE KEY|token|password/i)
   })
 
-  it('server tab shows the stat cards, the access list, the records-only notice and requests', async () => {
+  it('server tab: counts, Access / Requests / Activity tabs, truthful statuses, approve within the limit', async () => {
     wrap(<ServerSshPanel serverId="s1" />)
-    expect(screen.getByRole('heading', { name: 'SSH Access Management' })).toBeInTheDocument()
-    expect(screen.getByText('Manage temporary server access and sessions')).toBeInTheDocument()
-    expect(screen.getByRole('note')).toHaveTextContent('nothing is issued on the server yet')
+    expect(screen.getByRole('heading', { name: 'SSH access' })).toBeInTheDocument()
+    expect(screen.getByRole('note')).toHaveTextContent('nothing is provisioned on any server')
     expect(await screen.findByText('staff@x.test')).toBeInTheDocument()
-    for (const l of ['Active access', 'Pending approval', 'Expired access']) expect(screen.getByText(l)).toBeInTheDocument()
-    expect(screen.getAllByText('Live sessions')).toHaveLength(2) // stat card and sub-tab
-    expect(screen.getByText('4')).toBeInTheDocument()
-    expect(screen.getByText('Standard Linux user')).toBeInTheDocument()
-    expect(screen.getByText('Active')).toBeInTheDocument()
+    for (const l of ['Active users', 'Pending requests', 'Active sessions', 'Approved, not provisioned']) expect(screen.getByText(l)).toBeInTheDocument()
+    expect(screen.getByText('Not tracked')).toBeInTheDocument()
+    expect(screen.getByText('Approved')).toBeInTheDocument() // enforcement off: never shown as Active
+    expect(screen.queryByText('Active')).toBeNull()
     expect(screen.queryByText('other@x.test')).toBeNull() // the pending one is under Requests
-    for (const t of ['Access keys', 'Live sessions', 'Requests', 'Activity logs', 'Settings']) expect(screen.getByRole('tab', { name: new RegExp(t) })).toBeInTheDocument()
+    for (const t of ['Access', 'Requests', 'Activity']) expect(screen.getByRole('tab', { name: new RegExp(`^${t}`) })).toBeInTheDocument()
+    expect(screen.queryByRole('tab', { name: 'Policy' })).toBeNull() // not a Super Admin here
+    expect(screen.queryByRole('button', { name: 'Connect' })).toBeNull()
 
     await userEvent.click(screen.getByRole('tab', { name: /Requests/ }))
     expect(await screen.findByText('other@x.test')).toBeInTheDocument()
+    expect(screen.getByText(/As Server Manager you may decide requests up to/)).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Approve' }))
     const dlg = screen.getByRole('dialog')
+    expect(within(dlg).getByText(/You may approve up to/)).toBeInTheDocument()
     await userEvent.type(within(dlg).getByRole('textbox', { name: 'Notes' }), 'go ahead')
     await userEvent.click(within(dlg).getByRole('button', { name: 'Approve' }))
     await waitFor(() => expect(posted('/ssh/access/g2/approve')).toBeTruthy())
-    expect(JSON.parse(posted('/ssh/access/g2/approve')!.body!)).toEqual({ notes: 'go ahead' })
+    expect(JSON.parse(posted('/ssh/access/g2/approve')!.body!)).toEqual({ notes: 'go ahead', access_level: 'standard' })
 
-    await userEvent.click(screen.getByRole('tab', { name: 'Settings' }))
-    expect(screen.getByText('SSH policy for this server')).toBeInTheDocument()
-    expect(screen.getByText('Production servers and sudo access')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('tab', { name: 'Activity' }))
+    expect(await screen.findByText('What is recorded')).toBeInTheDocument()
+    expect(screen.getByText('Terminal session recording')).toBeInTheDocument()
+    expect(screen.getAllByText('Not available').length).toBeGreaterThan(0)
   })
 
   it('revoke needs a reason', async () => {
@@ -119,7 +129,7 @@ describe('SSH access', () => {
 
   it('create wizard requires a purpose and sends the request', async () => {
     wrap(<ServerSshPanel serverId="s1" />)
-    await userEvent.click(await screen.findByRole('button', { name: /Create SSH access/ }))
+    await userEvent.click(await screen.findByRole('button', { name: /Request access/ }))
     const dlg = await screen.findByRole('dialog')
     expect((await within(dlg).findAllByText('node-01')).length).toBeGreaterThan(0)
     await waitFor(() => expect(within(dlg).getByText(/Policy: Default policy/)).toBeInTheDocument())
@@ -142,7 +152,7 @@ describe('SSH access', () => {
 
   it('external SSH needs a registered key before the wizard moves on', async () => {
     wrap(<ServerSshPanel serverId="s1" />)
-    await userEvent.click(await screen.findByRole('button', { name: /Create SSH access/ }))
+    await userEvent.click(await screen.findByRole('button', { name: /Request access/ }))
     const dlg = await screen.findByRole('dialog')
     await waitFor(() => expect(within(dlg).getByText(/Policy: Default policy/)).toBeInTheDocument())
     await userEvent.click(within(dlg).getByRole('button', { name: 'Continue' }))
@@ -155,7 +165,7 @@ describe('SSH access', () => {
   it('central page: overview, every section, and emergency revoke only for super admins', async () => {
     wrap(<SshAccess />)
     expect(await screen.findByText('3')).toBeInTheDocument()
-    for (const t of ['Overview', 'All SSH Access', 'Active Sessions', 'Access Requests', 'SSH Public Keys', 'Access Policies', 'User Permissions', 'Session Recordings', 'Activity Logs', 'Settings']) {
+    for (const t of ['Overview', 'Servers', 'All SSH Access', 'Active Sessions', 'Access Requests', 'SSH Public Keys', 'Access Policies', 'User Permissions', 'Session Recordings', 'Activity Logs', 'Settings']) {
       expect(screen.getByRole('tab', { name: t })).toBeInTheDocument()
     }
     await userEvent.click(screen.getByRole('tab', { name: 'Settings' }))

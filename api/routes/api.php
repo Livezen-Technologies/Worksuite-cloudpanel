@@ -702,6 +702,12 @@ Route::middleware(['auth:sanctum,gateway', 'tenant', 'admin.network', 'throttle:
     Route::get('servers/{id}/ssh/enforcement', [Admin\SshAccessController::class, 'enforcement'])->middleware('perm:ssh.view')->name('servers.ssh.enforcement.show');
     Route::post('servers/{id}/ssh/enforcement', [Admin\SshAccessController::class, 'configureEnforcement'])->middleware(['perm:ssh.policies', 'throttle:6,1'])->name('servers.ssh.enforcement.configure');
     Route::post('ssh/access/{id}/certificate', [Admin\SshAccessController::class, 'certificate'])->whereUuid('id')->middleware(['perm:ssh.view', 'throttle:10,1'])->name('ssh.access.certificate');
+    // Spec v2 (docs/ssh-access/PLAN.md §11): emergency root, Server Manager assignments, the viewer's SSH servers.
+    Route::post('servers/{id}/ssh/emergency', [Admin\SshAccessController::class, 'emergency'])->middleware(['perm:ssh.emergency', 'throttle:6,1'])->name('servers.ssh.emergency');
+    Route::get('servers/{id}/ssh/managers', [Admin\SshAccessController::class, 'managers'])->middleware('perm:ssh.view')->name('servers.ssh.managers.index');
+    Route::post('servers/{id}/ssh/managers', [Admin\SshAccessController::class, 'addManager'])->middleware('perm:ssh.policies')->name('servers.ssh.managers.store');
+    Route::delete('servers/{id}/ssh/managers/{userId}', [Admin\SshAccessController::class, 'removeManager'])->whereUuid('userId')->middleware('perm:ssh.policies')->name('servers.ssh.managers.destroy');
+    Route::get('ssh/servers', [Admin\SshAccessController::class, 'servers'])->middleware('perm:ssh.view')->name('ssh.servers');
     Route::get('ssh/overview', [Admin\SshAccessController::class, 'overview'])->middleware('perm:ssh.view')->name('ssh.overview');
     Route::get('ssh/options', [Admin\SshAccessController::class, 'options'])->middleware('perm:ssh.view')->name('ssh.options');
     Route::get('ssh/activity', [Admin\SshAccessController::class, 'activity'])->middleware('perm:ssh.view')->name('ssh.activity');
