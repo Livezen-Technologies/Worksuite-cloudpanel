@@ -12,6 +12,14 @@ entryPoints:
     address: ":443"
     http:
       tls: {}
+    # CF-PROXY (optional, host change, restart Traefik): for domains a customer proxies through
+    # Cloudflare, the TCP peer is a Cloudflare edge. Trusting Cloudflare's ranges here keeps
+    # Cloudflare's X-Forwarded-For, so the access log (what CrowdSec parses) and rate limits that
+    # use ipStrategy can see the visitor. Use the same list as the panel's config('platform.cloudflare')
+    # (https://www.cloudflare.com/ips/). The panel's CrowdSec bouncer needs only
+    # CROWDSEC_TRUST_CLOUDFLARE=true, which reads CF-Connecting-IP from those ranges.
+    # forwardedHeaders:
+    #   trustedIPs: ["173.245.48.0/20", "103.21.244.0/22", "...", "2400:cb00::/32", "..."]
   metrics:
     address: ":8082"            # Prometheus scrape target (keep it off the public interface)
 

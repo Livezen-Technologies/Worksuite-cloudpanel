@@ -9,6 +9,1590 @@ Dates are the dates the work landed on `main`.
 
 ## [Unreleased]
 
+## [1.71.0] — 2026-12-03
+
+### Added
+- **Invite wizard: look the person up in WorkSuite first (docs/iam/PLAN.md D17, D25; #289).** Off by default
+  (`ONEAUTH_DIRECTORY_LOOKUP=false`).
+  - The Identity step gets **Look up in WorkSuite**: the exact address is checked in the organisation's WorkSuite
+    (OneAuth) directory and shows the account's name (filling an empty Name), or "No WorkSuite account found; they'll
+    register through the invitation". Someone already a member, or with an open invitation, is said at once and
+    Continue stays off.
+  - When the look-up can't run, the step says why (switched off, the panel's WorkSuite sign-in can't look people up,
+    the organisation isn't linked, sign in with your WorkSuite account, not an owner or admin there) and the plain
+    invite-by-e-mail path works as before.
+  - The panel calls OneAuth with the signed-in admin's **own** OneAuth access token, never a service credential, and
+    sends the organisation's OneAuth id as `tenant_id`. The token is kept only from a "WorkSuite account" sign-in by a
+    confidential client with `wsc_orgs`, encrypted, on that one panel session; it goes with the session, and a 401
+    from OneAuth drops it.
+  - `GET` / `POST /api/v1/users/directory-lookup` (`users.manage`). The panel keeps its own budget below OneAuth's
+    (20 per person, 100 per organisation per 10 minutes); a 429 carries `Retry-After` and `retry_after`. Every look-up
+    is audited as `users.directory_lookup` with an HMAC of the address, never the address or the token.
+- **Each organisation's WorkSuite (OneAuth) organisation id (D25).** Staff set it on the customer's Settings & notes
+  tab, or with `php artisan iam:oneauth-org` (lists unlinked organisations, shows, sets, `--clear`). One panel
+  organisation per OneAuth organisation; changes are audited as `customer.oneauth_org_linked`.
+
+### Fixed
+- Two invitations for the same address at the same moment now answer 409 ("already has an invitation") instead of a
+  server error.
+
+## [1.70.0] — 2026-12-03
+
+### Added
+- **SSH access, spec v2 (docs/ssh-access/PLAN.md §11).**
+  - **Server Managers.** Assign them per server. The new `server_manager` role holds SSH permissions only, as
+    `assigned`, through the existing IAM roles and overrides. A Server Manager sees, approves, extends and revokes
+    access on their servers only. Every attempt elsewhere is refused and logged as `denied`.
+  - **Approval limits.** A Super Admin sets per server (on the policy) how far a Server Manager may approve (nothing,
+    standard or sudo), whether they may revoke, and whether emergency root is offered.
+  - **Approval rules.** No self-approval, and a Server Manager's own request is never auto-approved. No approval above
+    the limit, and no changing the requested profile. The approval dialog shows the requested profile next to the most
+    the approver may grant.
+  - **Emergency root** for Super Admins. It needs a two-factor code, lasts at most 1 hour, uses their own key and
+    cannot be extended. It raises a critical alert and is never a direct root login.
+  - **The server's SSH tab is now Access, Requests, Activity and Policy**, with counts at the top. Connect appears
+    only for a provisioned access. It gives macOS/Linux, Windows and SFTP commands built on the person's own key and a
+    certificate. The in-app terminal and session recording are clearly marked "not available yet".
+  - **Agent events in the timeline.** The heartbeat carries `ssh_events`, stored once each with source `agent`. The
+    activity log filters by source.
+- **Agent: `ssh.configure`, `ssh.grant`, `ssh.revoke`** (Go, **not yet compiled or run**: Go is not installed on the
+  build Mac).
+  - The sshd drop-in is checked with `sshd -t`, rolled back on any failure, and protected by a confirm timer.
+  - Each access gets its own account with certificate login and sudo profiles (I/O logged).
+  - A dead-man timer locks expired accounts even when the panel is unreachable.
+  - Logs go to `/var/log/work-suite/ssh/YYYY-MM-DD.jsonl` (0640 root:adm, kept 180 days) and are shipped to the
+    panel, together with sshd sign-ins read from journald.
+  - All three types are signed and can be disabled in `policy.json`. `SSH_ACCESS_ENFORCE` stays off by default.
+
+### Changed
+- **Statuses are now truthful.** An access shows Active only when its server confirmed the account. Otherwise it is
+  Approved, Provisioning or Failed. "Live sessions" reads "Not tracked".
+- **Revocation and expiry lock the account and keep its home directory** (`usermod -L -e 1`). The account is never
+  deleted.
+- **Open-ended Super Administrator Access is a record only.** Its root commands and card are gone.
+## [1.69.2] — 2026-12-03
+
+### Changed
+- **Server → Settings → Capacity & placement, tidied.** The two switches are cards with a one-line explanation; the
+  deployment lock turns red while it is on. Usage is four even tiles (RAM, CPU, containers, disk free) instead of a
+  ragged row. The nine fields are grouped (Placement · Kept for the system · Stop placing new apps above), units sit
+  inside the boxes (cores, MB, GB, %, ×) so labels stay short and no label wraps, and defaults show as placeholders.
+  Save stays off until something changes, Reset puts the form back, and the explanation moved next to the buttons.
+  Same fields, same API call.
+
+## [1.69.1] — 2026-12-03
+
+### Fixed
+- **Security finding 8 (D21):** an invitation that hasn't been accepted no longer makes the person a member. Until
+  they accept, an invited existing account can't switch into the organisation, isn't offered it, and has no role or
+  permissions there (an Allow override alone grants nothing); a token bound to it is refused. Staff powers, project
+  access, SSH access and notifications skip pending rows too. Accepting, resending and revoking work as before.
+- **Last-owner guards count accepted owners only.** A pending owner invitation no longer lets the only accepted owner
+  be demoted or removed (Users & Teams, the customer team page and the staff customer page), and a pending owner is
+  not protected by the guard. The last-Super-Admin guard already counted accepted members only.
+
+## [1.69.0] — 2026-12-02
+
+### Added
+- **Invite wizard (IAM phase 2).** Invite user is now three steps, Identity → Access → Review, shows the invitation
+  link once and says plainly when the e-mail did not go out. It invites by e-mail; a OneAuth account look-up needs a
+  WorkSuite Cloud endpoint first (docs/iam/PLAN.md §10, D17).
+- **Invitation statuses.** Invitations expire after 7 days (`invite_expires_at`), show as pending, expired or failed
+  delivery, have their own Expired tab and can be resent (a new 7 days) or revoked. Inviting someone who is already a
+  member or already invited is refused with the reason.
+- **Bulk actions on Users & Teams.** Select people to suspend, reactivate, change role, resend or revoke invitations,
+  or export them; every row goes through the same checks as the single action and the results list who was skipped
+  and why (`POST /api/v1/users/bulk`) (#284).
+- **Role revision history, export/import and compare.** Custom roles keep a revision for every change, with what was
+  added or removed and by whom; any role exports as JSON and imports as a new custom role (unknown permissions are
+  refused); Compare shows only the permissions two roles grant differently (#284).
+
+### Fixed
+- **Security finding 7:** staff powers (`seesAllTenants`) now come from the membership of the organisation the request
+  acts in, not the first membership row. **Finding 9:** invitation links no longer extend when the membership changes.
+
+## [1.68.0] — 2026-12-02
+
+### Added
+- **SSH access, phase 2 (panel side).** Behind `SSH_ACCESS_ENFORCE` (off by default):
+  - The panel has its own OpenSSH user CA, with its key encrypted by `SSH_CA_KEK`.
+  - A server must confirm its SSH configuration before external SSH or SFTP access can be given on it. The server's SSH tab shows this state, with "Enable SSH enforcement".
+  - Each access gets its own account on the server, created on activation and removed with its sessions at expiry or revocation.
+  - The holder downloads a certificate that ends with the access ("Get certificate"), after entering a two-factor code for production, sudo or MFA-policy access.
+  - Revocations the server doesn't confirm within 2 minutes raise a critical alert (#283).
+- New endpoints: `GET|POST /servers/{id}/ssh/enforcement` and `POST /ssh/access/{id}/certificate` (#283).
+
+### Changed
+- The SSH screens say whether access is enforced or records only, and policy hints describe what is now enforced (source addresses in the certificate, MFA at certificate download).
+
+### Security
+- Fails closed: no KEK, no confirmed server configuration, no registered key or a wrong code means no certificate.
+- One live certificate per access. Certificates allow a terminal only (no port, agent or X11 forwarding).
+- Certificate bodies and the CA key never go into the audit log.
+- The agent half (`ssh.configure`, `ssh.grant`, `ssh.revoke`) is the next slice: until it ships, enabling enforcement leaves every server "not enforceable" (docs/ssh-access/PLAN.md §10).
+
+## [1.67.0] — 2026-12-02
+
+### Added
+- **Per-person permission overrides (IAM phase 2).** On a member's page, Permissions now shows every permission with
+  three choices: Inherit (the role decides), Allow or Deny, each with a reach, an optional approval requirement, an
+  optional expiry and a required reason that goes into the audit log. The API is
+  `PUT|PATCH /api/v1/users/{id}/overrides/{permission}` (#282).
+- **Effective Permissions.** `GET /api/v1/users/{id}/effective-permissions` and the Permissions tab explain each
+  result in the order the panel decides it: platform restriction → organisation/app entitlement → explicit deny →
+  personal allow → role (#282).
+- The permission matrix recognises the spec's extended actions (Assign, Import, Export, Publish, Restore, Manage
+  permissions, Bypass approval); a column shows only when a module has a permission for it. SSH "no approval, task or
+  time limit" now sits under Bypass approval (#282).
+
+### Security
+- Every permission check (route middleware, `Authorizer`, `/me`, API-token abilities, SSH grantee checks, the
+  assignee pickers) now uses the person's effective permissions, so a Deny takes effect on the next request. Writes
+  flush the per-request cache.
+- No escalation through overrides: you can only Allow what you effectively hold (same reach, approval kept), never for
+  yourself, never on someone whose effective access exceeds yours, never on a service account, never for a role-only
+  permission (`ssh.super_access`, `enterprise.deploy`), and never beyond the customer entitlement for a customer
+  account. People managed in WorkSuite Cloud can be denied locally but not granted. Role edits and role assignment
+  measure the actor's effective permissions too.
+- The last active Super Admin who can still manage people is protected: denying them `users.manage`, demoting,
+  suspending or removing them returns 409.
+
+## [1.66.0] — 2026-12-02
+
+### Added
+- **Stopped containers show why they stopped.** The container list shows the last exit code next to "exited" (red
+  for a non-zero code or an OOM kill), and the container drawer and an Attention case about a container show the last
+  exit (code, OOM kill, when), the restart policy, Docker's restart count and the panel's assessment. Servers whose
+  agent is older than 1.59.0 show "Not reported" (#281).
+- `attention:reclassify-alerts` lists each alert's exit code and restart policy, and names the servers whose agent
+  reports no exit code (with the agent version), so the alerts it has to keep can be cleared by updating those agents
+  and running it again.
+
+### Changed
+- **Agent 1.66.0 always reports a stopped container's restart policy.** Docker gives an empty policy for a container
+  created without one, which behaves as "no"; the agent dropped the empty value, so the panel could not prove that an
+  `exited 0` container was a finished one-shot and kept its alert. The agent now sends "no", and the panel reads an
+  empty policy from any agent 1.59.0 or newer the same way. Exit code 0 with restart policy "no" or "on-failure"
+  resolves as a finished one-shot; a non-zero exit, an OOM kill, or a stopped "always"/"unless-stopped" service stays
+  critical with the exit code in the alert. Agents older than 1.59.0 still report nothing, and their containers are
+  judged exactly as before (#281).
+
+## [1.65.3] — 2026-12-02
+
+### Changed
+- **The Attention Center is in the Dashboard menu, and the menus are split into labelled sections** (owner, 2026-12-02). Attention no longer has its own rail entry: the Dashboard menu lists Overview and Attention Center (with the open-case count), then Monitoring, Uptime and AI DevOps, then every Attention view (all, mine, critical, by area) and its setup (automation rules, activity logs, settings). The Dashboard rail icon shows the dot when cases are open, and it is lit on every Attention page. Attention URLs are unchanged.
+- The rail is grouped — Overview (Dashboard) · Infrastructure (Deploy, Resources, Hosting) · Operations & security (Security, Operations, Approvals) · Business (Finance, Customers) — with dividers on the rail and captions in the phone menu. The longer section menus have small headings: Deploy (Applications, Containers), Resources (Compute, Data & storage, Networking), Hosting (Domains, Sites & mail, Sales & partners), Finance (Overview, Billing, Setup), Customers (Customers, Directory) and Settings (People & access, Panel). No page was removed or renamed.
+
+## [1.65.2] — 2026-12-02
+
+### Changed
+- **Tab rows end with a "More" menu instead of scrolling sideways** (owner, 2026-12-02). The shared `Tabs` component shows the tabs that fit the width and puts the rest in a More menu at the end, recalculating as the window resizes, so long rows such as the server page (17 tabs) work on laptops, tablets and phones. The selected tab always stays visible. This applies to every page that uses `Tabs`.
+
+## [1.65.1] — 2026-12-02
+
+### Fixed
+- **The Attention Center opens cases again on production.** Since 1.64.0 `attention:sync` failed every minute on PostgreSQL ("FOR UPDATE is not allowed with aggregate functions") when numbering a new case, so no case was ever opened. Numbering now locks the organisation row instead. A unit test keeps `lockForUpdate()` away from aggregates, since the SQLite test suite cannot see this.
+
+## [1.65.0] — 2026-12-02
+
+### Added
+- **Users & Teams overview** (owner spec "Centralized User, Role & Permission Management", phase 1 — `docs/iam/PLAN.md`). Cards for total, active, invited and suspended members; tabs for All users, Active users, Invitations and Suspended; a role filter, search and **Export CSV** (`GET /api/v1/users/stats`, `GET /api/v1/users/export`; the export is audited and safe to open in a spreadsheet). The service account is labelled "Service" and counted apart. Row actions (role change, resend invite, password and two-factor reset, suspend, remove) work as before.
+- **Role Manager** (Settings › Role Manager, `/admin/roles`) replaces the narrow Roles card: every role with a **System**, **Template** or **Custom** badge and how many people have it; create, duplicate, archive, restore and delete custom roles. System roles (Super Admin, Organisation Owner, the enterprise service account) and templates can't be changed, archived or deleted — duplicate them to make your own.
+- **Permission matrix** on each role's page: modules down the side, actions across (View, Manage, Create, Edit, Delete, Execute, Approve, Configure, plus each module's own actions), with a box only where the module supports the action, "N of M permissions enabled", per-module and global Select all / Clear, and reach (everything, own organisation, assigned, read only) and approval per permission. Permissions you don't hold are greyed out. New permissions (such as Attention and Approvals) appear automatically (`GET /api/v1/permissions`).
+- **User details page** (`/admin/users/{id}`) with Overview, Roles, Permissions, Apps, Security and Activity tabs, built from what the panel records (role, effective permissions, assigned projects and apps, sign-in and two-factor, passkeys, sessions and API tokens, SSH access, the latest audit entries). Tabs without data say so.
+- Role changes and member removals are written to the audit log.
+
+### Security
+- **No privilege escalation when giving a role.** Inviting someone or changing their role now needs your own role to hold everything that role grants, at least as far and with approval where yours needs it. Only platform staff can give a staff role. Before, an organisation owner could make a member Infrastructure Admin, DevOps or Viewer — a staff role that sees every customer.
+- **Nobody acts on a member whose role reaches further than theirs** (change role, suspend, reset, remove). Before, an organisation owner could remove a Super Admin.
+- **The last active Super Admin can't be demoted, suspended or removed** (including removing yourself).
+- **Custom roles can't widen a grant or drop an approval** the author's own role has: reach and approval are now checked, not only the permission name.
+
+## [1.64.1] — 2026-12-02
+
+### Changed
+- **Attention cases are due 4 hours after they open, whatever their priority** (owner, 2026-12-02; was 1 h / 4 h / 24 h / 72 h for Critical / High / Medium / Low). An organisation can still set its own times under Attention › Settings. Open cases of organisations without their own times are re-dated to first seen + 4 hours.
+
+## [1.64.0] — 2026-12-02
+
+### Fixed
+- **Containers that stop on purpose no longer raise critical or emergency alerts** (`docs/attention-approvals/`).
+  The uptime check made every exited container critical, kept it open for as long as Docker kept the row, escalated
+  it to emergency after an hour and re-sent "Still down" every 30 minutes. A container exit is now classified
+  (`App\Support\ContainerExit`): a stop from the panel, an app that is stopped or asleep, exit code 0 of a one-shot
+  (name or compose service with migrate, init, setup, seed, job, cron, task; the label
+  `worksuite.panel.expected-exit=true` or `worksuite.panel.scheduled-job=true`; a `docker compose run` container),
+  and exit code 0 with restart policy "no" or "on-failure" are expected and never alert. A non-zero exit, an OOM
+  kill, or the exit of a restart-always/unless-stopped service stays Critical ("exited unexpectedly"). An unhealthy
+  running container is a warning, never critical, and one-shots are not judged on health. Open alerts for expected
+  exits resolve on the next check (within 5 minutes). Only critical incidents escalate to emergency.
+  - `php artisan attention:reclassify-alerts` lists what it would resolve or downgrade among the open container
+    alerts; it is a dry run unless `--apply` is given (`--org=` limits it to one organisation).
+  - Stopping a container from the panel records `stopped_by_panel_at`; starting or restarting it clears it.
+
+### Added
+- **Attention Center** (Admin › Attention): one case per problem instead of a stream of alerts. Alerts, failed or
+  stuck deployments and waiting approvals open cases, deduplicated by subject; a case resolves itself when its
+  signal recovers, and a recurrence within the rule's cooldown reopens it. Cases carry a priority, an owner, a due
+  time from the SLA (critical 1 h, high 4 h, medium 24 h, low 72 h by default), and a full history. A case inside a
+  maintenance window is kept but marked and left out of the counters.
+  - Overview with six counters (open, critical, overdue, assigned to me, auto-resolved in 24 h, pending approval)
+    and tabs; preset lists (all, mine, critical, infrastructure, deployments, security & SSH, hosting & domains,
+    finance & billing); case detail (acknowledge, assign, priority, comment, resolve with a note); 17 automation
+    rules seeded from the spec (priority, threshold, critical threshold, duration, cooldown, auto-resolve, on/off;
+    a saved threshold also updates the matching monitoring rule); activity log; SLA settings.
+  - `attention:sync` runs every minute.
+- **Approval Center** (Admin › Approvals): every request that needs a second person in one place, with four counters
+  (pending, urgent, approved today, rejected today), pending/approved/rejected/history tabs, request detail with
+  history, approve (optional note) and reject (note required), and cancel by the requester. The requester can
+  never decide. 31 approval types from the spec, eight of them wired to existing gated actions (SSH temporary
+  access, server removal, application delete, container remove, container terminal, database delete, host
+  network, volume delete); each type can require approval per role, always or never, exempt roles (super
+  administrators by default) and set an expiry. A waiting request opens an Attention case that closes when the
+  request is decided, cancelled or expires.
+  - SSH access requests go through the Approval Center: the grant and its approval row stay in step.
+- **Super Administrator Access** on the server SSH tab: a super administrator records open-ended access with no
+  approval, task description or time limit, as a chosen Linux user and tied to their own key. It is still one
+  recorded, revocable grant. The panel shows ready-to-copy external SSH commands (macOS/Linux, Windows, key only,
+  SFTP, and `ssh -J` through the gateway), never a password or key. Connect stays disabled until the SSH gateway
+  arrives (SSH phase 2).
+- Header counters for open cases (critical highlighted) and pending approvals, and live badges in the Attention and
+  Approvals menus.
+- New permissions `attention.view`, `attention.manage`, `attention.rules`, `approvals.view`, `approvals.configure`
+  and `ssh.super_access`, enforced on every route.
+
+## [1.63.2] — 2026-12-02
+
+### Fixed
+- **The app launcher loads again.** Since 1.62.0 the shell fetched the public launcher feed (`account.worksuitecloud.com/launcher/v1/apps`) with cookies, and browsers refuse a credentialed request when the feed answers `Access-Control-Allow-Origin: *`, so the launcher showed "Applications could not be loaded". The feed is now fetched without credentials.
+
+## [1.63.1] — 2026-12-02
+
+### Changed
+- **Every page uses the full width** (owner, 2026-12-02). The admin console and the customer panel turn on the WorkSuite shell's `fluid` layout, so pages fill the window instead of a centred column capped at `--ws-content-max-width` with empty margins on wide screens. Page padding is unchanged. The public status page keeps its reading width.
+
+## [1.63.0] — 2026-12-02
+
+### Added
+- **SSH Access Management, phase 1: temporary, approved and logged access to servers** (`docs/ssh-access/`).
+  A new **SSH** tab on every server (stat cards for active access, live sessions, pending approval and expired
+  access; Access keys, Live sessions, Requests, Activity logs and Settings) and **Security › SSH Access
+  Management** (Overview, All SSH Access, Active Sessions, Access Requests, SSH Public Keys, Access Policies, User
+  Permissions, Session Recordings, Activity Logs, Settings). "Create SSH access" walks through server and person,
+  access level (restricted monitoring, standard user, administrator/sudo, custom policy), web terminal / external
+  SSH / SFTP, 15 minutes to 24 hours, an optional scheduled start and ticket, and a required purpose.
+  - Lifecycle pending → approved → active → expired, plus revoked and rejected. Production servers and sudo access
+    need a second person (never the person who gets the access or who asked); approvers may extend; anyone may end
+    their own access; super administrators can revoke every open access at once. Accesses end by themselves
+    (`ssh:expire` every minute; an access past its end already counts as expired before the job runs), and
+    requests nobody decides within 24 hours expire.
+  - Policies per environment, server group or server (levels, methods, longest access, extensions, approval, sudo,
+    source addresses); the most specific one decides, and a disabled policy refuses access (fail closed). Each
+    access keeps the policy it was granted under.
+  - New permissions `ssh.view`, `ssh.view_all`, `ssh.request`, `ssh.assign`, `ssh.approve`, `ssh.extend`,
+    `ssh.revoke`, `ssh.policies`, `ssh.emergency`, `ssh.connect.web|ssh|sftp`, granted to Super Admin,
+    Infrastructure Admin and DevOps (server admins), Support Engineer (staff: own access, requests only) and
+    Viewer (read only); usable in custom roles.
+  - Every action is kept in an append-only SSH activity log (filters, CSV export) and in the hash-chained audit log.
+  - **Records only in this release:** nothing is issued on a server (no account, certificate, shell or SSH login);
+    every SSH screen says so. Certificates, the host web terminal, session kill and recordings are planned in
+    `docs/ssh-access/PLAN.md`, with the owner decisions they need.
+- **AI DevOps agent: audit and implementation plan** (`docs/devops-agent/PLAN.md`). Docs only: maps the owner's AI DevOps Agent & MCP spec onto what the panel already has, and sets out phases 1–3 and the owner decisions.
+
+## [1.62.1] — 2026-12-01
+
+### Changed
+- **The console look of the WorkSuite shell** (WorkSuite UI 7dcfea6; #269): a dark top bar with the **Admin** badge
+  in /admin (**Console** in the customer portal) and the CLOUDPANEL tag, "Go to a screen…" search, and a labelled icon
+  rail on the left: one entry per section (Dashboard, Deploy, Resources, Hosting, Security, Operations, Finance,
+  Customers, with Settings at the bottom; Dashboard, Manage, Operate and Account in the portal), its pages listed
+  beside it. "Show menu" / "Hide menu" folds the page list away. A page outside the menu (one customer) still lights
+  its section.
+
+### Fixed
+- The text on the shell's dark top bar (product tag, your name, search) is readable in the light theme (#269).
+
+## [1.62.0] — 2026-12-01
+
+### Changed
+- **The shared WorkSuite shell everywhere you are signed in** (WorkSuite UI `@worksuite/react`, vendored in
+  `web/vendor/worksuite-ui/`; #269). /admin and the customer portal (/app) now use the same header, app launcher and
+  sidebar as every other WorkSuite app: search (⌘K: servers, containers and apps from `/search`), quick actions (+),
+  notifications (active, unacknowledged alerts for staff), help, language, light / dark / system theme, organisation
+  switcher and the user menu (panel account, users, settings, billing, Create an organization in the portal).
+  The sidebar lists every admin section with its pages (the separate area rail is gone); the control-plane status and
+  the portal's plan box sit at its foot. The theme is the shared `ws-theme` (your earlier choice carries over once).
+- **Icons are WorkSuite's** (Lucide through `@worksuite/react`); Heroicons are no longer used.
+- **The public site** (Product, Pricing, Templates…) uses the WorkSuite colours, type, logo and theme.
+- The panel's colour names (`--bg`, `--accent`…) now point at the WorkSuite design tokens.
+
+### Added
+- **Sign in with your WorkSuite account (OneAuth), off by default** (`ONEAUTH_SIGNIN_ENABLED=false`; #269).
+  When turned on, the sign-in page offers "WorkSuite account" (OIDC authorization code + PKCE S256 against
+  `ONEAUTH_ISSUER`, default `https://auth.worksuitecloud.com/t/worksuite`, client `ONEAUTH_CLIENT_ID`, default
+  `cloudpanel-web`). It links your WorkSuite account to an existing panel account only when OneAuth vouches for the
+  same, verified e-mail address, then follows the OneAuth subject; it never creates an account, and an account linked
+  to another WorkSuite account is refused. You can turn it off for your account under Sign-in apps. Password,
+  passkey and the other sign-in apps keep working. Calls through the API gateway from a OneAuth user now also map to
+  the panel account linked this way. See `docs/api-manager.md`.
+- **`openapi/cloudpanel-v1.yaml`**: an OpenAPI 3.1 document of the routes the API gateway may serve, generated from the
+  route table by `openapi/generate.py`.
+- **`docs/api-manager.md`**: the registration data for WorkSuite API Manager and OneAuth (API key, audience, paths,
+  scopes, flags, OAuth clients, calls and events).
+
+### Removed
+- `@worksuite/admin-shell` and its tarball, the panel's own header (`Shell`), admin frame (`AdminShell`), app launcher,
+  command palette and theme toggle (`lib/theme`).
+
+### Fixed
+
+- `php artisan apim:gateway-link` no longer fails on PostgreSQL when the service user is given by e-mail address ([#269](https://github.com/Livezen-Technologies/Worksuite-cloudpanel/pull/269)).
+
+## [1.61.0] — 2026-12-01
+
+### Changed
+- **One profile menu: the shared `UserProfileMenu`** (`@worksuite/admin-shell` 0.1.9, `web/vendor/worksuite-admin-shell-0.1.9.tgz`;
+  owner spec 2026-12-01 "Standardized user profile menu"). Both the /admin bar (`AdminShell`) and the customer portal's
+  bar (`Shell`) use it, and the portal's own account dropdown (with its Theme and Organization sub-menus,
+  `SubMenu` / `MenuChoice`) is gone. Header card with the role and organisation as two truncating pills (the
+  "Super Admin · Livezen Technologies" line no longer wraps); My Profile and Account & Security on the WorkSuite account
+  (OneAuth); the panel's own account page; Users & Teams and Settings (admin), Billing (portal; admin for super admins);
+  Switch organization (both, from `me.organizations`); Create an organization (portal); Appearance light / dark / system
+  (portal, the same `useTheme` state); Help & Support; Sign out (ends the panel session and OneAuth's, as before).
+
+## [1.60.0] — 2026-12-01
+
+### Changed
+- **Admin on `@worksuite/admin-shell` 0.1.8: shared launcher list and sections** (owner, 2026-12-01: "do the per-app
+  header updates"; launcher decision D2). The vendored shell goes 0.1.5 → 0.1.8 (`web/vendor/worksuite-admin-shell-0.1.8.tgz`;
+  `web/vendor/` must survive the deploy rsync, as before).
+- **Rail polish** (owner, 2026-12-01: "Polish the sidebar icons and standardize their size, style, spacing, and
+  alignment"): the /admin rail is the shell's, and 0.1.8 gives every admin the same rail — Heroicons outline icons
+  at stroke 1.5 (the rocket, globe and shield no longer read heavier or lighter), a 20 px icon centred in a fixed
+  40 × 32 box (was 24 px), 11 px medium labels clamped to two lines, a tighter pitch (6 px padding, 2 px gap), the same
+  hover / active state for "Hide menu" and the sections, and a visible keyboard focus ring. Launcher tiles show their
+  embedded icons. `components/AppLauncher.tsx` now uses the
+  shell's `fetchLauncherApps` / `parseLauncherFeed` (feed URL, parser and the 12-tile fallback shared by every WorkSuite
+  admin; this file's 6-tile copy is gone) and shows the tiles under "Staff tools" / "Products". Icons now come through
+  from the feed; each tile's url is followed as given (the launcher sign-in link when OneAuth's switch is on).
+
+## [1.59.0] — 2026-12-01
+
+### Added
+- **AI DevOps, phase 1c: agent DevOps reads and signed agent releases** (docs/devops-agent/AGENT-SIGNING.md; owner
+  decision D11). Agent build planned as "1.3.0"; build it as 1.59.0 or newer, because frontdoor-01 already reports
+  1.49.1 and a lower number would look older to the panel's outdated check.
+  - The heartbeat reports each container's **restart count, last exit code, OOM kill**, start and stop times; the panel
+    stores them (one migration on `containers`) and `container.state` names an OOM kill and a restart loop. Older
+    agents omit them and nothing is read as zero.
+  - Agent command **`host.disk_usage`**: the largest directories under a fixed list of roots, sizes only. DevOps MCP
+    tool `server.disk_usage`.
+  - Agent command **`app.probe`**: one probe from a catalogue compiled into the agent, with a fixed argv and user
+    (`worksuite.migrate_pending`, `worksuite.enterprise_status`, `php.version`); the payload carries a container
+    and a probe name only. DevOps MCP tool `app.migrations`. Both tools queue one command at a time, never to an
+    offline server, and answer on the next call.
+  - **Signed releases**: `agent/cmd/release-sign` creates the ed25519 release key on the owner's machine, signs the
+    built binaries into `release.json` and verifies them. `agent:publish` now checks every signature (with
+    `AGENT_UPDATE_PUBLIC_KEY`) and sha256 before copying anything, keeps the previous binary, and refuses unsigned
+    binaries unless `--allow-unsigned`. Once the fleet has a keyed build, Servers → Update agent works instead of an
+    SSH binary swap. The key itself is an owner step: nothing secret was generated.
+
+## [1.58.0] — 2026-12-01
+
+### Added
+- **AI DevOps, phase 1b: the staff DevOps MCP server and AI incident analysis** (docs/devops-agent/PLAN.md; owner
+  decisions D4, D5, D8). Read only throughout: no tool changes a server, there is no shell, and the model never gets a
+  tool that acts.
+  - **MCP** at `POST /api/v1/admin/devops/mcp` (Streamable HTTP, protocol 2025-06-18) for platform administrators:
+    17 typed tools (`server.list`, `server.health`, `server.metrics`, `docker.list_containers`, `docker.inspect`,
+    `docker.logs`, `deployment.list`, `deployment.logs`, `enterprise.status`, `dns.lookup`, `ssl.inspect`, `http.probe`,
+    `backup.status`, `incident.list`, `incident.get`, `incident.analyze`, `check.results`), JSON Schema with no extra
+    arguments, every call an `ai_actions` row with its redacted result. Network probes only reach domains the panel
+    serves. A panel session works; an MCP OAuth token works when a platform administrator approved the client (the
+    panel's OAuth server now adds `devops.read` for them, recomputed on every refresh; staff sign in through OneAuth).
+  - **Analyse with AI** on an incident (`POST /devops/incidents/{id}/analyze`, and `incident.analyze`): one call to the
+    panel's model at effort low, with no tools, returning probable cause, confidence, evidence and next read-only
+    checks, stored on the incident with its cost. Optional `DEVOPS_AUTO_ANALYZE` (off) analyses new critical incidents.
+  - **Secrets never reach the model**: known values first (env vars marked secret or named like one, stored secrets,
+    enterprise callback secrets, the panel's own keys) are replaced by name (`[redacted:DB_PASSWORD]`), then patterns
+    (private keys, JWTs, Authorization headers, credentials in URLs, `password=` pairs, Anthropic/OpenAI/GitHub/AWS/
+    Slack/Stripe/Google key shapes).
+  - **Prompt injection**: log lines, HTTP answers and check evidence travel in an `{"untrusted": true}` envelope and the
+    system prompt says such content is data; an injected "delete the database" ends as text a person reads.
+  - **AI usage and budget**: every model call (assistant and DevOps) is recorded in the new `ai_usage` table with tokens
+    and cost (list prices in `platform.ai.prices`). DevOps analysis has a monthly budget, `DEVOPS_AI_BUDGET_USD`
+    (default $150): the staff channels hear once a month at 80%, analysis stops at 100%, the checks never stop.
+    The AI DevOps page shows spend, the model and the MCP address.
+
+### Fixed
+- **The customer assistant's "Never send secret values to AI" setting is enforced.** It was stored and shown, but
+  `get_logs` sent container log lines to the model as they were. With the setting on (the default), the account's own
+  secret values and the patterns above are redacted first.
+
+## [1.57.0] — 2026-12-01
+
+### Added
+- **AI DevOps, phase 1a: read-only checks and incidents** (docs/devops-agent/PLAN.md; owner, 2026-12-01: "DevOps plan as
+  recommended"). Admin → Dashboard → **AI DevOps** lists what eleven deterministic checks found across the fleet, with the
+  evidence each saw and what to do. Recommendation mode: nothing here changes a server, dispatches an agent command or
+  calls a model.
+  - Checks, every 2 minutes (`devops:check fast`): agent heartbeat and Docker reachability; containers restarting,
+    stopped while their app should run, or unhealthy; databases near their memory limit (the PMM OOM kill of
+    2026-11-29); each app's latest deployment failed, rolled back or stuck; enterprise updates failed or stuck; live
+    domains failing DNS inside the 1.56.0 grace (critical in its last two hours) or behind a faulty Cloudflare.
+  - Every 15 minutes (`devops:check slow`): disk use per mount and the root disk's **time to full** from the last day of
+    samples (the Download Center disk of 2026-11-22); **WorkSuite migrations not applied** (the three-day stuck
+    migrations of 2026-12-01), from `enterprise:status --json` on enterprise servers and from the signed
+    `/api/health?detail=migrations` on servers listed in `DEVOPS_MONITOR_TARGETS` (worksuite Core 1.97.0; an older
+    release is reported as unknown, never as a failure); **redirect loops** over http and https (onesource.pmm.lk);
+    certificates missing or close to expiry; backups overdue, failed, or with a failed or missing restore test.
+  - A failing check opens one incident per target (an alert with `source = devops`) in the staff organisation,
+    updates it while it lasts, raises it from warning to critical when it gets worse, and resolves it when the check
+    passes or the target is gone. Customers never see these incidents, and the reminder/escalation job leaves them
+    alone. Notifications to the staff channels are off until `DEVOPS_NOTIFY=true`.
+  - `DomainProbe::redirects()` follows a URL one hop at a time and reports `ok`, `loop`, `too_many` or `error`.
+  - API (platform staff only): `GET /devops/overview`, `/devops/incidents`, `/devops/incidents/{id}`, `/devops/checks`,
+    `POST /devops/checks/run` (one read-only check now). One migration: `alerts` gain source, check, fingerprint,
+    evidence, occurrences and last seen; new `devops_check_results`.
+  - Settings: `DEVOPS_CHECKS_ENABLED` (default on), `DEVOPS_NOTIFY` (default off), `DEVOPS_ORGANIZATION_ID`,
+    `DEVOPS_MONITOR_TARGETS` (`name=https://host,…`) and `DEVOPS_MONITOR_SECRET` (the same value as `monitor.secret`
+    in each target's `.env`).
+
+## [1.56.0] — 2026-12-01
+
+### Added
+- **Custom domains proxied through the customer's own Cloudflare (orange cloud) now verify** (owner, 2026-12-01: "fix
+  the panel's proxied custom domain handling"; found on onesource.pmm.lk) (#261).
+  - When a domain's A/AAAA records resolve only into Cloudflare's published ranges, the address no longer has to be
+    ours. Control is proven in the same check by the ownership TXT `_livezen-verify.<name>`, or by the ACME
+    delegation CNAME for a domain added before ownership checks. The domain is then verified with
+    `dns_mode = proxied` and keeps its router. Without that proof it stays pending, as before.
+  - HTTP-01 domains with no certificate yet stay pending while proxied. The tab asks for DNS only (grey cloud)
+    until HTTPS is active, because the first order through a proxy fails and uses up the Let's Encrypt rate
+    limit. DNS-01 (the edges' delegated CNAME) and domains that already have a certificate verify at once.
+  - A proxied www CNAME counts as well, because Cloudflare flattens it to its own addresses.
+  - **Cloudflare ranges** live in `config/platform.php` (`cloudflare.ipv4/ipv6`).
+    `php artisan dns:refresh-cloudflare-ips` stores a newer copy (scheduled Mondays 04:40). It never accepts a
+    list that is malformed or less than half the current one.
+- **Proxy check and Flexible detection.** The edges route `https://<proxied domain>/.well-known/livezen-check/<nonce>`
+  (priority 995000, above the scanner block) to the panel's `/api/v1/hooks/livezen-check/<nonce>`, which
+  answers an HMAC of the nonce. The panel fetches it through Cloudflare, every 30 min and on Validate DNS. The
+  result is stored on the domain (`proxy_check`), and it only reports, never changes `dns_status`:
+  - reaches the platform;
+  - **Flexible** (Cloudflare answers with a redirect to the very URL it was asked for, which is the loop);
+  - 525/526, 52x, 404 (route not loaded yet), "went somewhere else", or no connection.
+- **Domain & DNS tab.** A "Cloudflare proxy" badge, and a notice to use **SSL/TLS → Full (strict)** that warns
+  **Flexible causes a redirect loop**. A red "Flexible SSL: redirect loop" badge and alert appear when the
+  check detects it. Records behind the proxy show "proxied (Cloudflare)" instead of "missing". Validate DNS:
+  - passes the address check for a proxied, verified domain;
+  - skips propagation for it;
+  - adds a "Cloudflare proxy (SSL/TLS mode)" check.
+- **`CROWDSEC_TRUST_CLOUDFLARE`** (off by default): the CrowdSec bouncer trusts Cloudflare's ranges and reads the
+  visitor from `CF-Connecting-IP`, so a ban hits the visitor rather than a whole Cloudflare PoP. The header is
+  ignored from anyone outside those ranges.
+
+### Changed
+- **A live domain keeps its router through DNS failures (grace).** For a verified domain that is serving an active
+  certificate, a failed check no longer sets it pending at once. It stays routed until **24 h**
+  (`DOMAIN_DNS_GRACE_HOURS`) have passed since the first failure **and** **3** checks in a row
+  (`DOMAIN_DNS_GRACE_MIN_FAILURES`) have failed. Only then is the router dropped.
+  - This covers a removed ownership TXT and records that point somewhere that is neither us nor Cloudflare too.
+  - The organisation and staff get an email when the grace starts, when it ends early (recovered) and when it runs
+    out. Two new templates: `domain_dns_grace` and `domain_dns_grace_staff`.
+  - The tab shows "DNS failing (kept online)" with the cut-off time.
+  - `domains:check-dns` re-checks a domain in grace every run.
+  - `DOMAIN_DNS_GRACE_HOURS=0` restores the old behaviour.
+
+### Fixed
+- **Enterprise "Make primary" now moves every app's `APP_URL`, not only the web app's.** The queue worker, and any
+  other app of the deployment that carries `APP_URL`, is updated and redeployed too, so queued emails and
+  notifications link to the new primary host.
+  - Deployments switched before this fix can be listed with `php artisan enterprise:app-url-drift`.
+    `--fix` aligns each worker with the web app and redeploys it.
+
+## [1.55.0] — unreleased
+
+### Changed
+- **Sign-in pages on the unified WorkSuite auth kit** (F3 in worksuite-cloud `docs/UNIFIED-AUTH-AUDIT.md`; owner,
+  2026-11-30: "the login follow-ups"). Login, register, forgot, reset, invite, verify-email and the SSO callback now
+  look like the WorkSuite ID pages:
+  - the navy brand panel from `lg` up, carrying each page's own copy;
+  - the kit's card, fields, Show/Hide password, strength meter on new passwords, alerts and buttons;
+  - the Privacy · Terms · Security · Help footer;
+  - dark mode from the panel's own theme (`dmp.theme`, with a toggle in the header).
+
+  The kit is copied into `web/src/auth-kit`, not `src/vendor`, because the root `.gitignore` drops every `vendor/`.
+  Its `tokens.css` is scoped to `.ws-auth`, so nothing outside these pages changes.
+- **One wording.** The WorkSuite Cloud button is now **"Continue with WorkSuite ID"**, with the WorkSuite mark. When
+  the page leads with it (`oneauth_preferred` / `oneauth_required`), it is the primary button. Google, GitHub,
+  Microsoft and OIDC buttons are unchanged, one per row.
+- **`WSC_SSO_POLICY=oneauth_required`.** The sign-in page no longer offers "Create an account" or "Forgot password?".
+  The password form for the `WSC_SSO_BREAKGLASS` account stays, behind **"Administrator sign-in"**. Under `preferred`
+  it stays behind "Use a password instead", and `?local=1` still opens it straight away. This is a UI change only:
+  the routes, the API and the server-side policy are unchanged.
+- **Unchanged:** endpoints, payloads, autocomplete tokens, CAPTCHA, rate limits, local 2FA (code, recovery code or
+  passkey), the silent WorkSuite ID attempt, and the passkey sign-in.
+
+## [1.54.0] — 2026-11-30
+
+### Changed
+- The admin (/admin) is on the shared WorkSuite admin layout, the one every WorkSuite admin uses
+  (`@worksuite/admin-shell` v0.1.5, the Cloud Admin's frame). Same pages, routes and links.
+  - Top bar: WorkSuite logo, **Admin** and sky **PANEL** badges, the search (⌘K palette with servers,
+    containers and apps, unchanged), agent status light, organisation link (very wide screens),
+    install-an-application, the 9-dot launcher (staff only, same feed), the alerts bell, light/dark,
+    and the account menu (Account, Settings, Sign out).
+  - The nine areas are the rail; the area's pages are the section menu, which can be hidden ("Hide menu",
+    remembered in this browser). Phones get one drawer with every area and page.
+  - The section descriptions and the static "Control plane: All systems operational" card are gone (the
+    status light in the bar is the real one).
+  - The customer portal (/app) keeps its own frame for now.
+
+## [1.53.0] — 2026-11-29
+
+### Added
+- Enterprise Security tab → Blocked IPs, for Cloud Admin (`docs/ENTERPRISE_API.md` "Blocked IPs"):
+  - `POST security/blocked/unblock` lifts one or many blocks (up to 100). A CrowdSec ban is deleted on every ingress through the agent's `crowdsec.decisions` command; a manual block is removed from the deployment's block list. Every key is checked before anything changes.
+  - `POST security/blocked/allow` unblocks an address and puts it on the deployment's allow list, with an optional note and expiry. CrowdSec's allow-list parser covers the deployment's hosts, so it is not banned there again.
+  - `POST security/blocked` blocks an address or range on the deployment for 1 h, 24 h, 7 d, 30 d or permanently. The panel, enrolled servers and private ranges are always refused. An allow-listed address, or one that covers the admin's own address, needs `override`.
+  - `GET security/allowlist` and `DELETE security/allowlist/{id}`.
+  - Each action writes an audit entry on the deployment with the Cloud Admin person, the address and the note.
+- `GET security` now returns the deployment's allow list, `can_manage`, each TLS domain's id and certificate expiry, and only active manual blocks, keyed `manual:<id>`.
+
+## [1.52.0] — 2026-11-29
+
+### Added
+- Launcher sign-in: a WorkSuite launcher tile lands in CloudPanel already signed in (OIDC third-party-initiated login; worksuite-cloud `docs/sso-launcher-login.md`). Nothing changes until OneAuth's `LAUNCHER_LOGIN_INITIATION` switch is on; no panel setting. See `docs/sso-phase-b.md`. (#257)
+  - New browser route `GET /api/v1/auth/wsc/start`, `staff-panel`'s `initiate_login_uri`. It 302s into the same WorkSuite Cloud sign-in as the "Sign in with WorkSuite Cloud" button, with the same server-side state, and comes back to `/auth/wsc/callback`.
+  - With `iss` (the launcher's link) the sign-in is never silent, so an admin with a WorkSuite ID session goes straight through and one without signs in once on WorkSuite ID.
+  - `iss` must be the configured issuer or an accepted one. Otherwise the sign-in page says "That sign-in link is not for CloudPanel" and nothing starts.
+  - `target_link_uri` is followed only on the panel's own origin (the redirect URI's). Other hosts, ports or schemes, `//host`, backslashes and `javascript:` are dropped, and the sign-in lands on the usual home page. `login_hint` is passed on.
+  - No CloudPanel role in Cloud Admin still shows "You don't have access to CloudPanel". The sign-in page does not retry silently while it shows any WorkSuite Cloud notice.
+
+## [1.51.0] — 2026-11-28
+
+### Added
+- API Management STEP 2: the panel can trust calls that come through the WorkSuite API gateway (`api.worksuitecloud.com`, api_maanger `docs/WIRING.md` §1). The gateway replaces the caller's key or token with its own signed `Authorization: WS-API-Gateway <jwt>` (ES256, 30 s, bound to the method and path). This is **off by default** (`APIM_GATEWAY_ENABLED=false`): while it is off, a request with that scheme gets `401 GATEWAY_DISABLED` and nothing else changes. When it is on:
+  - The assertion is checked against the gateway's published keys (`APIM_GATEWAY_JWKS_URL`, cached 5 minutes), issuer, audience `cloudpanel`, a 60 s lifetime with 30 s clock skew, method and path, a one-time request id (shared cache, 2 minutes) and the gateway's own addresses (`APIM_GATEWAY_TRUSTED_CIDRS`; empty trusts nothing). A refused call gets 401 with the reason code and `WWW-Authenticate: WS-API-Gateway`.
+  - A OneAuth user acts as the panel user linked to that WorkSuite Cloud account, never a new one; a key or service account acts as the service user that `php artisan apim:gateway-link` names for its API console organisation.
+  - The gateway scopes (`panel.apps.read|write`, `panel.backups.write`, `panel.domains.write`, `panel.vps.write`, `panel.enterprise.read|deploy`) grant at most their panel abilities, and a user still needs the role permission. Only the customer panel, your account, jobs and the enterprise API accept it; the admin API refuses it.
+  - The partner API (`/partner/v1`) accepts the gateway in place of the `X-Livezen-*` signature for a partner client bound with `php artisan apim:gateway-partner`, with `panel.partner.*` scopes; the Idempotency-Key rule stays.
+  - Every audited action through the gateway records the gateway request id, caller, credential, client, project, environment and node.
+  Direct sign-in and API tokens work exactly as before, flag on or off. Numbered 1.51.0 because open PR #255 takes 1.50.0.
+
+## [1.50.0] — 2026-11-28
+
+### Added
+- SSO Phase B (staff sign-in with WorkSuite Cloud), off until an env line changes. Deploying it changes nothing. See `docs/sso-phase-b.md`. (#255)
+  - `WSC_OIDC_ISSUER` is the move switch: every endpoint comes from that issuer's discovery document, a sign-in remembers the issuer it started under, and its id_token must carry that issuer. Discovery and keys are cached per issuer.
+  - Provisioning events and logout tokens are accepted under both WorkSuite issuers (`WSC_OIDC_ACCEPTED_ISSUERS`), so provisioning keeps working after the move.
+  - Back-channel logout at `POST /api/v1/auth/wsc/backchannel-logout`: signing out of Cloud Admin ends the panel sessions made by that WorkSuite Cloud sign-in. Sessions made with a password are never touched. Sessions now record the sign-in's `sid`.
+  - `WSC_SSO_POLICY` (`local`, `oneauth_optional` default, `oneauth_preferred`, `oneauth_required`) with `WSC_SSO_BREAKGLASS`. Under `oneauth_required` the API refuses password, passkey and other sign-in apps, and password reset, for staff linked to WorkSuite Cloud.
+  - `APP_LOCAL_2FA` (`always` default, `when_idp_lacks_mfa`): skip the panel's own two-factor code after a WorkSuite Cloud sign-in that already used MFA. The audit log records which happened.
+
+## [1.49.1] — 2026-11-27
+
+### Fixed
+- VPN gateways: the agent brings a VPN interface up with `ip` and `wg` directly instead of `wg-quick`. On Ubuntu 26.04 (frontdoor-01) the `wg-quick` AppArmor profile cannot run `ip` or `wg` under the agent's NoNewPrivileges — verified on the host — and `wg-quick` still exits 0, so 1.48.0 would have reported a VPN as up when it was not. The agent now also checks the interface really exists before reporting success, and a failed change restores the previous peers with `wg setconf`.
+
+## [1.49.0] — 2026-11-27
+
+### Added
+- The enterprise edges (frontdoor-01 and frontdoor-02) now answer scanner probes themselves with 403, so the requests never reach the app node. Bots probing for `/.env`, `/.git/…`, `/.DS_Store`, `wp-login.php`, `xmlrpc.php`, phpMyAdmin and similar were costing the single-vCPU pmm node enough CPU that it intermittently answered 503 "service busy". Each enterprise domain gets a `-scanners` router at priority 990000 with a `PathRegexp` matcher and an `ipAllowList` that nobody passes. The patterns come from `platform.traefik.edge_blocked_paths` (Go regular expressions, matched case-insensitively), and `TRAEFIK_EDGE_BLOCK_SCANNERS=false` turns the block off. A pattern that would match anything under `/.well-known/` (ACME challenges, OIDC, security.txt and the like) or an ordinary app path is dropped when the config is rendered. panel-01 and the other non-edge ingress servers render exactly as before. (#254)
+- `php artisan proxy:prune-certs [--dry-run] [--keep=10] [--domain=<name>]` deletes the superseded certificate rows the sync piled up. Only `replaced` and `expired` rows are candidates. Rows whose expiry falls within a day of each other count as one renewal, and the command keeps the first row seen for each renewal, for the newest `--keep` renewals. Active, issuing and failed rows are never touched, and running it again deletes nothing. (#254)
+
+### Fixed
+- A domain served by both edges no longer gets a new certificate row on every `proxy:sync-certs` (#254). Each edge holds its own Let's Encrypt certificate, and their expiries are seconds apart. The sync replaced the active row whenever the reporting edge's expiry differed, so pmm.worksuite.lk had about 460 rows, computerage.worksuite.lk about 890 and salonashi.worksuite.lk about 540. The active row now records what each ingress holds (new `certificates.observations` column: fingerprint, validity and when it was last seen) and the earliest expiry among them. A new row is written only when an ingress actually renews (a different certificate with a later expiry). Other changes:
+  - Reports from an ingress that no longer routes the domain are ignored. panel-01 still holds old copies for domains that moved to the edges, such as admin.salonashi.com.
+  - An ingress that has not been heard from for 72 hours stops counting (`TRAEFIK_CERT_OBSERVATION_STALE_HOURS`).
+  - An `issuing` placeholder is cleared, and the domain returns to HTTPS active as soon as a matching certificate is seen.
+  - An expired certificate is no longer written again on every sync.
+
+## [1.48.0] — 2026-11-27
+
+### Added
+- VPN phase 2 — deploying a VPN network to its gateway. Agent: new `vpn.apply` and `vpn.status` commands. Each network gets its own WireGuard interface (`wsv` + 12 characters of its id) and private key, made on the gateway and never sent anywhere; IP forwarding; and its own nftables table that denies VPN devices by default — they may reach the gateway only for DNS and ping, never each other, the server mesh and its container range (split tunnel), and in a full tunnel also the internet but no other private range; forwarded traffic is NATed to the gateway. Rules are checked with `nft --check` first, and a failure at any step restores the previous config and rules (or removes the interface on a first deploy). Panel: Deploy, Stop and Refresh status on each VPN network (`POST /vpn/networks/{id}/deploy|stop|status`), a confirmation that says what will change on the gateway, the status and agent error in the list, devices online from the last status, audit entries, and protocol/gateway/range/port locked while a network runs. OpenVPN networks cannot be deployed yet. Needs the 1.48.0 agent on the gateway.
+
+## [1.47.0] — 2026-11-27
+
+### Added
+- VPN networks (VPN phase 1, see `docs/vpn/PLAN.md`): Private network now has Server mesh and VPN networks tabs. A Create VPN network wizard (network, gateway, addressing, review) saves a WireGuard or OpenVPN network with its gateway server, private range, port, transport, split or full tunnel and private DNS. The API (`GET/POST /vpn/networks`, `PATCH/DELETE /vpn/networks/{id}`, `GET /vpn/networks/suggest`) checks that ranges are private, start on their network address and overlap neither the mesh, the mesh container range, another VPN network nor a known Docker network, and that a gateway port is not taken or the mesh's. Changes are audited and scoped to the organisation. Networks are records only: nothing is installed on the gateway yet.
+
+### Fixed
+- Certificates for customer-owned domains on Enterprise deployments served by the two edges (for example `onesource.pmm.lk`) never issued. Each edge orders its own certificate, so HTTP-01 failed on both: Let's Encrypt validated on whichever edge DNS sent it to, and that edge did not hold the token (403 unauthorized). These domains now use DNS-01 through CNAME delegation. The customer adds `_acme-challenge.<name> CNAME <label>.acme.worksuite.lk`, where the label is derived from the domain id. Both edges' `le-dns-cloudflare` resolver follows the CNAME and writes the TXT in worksuite.lk with the token they already hold. The delegation CNAME appears in the domain's DNS records in place of the `_acme-challenge` TXT, and the `_livezen-verify` ownership TXT stays. A domain without a certificate waits for the CNAME before it verifies. A missing CNAME never takes a domain with a live certificate offline. DNS validation has a new "Certificate delegation (CNAME)" check that says exactly what to add or change. The zone and label come from `ACME_DELEGATION_ZONE` (default `ENTERPRISE_DOMAIN`, worksuite.lk) and `ACME_DELEGATION_SUBDOMAIN` (default `acme`), and the zone must be a DNS zone the panel manages. Non-enterprise domains and panel-01's ingress are unchanged.
+
+### Added
+- Every DNS list shows every record the customer has to create, including the `_acme-challenge` delegation CNAME, with its type, name, value, purpose (routing, ownership, www or certificate) and the status the last DNS check found (verified, missing or not checked). This covers the project's Connected domains (each domain's records under its row), DNS records, DNS validation and the domain API (`records[].purpose` and `records[].status`). Cloud Admin's Enterprise deployment `domains[].records` now carries `purpose` and `status` too.
+- `php artisan domains:acme-delegate [--dry-run]` moves Enterprise custom domains on the edges that are still on HTTP-01 and have never had a certificate to delegated DNS-01. It prints the CNAME each one needs. It is idempotent and never touches a domain with an active certificate.
+
+## [1.46.1] — 2026-11-27
+
+### Fixed
+- Volumes & Storage showed no project or application for any volume on a real fleet: the agent reports how many containers use a volume, not which, so no mount records exist. Owner, project and applications are now inferred from Docker's naming when no record links them — `db-<name>-data` is that database's volume and `<stack>_<name>` belongs to the containers of that Compose stack on the same server. On panel-01 this names 38 of 155 volumes; anonymous hash volumes stay blank.
+
+## [1.46.0] — 2026-11-27
+
+### Added
+- Databases: a four-step New database wizard (engine, settings, placement, review) on the shared wizard frame. Engines as cards with version quick picks, a checked name, environment, memory limit and project, server cards with Database servers first, the server's real networks with `internal` preselected, and pre-flight checks before creating.
+- Databases: table, list and grid views (the shared DataTable) with search, filters (Failed, Never backed up), export, and per-database actions: Back up now, Restore from backup, Copy credentials reference, Copy host name, Delete (typed confirmation; production still needs an approval).
+- Networks: the same Owner, Project and Application columns (an environment network's project and the apps in that environment), a `project_id` filter, and 200 rows instead of 100.
+- Volumes & Storage: Owner, Project and Application columns. The API now returns `owner_name`, `project_name` and `applications` (the apps whose containers mount the volume) and filters by `project_id`.
+
+### Fixed
+- New database sent `postgresql`, which the API rejects (`postgres`), so PostgreSQL could not be created from the panel.
+- A database on a server without an `internal` network failed at creation ("network internal not found"); the wizard now shows the server's networks and stops when there is none.
+- Volumes & Storage listed only the first 100 volumes; it now loads 200.
+
+## [1.45.0] — 2026-11-27
+
+### Added
+- Servers: a category for each server — Servers, DNS, Hosting, Database, Backup, Storage or Cache (default Hosting). It is set in Add server and the server's Settings, shows as a tag on the card and in the overview, filters the list (`GET /servers?category=`), and "Group by → Category" splits the Servers page into those sections in that order.
+
+### Fixed
+- `web/package.json` now carries the version again: 1.44.0 raised `VERSION` by hand and left it at 1.43.0.
+
+## [1.44.0] — 2026-11-27
+
+### Added
+- Logs & Terminal: Project, Application and Container selects. The project narrows on the server (`GET /containers?project_id=`, matching a container's own project or its app's), the application narrows within it ("No application" finds databases, Redis and workers), and both tabs share the picker. Container rows now carry `project_id` and `project_name`.
+
+### Fixed
+- The container picker loaded only the first 100 containers, so on a larger fleet some never appeared; it now asks for 200 and a project narrows further.
+
+## [1.43.0] — 2026-11-25
+
+### Added
+- Firewall: rate-limit exemptions. A new IP list, "Never rate-limited", for admin offices, MCP servers and other machine clients, edited on the Firewall screen beside the allow and block lists; the always-allowed admin ranges (FIREWALL_ALWAYS_ALLOW) are exempt automatically. "Paths never rate-limited" (default `/mcp`) does the same for paths on every domain. Exempt traffic gets its own Traefik router above the domain's routers and path rules with every middleware except the rate limits, so IP blocks, application locks, allow-list mode, CrowdSec and the WAF still apply. Behind a CDN (forwarded depth above 0) only paths can be exempted, because Traefik cannot see the visitor's address there.
+
+## [1.42.0] — 2026-11-24
+
+### Fixed
+- **The Updates tab did not show a newly loaded worksuite-server image.** Versions were read only from the nodes
+  tagged `enterprise` (livezen-panel-01), while the deployments run on the node they were placed on (livezen-node-05,
+  where the images are `docker load`ed). The list now also takes every node an enterprise deployment of the
+  organisation runs on, the deployment's own node first. A deployment's available versions carry `on_node`: a tag
+  seen only on another node is still listed, with "Not on <node> yet", but is never `latest` or an auto-update
+  target, and updating to it is refused with the node named instead of the old "not loaded on the enterprise nodes".
+  (#243)
+- **Why one deployment showed no updates while another in the same organisation did.** `available()` only differs
+  per deployment by the version it runs: a deployment placed on node-05 from a tag loaded there (and not on
+  panel-01) runs a version at least as new as every tag panel-01 has, so nothing was "newer". It now sees node-05's
+  tags.
+
+### Added
+- **New images show up by themselves.** `enterprise:images` (scheduler, every 2 minutes) asks each node an
+  enterprise deployment runs on, and the enterprise nodes, for its images through the agent (the same host-mode
+  `cron.exec` scan), so the cache is fresh before anyone opens the tab. Nodes not heard from for 10 minutes are
+  skipped, and a scan still waiting for its agent is reused instead of queueing another.
+- **Refresh on the Updates tab (API).** `POST enterprise/deployments/{ref}/updates/refresh` scans the deployment's
+  node and the enterprise nodes now, waits up to 20 s (`ENTERPRISE_IMAGES_REFRESH_TIMEOUT`) for the agents and
+  returns the tab state from the fresh lists, with what each node answered (`refresh.nodes[].state`
+  scanned / failed / timeout). Updating to a tag not yet seen on the deployment's node scans that node first
+  (up to 10 s) when it was not scanned in the last 30 s.
+
+## [1.41.1] — 2026-11-23
+
+### Fixed
+- **Enterprise run summary e-mails linked to a 404.** The "Open the deployment" link was built by plain substitution
+  into `ENTERPRISE_ADMIN_URL`, and the documented form `…/admin/enterprise/deployments/{external_id}` is a path Cloud
+  Admin (a static export) does not have: its detail is `…/deployments/?id=<uid>`. `link()` now turns a path-form
+  setting into the `?id=` form (keeping any query), URL-encodes the substituted values, ignores a setting that is not
+  an http(s) address, and falls back to the panel project when the placeholder has no value (no `external_id`) or
+  the setting is empty. Old links in mail already sent are forwarded by Cloud Admin 0.23.1's 404 page.
+- **Secrets in the summary.** Step details, failures, the reason and the run log now go through the provisioning
+  redactor (`EnterpriseProvisioningService::redact`: database / Redis passwords, secret env values,
+  `password=` / `token:` / `api_key=` style pairs) before they are put in the e-mail.
+
+### Changed
+- **The summary e-mail reads first time.** Subjects say what happened: `✓ computerage.worksuite.lk updated to
+  3.1.0-4558`, `✗ … update to 3.1.0-4558 failed — nothing changed` (the pre-update backup failed), `✗ … failed —
+  rolled back to 3.0.9-4410, data restored`, `✓ … is ready for the setup wizard`, `✓ … restarted`, `✗ … backup
+  failed`. The host is the eyebrow, the heading is the outcome, and the summary sentence says what state the server
+  is in now ("still runs 3.0.9-4410", "is back on … and its data was restored").
+- **Failures first, as boxes, with the fix.** Each failure is a red box (title, error, "How to fix") above
+  everything else, in the HTML and in the plain-text part; the preview line is the first failure.
+- **The steps are a real table** (step, a coloured result pill, detail; backup jobs indented under their set)
+  instead of space-padded text in a dark code block that wrapped badly on phones. Inline styles only, no external
+  CSS; dark mode through the existing layout's classes (plus `[data-ogsc]` for Outlook.com). The run log keeps the
+  code block, labelled UTC and cut to its last 40 lines so the newest lines survive.
+- **Times in the recipient's timezone.** Started / finished use `users.timezone` when it is set, with UTC beside it
+  (`22 Nov 2026, 23:50:33 Asia/Colombo (18:20 UTC)`); otherwise, and for staff copies, UTC labelled as before.
+- Run names no longer repeat the host ("Provisioning on x" rather than "Provisioning of x on x").
+- Layout: `EmailTemplateService::render()` accepts two structured blocks, `_alerts` and `_steps` (never admin copy,
+  escaped by the layout); the two templates declare `blocks` and gain the variables `outcome`, `headline`,
+  `first_failure` and `log`. Template count and keys are unchanged (38). Admin overrides of these two templates made
+  before this release still render; reset them to get the new copy.
+
+### Tests
+- `EnterpriseRunSummaryTest`: the four summaries (provisioned, update succeeded, pre-update backup failed with
+  "restic is not installed", rolled back with data restored) render with the subjects above, failures before the
+  table in both parts, a plain-text part without markup, UTC / local times; the link uses `?id=` with the live
+  setting, path-form settings are rewritten, values are encoded, and the default never yields a path-form
+  `deployments/<uuid>`; no secret from a backup error reaches the e-mail. `RUN_MAIL_RENDER_DIR=<dir>` writes the
+  rendered HTML/text for review.
+
+## [1.41.0] — 2026-11-22
+
+### Added
+- **Enterprise: installs set up outside the wizard are adopted.** A deployment in `awaiting_setup` is now part of
+  `enterprise:sync` and gets the same `enterprise:status --json` probe active ones get (every
+  `status_every_minutes`). When the app answers `bootstrapped: true` — e.g. an existing WorkSuite install migrated in,
+  as salonashi.worksuite.lk was, where the wizard never ran — the deployment is moved to `active` the way finishing
+  the wizard does: `setup` and `live` steps succeeded, `activated_at` set, the `deployment.status` webhook to Cloud,
+  and an `enterprise.deployment.adopted` audit entry. `bootstrapped: false` (a fresh install mid-wizard) changes
+  nothing. Before this the main session had to mark such a deployment active by hand.
+- The deployment view carries `bootstrapped` (true / false / null from the last `app_status`).
+
+### Changed
+- **licence-activate / licence-refresh accept `awaiting_setup` once bootstrapped.** They used to refuse anything but
+  active/configuring ("a licence can be activated once it is active"). Now awaiting_setup is allowed when the app's
+  last `enterprise:status` says bootstrapped; otherwise the 409 says whether the app reported `bootstrapped=false` or
+  has not reported yet. Provisioning, failed, stopped and the rest are still refused.
+- A status probe can now sit in the agent queue while a deployment awaits set-up; a test that took the first
+  `cron.exec` as the bootstrap now picks it by command.
+
+## [1.40.0] — 2026-11-22
+
+### Added
+- Enterprise server packages from Cloud Admin. `POST /enterprise/deployments` and `POST deployments/{ref}/resize` (and the Scale up tab's `POST deployments/{ref}/scale`)
+  accept `package` {code, label, app_cpus, app_ram_mb, worker_cpus, worker_ram_mb, db_ram_mb, redis_ram_mb,
+  fpm_max_children, disk_gb} in place of a `size` key. The limits are stored on the deployment (`size = package`,
+  `limits.package = code`), placement and resize check the node's free CPU/RAM exactly as for sizes, and disk can
+  only grow. Bounds live in `enterprise.package_limits`; `GET /enterprise/options` reports `packages: true` and them.
+  The `small` / `medium` / `large` keys keep working for existing deployments and older Cloud versions. As with any
+  resize, MariaDB / Redis memory is set at creation only.
+
+## [1.39.0] — 2026-11-22
+
+### Changed
+- Enterprise deployments send ONE email per run, after the whole run, instead of one per container and
+  backup job. The per-item "<app> vN is live", "Deployment of <app> failed", "Backup of <target> failed"
+  and staff "new application deployed" emails are no longer sent for the containers, databases and
+  backup jobs of an Enterprise deployment; normal projects are unchanged.
+  A summary ("Enterprise run succeeded" / "Enterprise run failed" templates) goes out when provisioning
+  ends (ready for setup, active, or failed), when an update run ends (succeeded, rolled back incl. the
+  data restore, failed), when a manual redeploy / restart / start / stop finishes, and when a backup set
+  of the deployment finishes (manual always, scheduled only on failure). It names the hostname, the run,
+  who triggered it and why, from→to version, start/end/duration, the result, the pre-update backup and
+  recovery point, and a table of every step, container and backup job with its error; failures come
+  first with their fix hint (e.g. "restic is not installed" → install restic on the node).
+  Recipients are the members who got the per-item emails; opting out of the summary, or of every
+  email it replaces, stops it. Each run is emailed once (`enterprise_run_reports.run_key`).
+  `ENTERPRISE_ADMIN_URL` (with `{id}`/`{external_id}`) sets the deployment link; otherwise it points
+  at the deployment's project in the panel.
+
+## [1.38.2] — 2026-11-22
+
+### Fixed
+- Container rows keep their id when Docker recreates a container. The agent inventory matched rows by
+  docker_id only, so a container recreated under the same name (a hand migration, `docker rm` + run)
+  got a new row and the old one was deleted, leaving `databases.container_id` pointing at nothing.
+  Inventory now reuses the same-named row on the same server when its old docker_id is no longer reported.
+- A database with a missing or stale `container_id` finds its container by name (`db-<slug>`) on its own
+  server and repairs the link. Enterprise deployments no longer show the database/redis as `absent`, and
+  logs, retry, migration and the project dashboard use the same lookup. A same-named container on another
+  server is never picked.
+
+## [1.38.1] — 2026-11-22
+
+### Fixed
+- Edge backend TLS (XNODE-3b): a second `edge.tls` sync for the same certificate failed with
+  "node-<serial>.key already exists", because the create-only key write was sent on every sync.
+  The key now goes out once per serial: `edge_tls_certs.key_delivered_serial` records the serial
+  the node confirmed, later syncs skip the key, and a renewed certificate sends its new key once.
+  Rows already confirmed (`live_ports` set) are backfilled as delivered, so the next sync works.
+
+## [1.38.0] — 2026-11-22
+
+### Added
+- **Verified HTTPS on the edge → app-node hop** (XNODE-3b, behind `EDGE_BACKEND_TLS`, default off). The panel keeps an internal CA (P-256, 10 years; private keys stored with the `encrypted` cast in the new `edge_tls_certs` table) and issues each app node a server certificate (SAN `DNS:<server id>.edge.internal` + `IP:<public ip>`, `EDGE_BACKEND_TLS_CERT_DAYS` 365, reissued on IP change and by the daily `edge:tls-renew` at `EDGE_BACKEND_TLS_RENEW_DAYS` 30 left). Each app node hosting edge-routed apps runs one `ws-edge-tls` terminator (Caddy `EDGE_BACKEND_TLS_IMAGE` caddy:2.8.4-alpine, `--watch`, on `proxy`, files in the `ws-edge-tls` volume via fs.write + explicit fs.chmod) that publishes one TLS host port per app (`source.edge_tls_port`, `EDGE_BACKEND_TLS_PORT_BASE` 41000 + span 10000), filtered by `edge.ports` to the same edge IPs, and proxies to `app-<name>:<port>`. Edges route to `https://<node ip>:<tls port>` through a per-node `serversTransport` with `serverName` and the CA inline in `rootCAs` (no insecureSkipVerify); health check unchanged. An edge switches an app to https only after the agent confirmed the terminator (`live_ports`); until then it keeps the plain port while the app's container still publishes it, so switching a running app is zero-downtime. With the flag on, deploys no longer publish the plain host port. `edge:tls-sync [--force]` pushes the terminators by hand. No agent change (any agent with `edge.ports`, i.e. 1.37.0+). With the flag off nothing renders or is sent differently.
+
+### Changed
+- `EDGE_BACKEND_TLS=true` no longer makes edge-routed apps unroutable; it enables XNODE-3b (an app with neither a confirmed terminator nor a published plain port is reported as "waiting for ws-edge-tls").
+
+## [1.37.0] — 2026-11-22
+
+### Changed
+- **Ingress → app node routing over public IPs, no WireGuard** (XNODE-3, owner decision 2026-11-22; replaces XNODE-1's mesh path). An app homed on a non-ingress node (while a dedicated ingress or enterprise edge exists) now publishes its container port on the host at a fixed port (`source.edge_port`, `EDGE_BACKEND_PORT_BASE` 51000 + crc32(app id) mod `EDGE_BACKEND_PORT_SPAN` 10000, next free one on a clash, kept across deploys; such apps always deploy in place since two containers cannot share it), and the ingress/edge Traefik routes the domain to `http://<node public ip>:<port>` with a backend health check (`EDGE_BACKEND_HEALTH_PATH` default `/`, `_INTERVAL` 10s, `_TIMEOUT` 3s). A remote node with no public IP: routers dropped and the reason recorded, as before. Apps no longer get `mesh_network` turned on automatically, and enterprise placement refuses a remote node without a public IP instead of one off the mesh. MeshService itself is unchanged.
+- **Hop security: plain HTTP behind a source-IP filter, first step.** The node's agent filters each such port to the IPs of the ingress servers that serve the app (edges for enterprise apps, the other ingress servers otherwise) with the new agent command `edge.ports` (agent 1.37.0+): its own nftables table `dockermgr_edge` at prerouting -150, ahead of Docker's DNAT, which UFW and DOCKER-USER cannot do for published ports. Sent before `container.create` on every deploy and after every proxy push when the rules change; reloaded by the agent at start (reboot). HTTPS on the hop (panel CA + per-app cert) is TODO (XNODE-3b): `EDGE_BACKEND_TLS=true` makes these apps unroutable with a stated reason rather than silently sending plain HTTP.
+
+### Added
+- **Enterprise edge DNS watchdog** (XNODE-4, Cloudflare free plan, no Load Balancing). `edge:watchdog`, scheduled every minute, off by default (`EDGE_WATCHDOG_ENABLED=false`). Each run probes every enterprise edge: agent heartbeat AND an HTTPS request to the edge's IP with an enterprise hostname as SNI/Host (`EDGE_WATCHDOG_HOST`, default the first verified enterprise domain; `EDGE_WATCHDOG_PATH` `/`; `EDGE_WATCHDOG_TIMEOUT` 5 s; below `EDGE_WATCHDOG_MAX_OK_STATUS` 500 is up). After `EDGE_WATCHDOG_FAIL_AFTER` (2) consecutive failures the edge's A records are deleted from every enterprise domain's managed zone; after `EDGE_WATCHDOG_RESTORE_AFTER` (2) passes they are recreated. The last edge record of a domain is never removed; when every edge fails nothing changes and one alert is raised. Each change is audited (`edge.watchdog.removed` / `.restored`) and raises/resolves a critical alert through the notification channels. SCL-8 `edge:failover` leaves enterprise domains to the watchdog when it is on.
+- Enterprise domains on the edges are published **proxied** (orange cloud) when the zone's provider supports it; their DNS check accepts an edge record in the managed zone instead of a public lookup (which returns Cloudflare's addresses, or misses an edge the watchdog took out). The panel has no separate enterprise meetings host, so nothing is DNS-only.
+
+## [1.36.0] — 2026-11-22
+
+### Added
+- **Enterprise Updates: restore the pre-update data on an automatic rollback** (owner decision 2026-11-22). New setting `restore_data_on_rollback` (default on, in `update_settings`). When a run (manual, scheduled or auto) is unhealthy and has rolled back to the previous tag, it moves to a new active status `restoring_data` and restores its pre-update backup through the existing project restore (fresh safety backup of the current state first, then database + files), then finishes `rolled_back`. Runs carry `data_restore {state, backup_id, restore_job_ids, safety_backup_ids, error}` and `data_restored`, in `GET updates`, the run log, the `deployment.update` webhook and the audit (`enterprise.deployment.update.data_restore`). A failed or timed-out data restore (`ENTERPRISE_UPDATE_RESTORE_TIMEOUT`, 90 min) leaves the run `rolled_back` with `data_restore.state: failed`, an explicit error, and the safety backups kept. Migration `2026_11_29_090000_enterprise_update_data_restore` adds `enterprise_updates.data_restore`.
+
+## [1.35.0] — 2026-11-22
+
+### Added
+- **Ingress routes apps on other nodes over the private network** (XNODE-1). The ingress server's Traefik now sends a domain whose app lives on another node to that app's fixed `dmp-mesh` address (`http://10.89.<n>.x:<port>`) over WireGuard, instead of a container name only its own Docker network can resolve. An app it cannot reach (its node, or the ingress, is not on the private network) is left out of the pushed config and logged, rather than published pointing nowhere; other sites are unaffected. Apps created on, or moved to, a non-ingress node while a dedicated ingress exists get `mesh_network` turned on before their first deploy; apps on the ingress host are unchanged. Remote scaling copies (`<app>-pool`) keep routing via `mesh_ip:hostPort` as before.
+
+- **Enterprise edge ingress nodes** (XNODE-2). Ingress servers also tagged `enterprise-edge` (`TRAEFIK_EDGE_TAG`) serve only the Enterprise deployments' domains, and the other ingress servers keep every other domain; with no edge server nothing changes (panel-01's config is byte-identical). Enterprise domains then publish an A record for every edge (redundancy) instead of the app node's address, and the provisioned hostname takes its certificate by DNS-01 (`ENTERPRISE_EDGE_DNS_PROVIDER`, default `cloudflare`, with the managed zone's credentials), since HTTP-01 cannot work with two edges behind one name. A customer's own domain goes DNS-01 only when it sits in one of our managed zones; otherwise it stays HTTP-01, which can fail on whichever edge the CA reaches.
+
+### Changed
+- Enterprise placement skips (and an explicit `node_id` refuses) a non-ingress node that is not on the private network, with a clear reason.
+
+## [1.34.0] — 2026-11-22
+
+### Added
+- **Enterprise Updates: customer notice before an automatic update** (owner decision 2026-11-22). New setting `notice_hours` (0/6/24/48/72, default 24) on `PUT deployments/{ref}/updates/settings`. In `auto` mode `enterprise:updates` sends a new `deployment.update_scheduled` webhook (`version`, `current_version`, `window_start`, `window_end`, `timezone`, `notice_hours`, `notify_at`) once per version and window, for the first window that can still be announced `notice_hours` ahead; Cloud emails the customer contacts from it. An auto run now only starts in a window that was announced in time, so a customer is never updated without notice; `notice_hours: 0` keeps the old behaviour. `GET updates` adds `next_notice {version, window_start, notify_at, announced}`. No migration (kept in `update_settings`).
+
+### Added
+- **Enterprise Updates** (`docs/ENTERPRISE_API.md` "Updates"): `GET/PUT deployments/{ref}/updates[/settings]`, `POST updates` (now or at a time), `POST updates/{id}/cancel`, `POST updates/{id}/restore {confirm, reason}`. Every run takes a project backup first (DB dump + data volumes), redeploys on the new tag, waits for the health gate and rolls back to the previous tag on failure; nothing changes when the backup fails. Per-deployment settings off / notify / auto, channel `latest` or a `major.minor` line, and a maintenance window (days, time, time zone, length). `enterprise:updates` runs every minute; auto updates are idempotent per deployment and version. `deployment.update` and `deployment.update_available` webhooks, audit entries for every action. New table `enterprise_updates`, column `enterprise_deployments.update_settings` (migration `2026_11_28_090000_enterprise_updates`).
+
+### Fixed
+- **Project backups of enterprise deployments held no data**: an application backup snapshotted `app-<name>-data`, but enterprise apps keep their data in the named volumes of `source.mounts` (`ent-<slug>-writable`, `-uploads`), and the project's MariaDB was never dumped. Application backups now take the app's named mounts, a project backup also dumps the project's SQL/document databases, and web + worker sharing the same volumes are backed up once. Restores use the same paths.
+- Enterprise API `POST deployments/{ref}/licence-activate {key}`: activates a WorkSuite Server key (WS-XXXX ×5) in the web container as root via `license:refresh --key -` (key on stdin; never in the command line, the stored command or the audit log, only its last four). `licence-refresh` and `licence-activate` now keep the app's JSON answer (masked key, status, edition, expiry, users) on the `licence_refresh` step as `result`, for Cloud's Licence tab. The default `ENTERPRISE_LICENCE_REFRESH_COMMAND` (`spark license:refresh`) needs WorkSuite Core 1.47.0, which adds that command.
+
+## [1.33.1] — 2026-11-21
+
+### Fixed
+
+- **Enterprise "Configure WorkSuite" failed with exit 2 and an empty error** (computerage.worksuite.lk). The
+  bootstrap, status and licence-refresh execs ran as 33:33, but `worksuite-entrypoint` must start as root (it
+  writes `.env` and chowns, then drops to www-data itself). `enterprise.exec_user` now defaults to `0:0`; since the
+  agent's container mode refuses root, a root exec is dispatched in host mode as `docker exec -u 0:0 <web>`.
+  Note: the prod hot fix `ENTERPRISE_EXEC_USER=0:0` on 1.33.0 is refused by the agent's container mode.
+
+### Added
+
+- **Failure diagnostics on Enterprise deployments.** A failed step now keeps `code`, `hint` (fixing guide),
+  `detail` (redacted 60-line output tail, base64 payload and credentials removed) and the bootstrap's `fields`;
+  `errors[]` exposes them (docs/ENTERPRISE_API.md lists the codes). The step message is never empty.
+- Retrying the `bootstrap` step returns 409 `bootstrap_needs_payload` with a hint to restart the setup wizard;
+  `configure` stays accepted from a bootstrap-failed deployment.
+
+## [1.33.0] — 2026-11-21
+
+### Added
+
+- **Scheduled maintenance windows.** `applications.maintenance_scheduled_start`, `maintenance_scheduled_end` and
+  `maintenance_notice`, set with `maintenance_schedule {start, end, message}` (or `null` to clear) on the Enterprise
+  settings PATCH, or `PUT`/`DELETE /api/v1/{app/apps|applications}/{id}/maintenance-schedule` next to lock/unlock.
+  Returned as `maintenance.schedule` (Enterprise settings) and `maintenance_schedule` (lock state). The new
+  `maintenance:apply-schedules` command (every minute) locks the app at `start` the same way the maintenance toggle
+  does (reason = the notice, expected back = `end`) and, at `end`, unlocks it only if it locked it itself
+  (`maintenance_auto_locked`); a lock made by hand is left alone. Idempotent; audited as `app.maintenance.schedule`,
+  `.schedule.clear`, `.auto_lock`, `.auto_unlock`, `.schedule.expired`. A manual unlock during an open window ends
+  the window, so it is not re-locked a minute later.
+- `GET /api/v1/hooks/maintenance-notice/{app}` (public, cached 60 s): `{scheduled: {start, end, message} | null,
+  active}` for the app's in-app notice. CORS only for the app's own verified domains over https.
+- Enterprise web apps get `WS_MAINTENANCE_NOTICE_URL` (panel-managed, read-only) pointing at that endpoint; older
+  deployments get it the first time a window is scheduled (it then needs a redeploy to reach the container).
+- `MAINTENANCE_PAGE_SUPPORT_EMAIL` and `MAINTENANCE_PAGE_STATUS_URL` (both unset by default): optional "Contact
+  support" button and "System status" link on the maintenance page.
+
+### Changed
+
+- **Maintenance page redesigned** to the WorkSuite Cloud canvas (C01 desktop / C03 mobile): dark by default with a
+  light variant, the WorkSuite mark inline as SVG, a "Maintenance in progress" badge, a maintenance-window card with
+  started / expected back shown in the visitor's own time zone, the team's note, and a "your work is safe" callout.
+  Still one self-contained 503 response with no external requests (system font stack, no web fonts). The mockup's
+  progress percentage, service-status table, update timeline, notify-me form, calendar link and incident number are
+  not shown: the panel has no real data for them.
+
+## [1.32.0] — 2026-11-20
+
+### Added
+
+- **Branded maintenance page for locked apps** (Enterprise maintenance mode uses it). The public now gets an HTTP 503
+  with `Retry-After` and a self-contained WorkSuite page — "We're making improvements", the admin's reason
+  (HTML-escaped), when it started, the expected end, a status line, auto-refresh every 60 s, light/dark — instead of
+  Traefik's bare 403. Served by the panel at `GET /api/v1/hooks/maintenance/{app}` (cached 15 s). With clients
+  connecting directly, a takeover router `dmp-<domain>-maintenance` (priority 99000: above the app's routers, below IP
+  blocks and the public-pages takeovers) sends everyone outside the allow list and `FIREWALL_ALWAYS_ALLOW` to it, so
+  staff on kept ranges still reach the app; behind a CDN (`TRAEFIK_FORWARDED_DEPTH` > 0) an errors middleware wraps the
+  allow list and swaps its 403 body for the page. Only the `websecure` routers change, so ACME and backend health
+  checks are untouched. Unlocking removes the routing.
+- `applications.maintenance_until`: optional expected end, accepted as `until` on app/project lock and as
+  `maintenance_until` on the Enterprise settings PATCH, returned as `maintenance.until`; drives `Retry-After`
+  (else `MAINTENANCE_PAGE_RETRY_AFTER`, default 300 s). Cleared on unlock. Re-locking a locked app keeps its start time.
+- `MAINTENANCE_PAGE_ADMIN_LINK` (default off): shows "Admin? Sign in to CloudPanel" linking to `APP_URL`.
+
+## [1.31.0] — 2026-11-20
+
+### Added
+
+- **Enterprise part F**: the deployment page's CloudPanel tabs for Cloud Admin, under
+  `/api/v1/enterprise/deployments/{ref}/…` — `dns` (project DNS & Domains), `firewall` (+ ips, rate-limits, lock/unlock),
+  `security` (TLS, access, CrowdSec/blocked IPs, firewall events, members, audit), `settings` (env with secrets masked
+  and panel keys read-only, timezone, maintenance, redeploy), `backups` (+ run, schedule, details, restore, download),
+  `monitor` (CPU/RAM/disk/network series, health, uptime, alerts), `resources` and `scale` (resize, web copies, quotas).
+  Each delegates to the existing project controller for the deployment's project through a per-call
+  `ProjectGrant`; what the panel cannot do answers 501 `PANEL_UNSUPPORTED`. See docs/ENTERPRISE_API.md.
+
+## [1.30.0] — 2026-11-20
+
+### Added
+
+- **Enterprise part E** for Cloud Admin's deployment screens: `GET /enterprise/versions` (worksuite-server tags on the
+  enterprise nodes, checked directly on the node when the inventory is stale), `GET /enterprise/nodes` (free CPU/RAM/disk),
+  `resize` (preset or custom limits, FPM children follow), `metrics` (CPU/RAM series, disk), domains add / verify /
+  primary / remove, `licence-refresh`, per-step `retry` and single-container restart. Deployments also report `limits`,
+  `login`, `domains`, `health` and `urls.panel`/`urls.login`; DNS/TLS states read ok/pending/failed; not-founds carry
+  `deployment_not_found` / `domain_not_found`.
+
+### Changed
+
+- Enterprise addresses default to `<slug>.worksuite.lk` (`ENTERPRISE_DOMAIN`). Slugs that already exist as records in that
+  managed zone are refused, and the domain step shows the zone publish result (created / present / conflict).
+
+### Fixed
+
+- Enterprise web and worker containers start: they get back the capabilities (CHOWN, DAC_OVERRIDE, FOWNER, SETGID,
+  SETUID) their entrypoint needs to prepare the writable volume under cap_drop ALL.
+- Redeploying a failed enterprise deployment puts it back to provisioning instead of leaving it failed.
+- Agent inventory on busy nodes: container stats are read one-shot (no second-sample wait in dockerd), the image,
+  network and volume lists are taken first, stats stop when their time budget is spent, volume sizes are cached
+  for 10 minutes, and a list Docker could not answer is sent as unknown instead of empty. Needs the agent rollout.
+- The panel no longer empties a node's image list when a heartbeat reports no images while containers run,
+  nor its networks on an empty network list (what older agents sent when the list call timed out).
+
+## [1.29.0] — 2026-11-20
+
+### Added
+
+- **Enterprise provisioning API** for Cloud Admin (`/api/v1/enterprise`, token ability `enterprise.deploy`):
+  create a dedicated WorkSuite Server deployment (project "Enterprise · <customer>" with managed MariaDB 10.11,
+  Redis, the `web` and `cron` containers of the `worksuite-server:<version>` image on the least-loaded
+  enterprise node, `<slug>.worksuitecloud.com` with automatic TLS), follow its steps, read redacted logs,
+  run the setup wizard's `enterprise:bootstrap` inside the server (with an optional own domain),
+  restart / stop / start / redeploy, delete (keeps data) and an explicit purge. Signed status webhooks
+  (`X-Enterprise-Signature`, HMAC-SHA256, per-deployment secret) go to Cloud Admin on every status change.
+  `php artisan enterprise:service-account` creates the service account and its token. (#222)
+- Projects carry tags; enterprise deployments show an **Enterprise** badge in Projects.
+- Apps can run a command other than the image default and share named volumes (used by the enterprise web and cron containers).
+
+## [1.28.0] — 2026-11-20
+
+### Added
+
+- **Admin account sync with WorkSuite Cloud (staff SSO part 2).** Panel access for staff is now granted per app in
+  Cloud Admin. Sign-in with WorkSuite Cloud requires the `wsc_app_role` claim (`super_admin`, `infra_admin` or
+  `devops`), finds the user by `wsc_sub`, else links an existing user by email (case-insensitive), else creates
+  one with no usable password, and sets their role in the staff organisation. A suspended membership still cannot
+  sign in. Staff accounts are created in `WSC_STAFF_ORGANIZATION_ID` (default: the oldest super admin's organisation).
+- **Provisioning endpoint** `POST /api/v1/auth/wsc/provision` for Cloud Admin's signed events (compact RS256 JWS,
+  `application/jwt`): verified against the issuer's JWKS, `iss`, `aud` = `WSC_OIDC_CLIENT_ID`, `exp`, and a single-use
+  `jti`. `upsert` links or creates the user and sets name and role (re-enabling only users WorkSuite Cloud
+  disabled); `disable` suspends them in the staff organisation and ends their sessions, keeping their data.
+  Users that are neither linked nor matched are never touched. Returns 204; 400/401/415 on bad input.
+- **Auto sign-in.** With WorkSuite Cloud set up, the sign-in page tries the silent flow (`prompt=none`) on load,
+  once per browser tab; never after an explicit sign-out (until the next sign-in) or with `?local=1`. The page
+  the visitor was going to survives the round trip (same-origin paths only). `access_denied` returns to the
+  sign-in page with a short message. Two-factor stays where it was.
+
+### Changed
+
+- Users & Teams shows a WorkSuite Cloud-managed member's role read-only ("Managed in WorkSuite Cloud"); the API
+  refuses a local role change for them (409). A super admin can still suspend them locally.
+- Migration `2026_11_23_090000_users_wsc_link` adds `users.wsc_sub` (unique), `managed_by_wsc` and `wsc_disabled_at`.
+
+## [1.27.0] — 2026-11-20
+
+### Added
+
+- **Sign in with WorkSuite Cloud (staff SSO)** (#218). Platform staff (super admin, infra admin, DevOps) can sign in
+  through OneAuth at account.worksuitecloud.com. The panel only matches an existing staff account by verified
+  email (case-insensitive) and never creates one; anyone else sees "No CloudPanel admin account for <email>".
+  State, nonce and PKCE are checked and the id_token is verified against the issuer's JWKS (signature, iss,
+  aud, exp, nonce). Callback at `/auth/wsc/callback`. Configured with `WSC_OIDC_ISSUER`, `WSC_OIDC_CLIENT_ID`,
+  `WSC_OIDC_CLIENT_SECRET` and `WSC_OIDC_REDIRECT_URI`; the button stays hidden until they are set. Password
+  sign-in keeps working, and `/login?sso=1` tries a silent sign-in first.
+
+### Changed
+
+- **The 9-dot app launcher** (#218) now reads the shared WorkSuite Cloud app list (with a built-in fallback), highlights
+  CloudPanel, opens apps in the same tab, returns focus on Esc, sits beside the user menu, and is shown to
+  platform staff only.
+
+## [1.26.0] — 2026-11-20
+
+### Added
+
+- **Customer team management.** Account → Team in the customer portal now lets an owner change a
+  member's role (owner, developer, billing) and remove a member, through
+  `PATCH /api/v1/app/account/team/{userId}` and `DELETE /api/v1/app/account/team/{userId}`
+  (`app.team`). The organisation always keeps one active owner, owners cannot remove themselves,
+  and removing someone also drops their project roles and API tokens in that organisation. Both
+  actions are audited (`team.member_role_changed`, `team.member_removed`). Before, customers
+  could only invite; changing or removing a member needed staff.
+
+## [1.25.0] — 2026-11-19
+
+### Added
+
+- **Customer project workspace** (Project workspace slice H). The customer portal's project page
+  (`/app/projects`) now uses the shared Tabs and the same workspace components as the admin side,
+  against the `/app` endpoints: Deployments (progress, retry, rollback), Databases, Storage &
+  volumes, Networks & ingress, Firewall & security and Limits & quotas, next to the existing
+  Overview, Canvas, Apps, Environments, DNS & Domains and Backups.
+- The page reads the caller's project role from the workspace endpoint: the role is shown, and
+  Edit, Delete, Add/Remove app and every component's change controls follow its abilities. Without
+  a project role (organisation members with no row) only the organisation-level views show. The
+  server enforces all of it regardless (slices B–G).
+
+## [1.24.0] — 2026-11-19
+
+### Added
+
+- **Deploy jobs in the project workspace** (Project workspace slice G). `GET projects/{id}/deploy-jobs`
+  (admin and `/app`): the project's deployments with job progress, stages, the failed stage and
+  its error, the log tail, and the releases available to roll back to.
+  `POST .../deploy-jobs/{deployment}/retry` re-runs the newest failed deploy of an app (an older
+  failure cannot be retried over newer work; a failed rollback retries the same release) and
+  `POST .../deploy-jobs/rollback` deploys an earlier release, both through the existing
+  `DeploymentService` pipeline. Developers may retry and roll back; viewers only watch. Audited.
+- Catalogue installs opened from a project (`/admin/catalog?project=<id>`) go into that project:
+  the wizard sends `project_id`, shows the project on the review step, and the template install
+  accepts it (project role and quotas apply).
+- Workspace Applications → Deployments uses the shared `ProjectDeployJobs` component.
+
+## [1.23.0] — 2026-11-19
+
+### Added
+
+- **Project networks & ingress routing** (Project workspace slice F). `GET projects/{id}/networking`
+  (admin and `/app`): the project's environment networks (the per-project Docker networks, with
+  ingress attachment), each app's node and network with what is missing, and each domain's
+  routing — through the central ingress (project DNS records, so moving an app between nodes
+  needs no DNS change) or pinned to a node's IP (legacy A records). `POST .../networking/reconcile`
+  (owner) runs the existing `networks:reconcile` logic for this project now (cross-organisation
+  servers resolved unscoped), audited.
+- Workspace Docker → Networks shows it (shared `ProjectNetworking` component).
+
+### Decisions for the owner (not changed)
+
+- Legacy domains still expect an A record at the **app's node IP** (`DomainService::ingressIp`).
+  Switching them to the central ingress needs every customer's DNS changed and the ingress to
+  route to other nodes, so it is reported, not changed.
+- Containers are not taken off the shared `proxy` network (hand-written routers depend on it).
+
+## [1.22.0] — 2026-11-19
+
+### Added
+
+- **Project firewall** (Project workspace slice E). `projects/{id}/firewall` (admin and `/app`):
+  project allow/block lists (with expiry and a guard against blocking your own address), project
+  rate limits (block / throttle / log), and lock/unlock of the project's apps. Stored as the
+  existing project-scoped `firewall_ip_lists` / `firewall_rules` rows and rendered by the existing
+  Traefik file-provider path, so they only add middlewares or `-blocked` / path routers to the
+  panel's own `dmp-` routers for this project's domains. Hand-written routers and other tenants'
+  routers are never touched (covered by a test). Every change is audited.
+- Firewall scope now includes a domain's own `project_id` (project DNS domains), not only its app's.
+- Workspace Firewall & security section (shared `ProjectFirewall` component).
+
+### Not included (owner decision)
+
+- CrowdSec "blocked IPs" (decisions) stay server-wide on the admin Firewall page: they are not
+  attributable to one project, and showing them per project would expose other tenants' traffic.
+- The block list renders only when `platform.traefik.forwarded_depth` is 0 (direct clients), as
+  before; behind a CDN it is left to CrowdSec.
+
+## [1.21.0] — 2026-11-19
+
+### Added
+
+- **Project quotas** (Project workspace slice D). `projects.quotas` (JSON; null = no limit, so
+  existing projects are unchanged): project-wide `cpu`, `ram_mb`, `storage_gb`, `apps`,
+  `containers`, `replicas`, and per-container `container_cpu`, `container_ram_mb`.
+- `ProjectQuotaService` checks them when an app is created in or assigned to a project, on every
+  deploy, on scale-up, and on project database / volume create; a refusal is `402 quota_exceeded`
+  naming the limit, the requested value and the maximum. Only growth is refused, so lowering a
+  quota below current usage never blocks a redeploy of what already runs.
+- `GET/PUT projects/{id}/quotas` (admin and `/app`): usage vs limit for everyone with a project
+  role; only platform administrators change limits (owners work within them); changes audited.
+- Workspace dashboard and Settings show usage vs quota (shared `ProjectQuotas` component).
+
+## [1.20.0] — 2026-11-19
+
+### Added
+
+- **Project databases and Storage & volumes** (Project workspace slice C). `databases.project_id`
+  and `volumes.project_id`, backfilled where a link already exists (a database through its
+  container's project or app; a volume when every container mounting it is in one project).
+- `GET/POST projects/{id}/databases`, attach/detach, and `GET projects/{id}/databases/{db}/credentials`
+  (owner only, audited as `project.database.credentials`); `GET/POST projects/{id}/volumes`,
+  attach/detach. Same endpoints on admin and `/app`. Lists show connection details with the
+  password masked; everything is looked up inside the project's own organisation.
+- Provisioning is limited to nodes the project already runs on (staff may also use the
+  organisation's servers); the database's container is tagged with the project.
+- Workspace Databases and Storage & volumes sections use a shared `ProjectResources` component
+  (the customer workspace reuses it).
+
+### Note
+
+- New databases still join the node's shared `internal` network; per-project networks are slice F.
+
+## [1.19.0] — 2026-11-19
+
+### Added
+
+- **Project roles enforced on every existing endpoint** (Project workspace slice B). A new
+  `project.role` middleware on the authenticated API group resolves the project behind any
+  app, container, deployment, environment, project or backup route (admin and `/app`), and for
+  creates the `project_id` / `application_id` in the body, then checks the caller's project role
+  after the organisation RBAC: viewer is read only; developer may deploy, redeploy, restart,
+  roll back, cancel, run container actions, read logs and change the permitted app settings
+  (`health_path`, `auto_restart`, `restart`, non-secret env vars); owner may do everything inside
+  the project. Deletes need `delete`, member/transfer/DNS-permission routes need `members`.
+- A developer's env change can neither create a secret, change one's value, nor drop one (the env
+  list is a full replace, so omitting a secret would delete it).
+- Every refusal is audited as `project.access.denied` with the route, ability and role.
+- New `settings` ability on owner, developer and platform admin.
+
+### Decision recorded
+
+- Organisation members **without** a `project_members` row keep the organisation RBAC they had
+  before (nobody loses access on upgrade); an owner restricts someone by giving them a project role.
+  The workspace page itself still requires a role, as in slice A. Changing that default is the owner's call.
+
+## [1.18.0] — 2026-11-19
+
+(Number may need renumbering: 1.17.0 is reserved for Project DNS slice 2.)
+
+### Added
+
+- **Projects list** (admin Deploy → Projects). One compact row per project on the shared
+  DataTable (search, filters, sort, list/grid layouts, saved views): name, status
+  (running/degraded/stopped with running/total), environments, apps, last deploy, owner, and row
+  actions (Open, Show canvas, Settings, Hand over to customer). "New project" and the empty state kept.
+- **Project workspace** at `/admin/projects/:id` (slice A). Breadcrumb Projects / name, health and
+  role badges, Add application, Project settings, Show canvas and Hand over. Sections, each the
+  existing capability scoped by project id: Dashboard (Applications / Containers / Active nodes /
+  Domains tiles plus the existing project dashboard), Applications (Installed, Deployments,
+  Catalog, GitHub integration), Environments (the old cards: Edit, Duplicate, Promote, Wake),
+  Docker (Services & containers, Nodes & replicas, Networks), DNS & domains (domain list plus the
+  existing ProjectDns UI, mounted unchanged), Backups & restore, Environment variables (keys only),
+  Monitoring & logs (audit activity), Team & permissions, Canvas, Settings (webhook, PR previews,
+  ownership, delete). Databases, Storage, Firewall and Quotas show "not yet available" states.
+  Section and sub-page are in the URL (`?s=…&sub=…`); old `?tab=` links still resolve.
+- **Project roles** (`project_members`): owner, developer, viewer, plus platform admin for
+  super_admin / infra_admin / devops and owner for the owning organisation's owner. Enforced on the
+  server for `GET projects/{id}/workspace` and `PUT|PATCH|DELETE projects/{id}/members/{user}`
+  (admin and `/app` routes); member changes are audited.
+- `organization` (id, name) on admin project responses.
+
+### Changed
+
+- Deleting a project is blocked while it has applications **or backups**, with the reason named;
+  deletions are audited.
+## [1.17.0] — 2026-11-19
+
+### Added
+
+- **Project DNS & Domains, slice 2 (PDNS-2).**
+  - **Your own Cloudflare account** in the project's DNS provider page: a project owner, or a member
+    granted the new *Connect a DNS provider* permission, pastes a Cloudflare API token. It is checked
+    with Cloudflare's token-verify endpoint and the zone list before anything is stored, kept
+    encrypted on the organisation's account (`dns_providers.source = customer`) and never returned.
+    The customer picks the zone that holds the domain (only zones the token can see, and only one
+    that contains the domain), sees the zone's records for that domain marked *Managed* or *Yours —
+    kept*, and can disconnect: the panel forgets the token and its copy of the zones, and nothing is
+    deleted at Cloudflare.
+  - **Stricter "never overwrite"**: before writing, the zone is re-read from the provider, and a
+    routing A/AAAA record is refused when the name already has an address record of its own (an
+    existing website), alongside slice 1's CNAME and same-name refusals. MX, SPF, DKIM, DMARC and
+    other records are only ever read.
+  - **Apex vs subdomain from the Public Suffix List** (`jeremykendall/php-domain-parser`, ICANN
+    section, list bundled in `api/resources/psl`, refreshed monthly by `dns:refresh-psl` into
+    storage): `example.co.uk` is an apex (A/AAAA to the ingress addresses), `erp.example.co.uk` a
+    subdomain (CNAME to the ingress host name). The API now says which (`subdomain`,
+    `registrable_domain`); the SPA shows it and never guesses.
+  - **State-change notifications**: `domains:check-dns` also re-checks live project domains every 30
+    minutes, and e-mails (`domain_state_changed` template) the organisation owners and every member
+    holding a DNS grant on the project when ownership is verified, DNS verifies or breaks again, or a
+    certificate is issued or HTTPS breaks again. The last notified state is kept on the domain
+    (`domains.notified_state`), so an unchanged state never notifies twice; each change is also in
+    the project's change history.
+  - **Staff view**: Hosting → *Project domains* lists every customer's project domains with
+    customer, project, app, apex/subdomain, status, DNS, HTTPS and last check, filters, a link to the
+    customer, and *Validate* (audited). New permission `project_domains.manage` (super admin, infra
+    admin, DevOps, support); the migration re-runs the reference seeder so it takes effect.
+  - **Revoke all** on the project's DNS permissions: one click, with confirmation, takes every DNS
+    permission from a member (viewing stays) and writes `domain.permissions_revoked` to the audit log.
+
+### Changed
+
+- A project domain no longer sends the old *Domain connected* e-mail; the new notifications cover it.
+
+## [1.16.0] — 2026-11-19
+
+### Added
+
+- **Project → DNS & Domains** (PDNS, first slice). A new project tab with sub-pages: Connected
+  domains (counts, primary flag, verification and SSL status, Manage / Make primary / Remove),
+  Add domain (wizard: own domain or Livezen Cloud subdomain, target app in the project, manual
+  records or automatic through a connected DNS provider zone, then the exact records), DNS records,
+  DNS validation, DNS provider, SSL certificates, Domain routing, Change history and Permissions.
+- **Validate DNS** runs every check on the server, live, and reports each separately with expected
+  and found values: ownership TXT, A/AAAA/CNAME resolution, resolved address vs the cluster ingress
+  (and a clear message when it points at the node running the app), CNAME target, the ingress
+  endpoint itself, propagation across Cloudflare, Google and Quad9 (DNS-over-HTTPS), certificate
+  validity / names / expiry, HTTPS routing and the app's health. Each run is kept (`dns_checks.kind
+  = validation`).
+- **Ownership verification**: a custom domain added through a project carries a token proven by
+  `_livezen-verify.<domain> TXT livezen-verify=<token>`; DNS is not verified and no certificate is
+  issued until it is. The existing 2-minute `domains:check-dns` re-check detects when the customer
+  has finished.
+- **Ingress endpoint setting** `PLATFORM_INGRESS_HOSTNAME` / `PLATFORM_INGRESS_IPS` /
+  `PLATFORM_INGRESS_IPV6`: project domains point at the cluster ingress (CNAME for subdomains,
+  A/AAAA for apex), never the Docker node, so a Swarm move never changes customer DNS.
+- **Per-project DNS permissions** the organisation owner grants: view, add + verify, update records,
+  change primary, manage SSL, remove. Removing the active primary domain needs its name typed back.
+  Every change is written to the audit log and shown in Change history.
+
+### Changed
+
+- Zone publishing (DNS-013) now also refuses a CNAME where any other record exists at that name,
+  and any record beside an existing CNAME, so it can never replace a customer's website record.
+  Project domains set to manual DNS are never written to a zone.
+- Domains created before PDNS keep their records and behaviour unchanged.
+
+## [1.15.0] — 2026-11-04
+
+### Added
+
+- **Partner provisioning API for WorkSuite Cloud** (`/partner/v1`,
+  [docs/PARTNER_API.md](docs/PARTNER_API.md), #179) — worksuitecloud.com deploys
+  WorkSuite Business and WorkSuite CMS here for its customers and manages them
+  (start, stop, restart, redeploy, upgrade, backup, restore, resize, domains,
+  logs, suspend, resume, terminate) without anybody signing in to the panel.
+  - Scoped partner credentials (`php artisan partner:client`), HMAC-signed
+    requests with timestamp and single-use nonce, mandatory `Idempotency-Key`
+    on every POST, per-scope route checks, optional IP pinning.
+  - Each partner customer gets its own organisation owned by a service user
+    with the plain customer `owner` role — no panel login, no staff
+    permissions. The hidden `partner` plan carries the limits; Cloud's
+    subscription entitlements are the real ones.
+  - `worksuite-business` and `worksuite-cms` app templates (partner only:
+    hidden from the customer template picker and refused by `/app/apps`).
+  - Signed status webhooks back to the partner from an outbox
+    (`partner:sync`, `partner:webhooks`, both every minute), retried with
+    backoff and parked after 12 attempts.
+  - **Hosting → Partner provisioning** (`/admin/partners`, platform staff):
+    deployments by state, the partner keys (enable/disable, webhook URL — never
+    their secrets), recent and failed deployments, and webhook delivery
+    failures. Backed by `GET /api/v1/partner-overview` and
+    `PATCH /api/v1/partner-clients/{id}`.
+
+### Fixed
+
+- **A deployment on a shared-pool server in another organisation crashed at
+  the health check.** `AgentCommand::server()` was tenant-scoped, so when the
+  agent reported `container.create` for an app whose organisation does not own
+  the server, the server resolved to null and dispatching
+  `container.healthcheck` threw a TypeError (500 to the agent); the job stayed
+  at "health check" forever. It is now unscoped like `Container::server()`.
+  Any customer app placed on a shared-pool server was affected. (#179)
+- **A customer projects test failed at random.** It checked that `8080` never
+  appears in the canvas JSON, which a random UUID can contain; it now checks a
+  marker that cannot occur in a UUID (#179).
+
+## [1.14.0] — 2026-11-04
+
+### Added
+
+- `scripts/setup-relay.sh` sets up the terminal relay on the panel server in
+  one command (`sudo scripts/setup-relay.sh`, plus `--ssh-port 2222` for SSH
+  access). Running it again is safe: it keeps an existing secret and changes
+  only what is missing. `--check` reports what is set up without changing
+  anything. (#178)
+  - It puts one shared `RELAY_SECRET` in the API's `.env` and in
+    `/etc/dockermgr/relay.env` (mode 0600), and never shows it.
+  - It builds and installs the `dockermgr-relay` binary (amd64 or arm64).
+  - It installs and starts the systemd service.
+  - It writes the nginx upstream and an include snippet for
+    `/relay/terminal/`, then tells you the one `include` line to add to the
+    panel's server block.
+  - It rebuilds the API's config cache and checks that the relay answers.
+- The agent build now also produces an arm64 relay binary. (#178)
+
+### Changed
+
+- The terminal's "relay not set up" and "relay not reachable" messages now
+  point to `scripts/setup-relay.sh`. (#178)
+
+## [1.13.2] — 2026-11-04
+
+### Changed
+
+- Containers list tidied up. (#177)
+  - Names show their app, or their Compose stack and service, underneath.
+  - Images given as a digest are shortened to `sha256:39d0d31dde66` or
+    `repo@4c9b34c113e6`; the full image shows on hover.
+  - State and health share one Status column: a "✓ healthy" mark, an
+    unhealthy badge, and nothing when there is no health check. The separate
+    Health column can still be turned on under Columns.
+  - Ports show as one short tag, such as `18081→18081` or `local 8080→80`,
+    with "+2" for more. IPv4/IPv6 duplicates are dropped and the full list
+    shows on hover.
+  - CPU and memory have small usage bars (memory against its limit when one
+    is set). Stopped containers show "—" instead of "0% · 0 MB".
+
+## [1.13.1] — 2026-11-04
+
+### Changed
+
+- Container side panel tidied up. (#176)
+  - The actions fit on one row: Stop/Start, Restart, Pause and Terminal, with
+    Duplicate and Remove under a "More" (⋯) menu.
+  - The details show as a grid. Limits says "No limit" instead of
+    "— vCPU · —", User says "Image default" when the image sets none, ports
+    show as chips, and uptime appears next to the status.
+- Live logs, in the container panel and everywhere else they appear: (#176)
+  - Each line's timestamp is shown short and dimmed (the full time on hover),
+    so messages get the width.
+  - Long URLs wrap without splitting ordinary words.
+  - Errors and warnings are highlighted.
+  - The view stops following new lines while you scroll back to read, and
+    "Jump to latest" brings it back.
+  - The toolbar is compact: a Live/Paused indicator, a filter box, and pause
+    and download icons.
+  - In the container panel, the log fills the rest of the panel's height.
+
+## [1.13.0] — 2026-11-04
+
+### Added
+
+- **SSH access with PuTTY or any SSH client.** Staff and customers can add or
+  generate SSH keys under Account → SSH keys, then open a shell in their apps
+  and containers. (#175)
+  - Connect with `ssh -p 2222 <container-or-app>@<panel host>`. Use the user
+    name `list` to see what you can open.
+  - Each login is an ordinary terminal session: the same permissions and
+    second-person approvals as the web terminal, a non-root user, the session
+    time limit, an audit entry with the client's address, and a recording.
+  - A generated key is downloaded once in OpenSSH format, and only the public
+    half is kept. The card explains how to turn it into a PuTTY .ppk.
+  - Only interactive shells are offered: no exec, scp, sftp or port
+    forwarding.
+- The terminal relay serves the SSH gateway when `RELAY_SSH_LISTEN` is set
+  (for example `:2222`). Its host key is created on first start and kept in
+  the state directory. Switch the feature on in the API with
+  `SSH_GATEWAY_ENABLED=true`. `SSH_GATEWAY_HOST` and `SSH_GATEWAY_PORT` set
+  what the panel shows. (#175)
+
+### Changed
+
+- Building the agent and relay now needs Go 1.26 or newer, because the SSH
+  library (`golang.org/x/crypto` v0.58.0) requires it. That library version
+  also has the fixes for all of its known SSH server vulnerabilities. (#175)
+
+## [1.12.0] — 2026-11-04
+
+### Added
+
+- Applications → **Git & auto-deploy** tab: set an app up to deploy from Git
+  on its own, in four steps. (#174)
+  - Enter the repository and branch.
+  - Generate a deploy key for the app, then copy the public key into the Git
+    host. The tab says where, for GitHub, GitLab and Bitbucket.
+  - Test the connection. It reads the branch with that key, as the build will.
+  - Copy the webhook URL and secret into the repository. A new secret can be
+    shown once.
+  The tab lists recent webhook deliveries. A "Deploy on push" switch turns
+  automatic deploys on or off. Saving a repository on an app that ran a fixed
+  image makes it build from the repository.
+
+### Changed
+
+- Pushes still deploy staff apps by default, but the new "Deploy on push"
+  switch can now turn that off per app. (#174)
+- The repository check accepts `ssh://` addresses, and with a deploy key it
+  reports when the repository refused the key. (#174)
+
+## [1.11.2] — 2026-11-04
+
+### Fixed
+
+- Containers: search now also finds a container by its app, its Compose stack
+  or service, its server, its container ID or a port. Before, it matched only
+  the container's own name and image, so searching for an app or stack found
+  nothing when Docker or Compose had named the container. (#173)
+- Containers: the list loads up to 200 containers instead of 100, so search
+  and filters see all of them on larger servers. (#173)
+- Container terminal: opening one now first checks that the terminal relay
+  is set up (`RELAY_SECRET`) and running (`RELAY_HEALTH_URL`, by default
+  `http://127.0.0.1:8090/relay/healthz`). If not, it says which, and how to
+  fix it. Before, the browser only reported that the connection failed.
+  (#173)
+- Container terminal: when the browser cannot open the connection, the
+  message names the address it tried and explains that the web server must
+  forward `/relay/` to the relay as a WebSocket. A connection that drops
+  later points at the agent. (#173)
+- Container terminal: images without the configured shell user (`app`), such
+  as WordPress and most databases, now open a shell instead of failing. The
+  agent tries the container's own non-root user, then `www-data`, `node` and
+  `nobody`, and says which one it used. It never uses root. (#173)
+
+## [1.11.1] — 2026-11-04
+
+### Fixed
+
+- Adding a passkey failed with "The given data was invalid" on panels
+  served from their own domain. The server accepted passkeys only from the
+  addresses in `WEBAUTHN_ORIGINS` or `CORS_ALLOWED_ORIGINS`, which default to
+  the localhost development server. The panel's own address (`APP_URL`, or
+  `PANEL_URL` when set) is now always allowed, for adding passkeys and for
+  signing in with them. (#172)
+- When a passkey is rejected, the message now says why instead of "The given
+  data was invalid", and the reason is written to the log. (#172)
+
+## [1.11.0] — 2026-11-04
+
+### Added
+
+- Admin → Projects: a Show canvas button on each project draws all of the
+  project's apps, in every environment, with the connections found in their
+  variables. There is an environment filter, and staff can drag apps to
+  arrange them; the layout is saved. Open app goes to the admin app page.
+  Connecting apps and redeploying stay on the customer's canvas. (#171)
+
+### Changed
+
+- The staff and customer canvases now share one way of finding connections
+  and saving layouts. Connections are read with one query instead of one per
+  app. (#171)
+
+## [1.10.0] — 2026-11-04
+
+### Added
+
+- Kubernetes: a Pods button on each deployment lists its pods, with
+  readiness, restarts, the waiting reason (such as CrashLoopBackOff) and the
+  node. Logs opens the last 300 lines of a pod's container, including from
+  before its last restart. (#170)
+- Kubernetes: a domains (ingresses) section lists each host, the service it
+  points to, its address and whether it has HTTPS. Staff can add or delete a
+  domain for a service. (#170)
+- Kubernetes: when cert-manager is installed, a domain can get an HTTPS
+  certificate from one of the cluster's issuers (such as Let's Encrypt),
+  which cert-manager then renews on its own. (#170)
+
+### Changed
+
+- Kubernetes: the cluster page still loads when the token is not allowed to
+  read ingresses or cert-manager; those sections are then hidden. (#170)
+
+## [1.9.0] — 2026-11-04
+
+### Added
+
+- Projects → Environments tab for customers. They can add Development, Staging
+  or Production environments (up to 5 per project), either empty or as a copy
+  of another one's apps and variables. Copies are not deployed until the
+  customer deploys them. Each environment can follow a Git branch. (#169)
+- Customers can promote one environment to another. This deploys the image
+  running in the source to the matching apps in the target, which keep their
+  own variables; nothing is rebuilt. (#169)
+- Customers can delete an empty environment. A project always keeps at least
+  one. (#169)
+
+## [1.8.0] — 2026-11-04
+
+### Added
+
+- Project canvas: drag apps to arrange them; the layout is saved for the
+  project, with a Reset layout button. (#168)
+- Project canvas: connect two apps from the side panel. This gives the
+  calling app a variable with the other app's private address (for example
+  `API_URL=http://api:8080`). Connections can be removed, which deletes that
+  variable. Redeploy the app to apply either change. (#168)
+- Project canvas: filter by environment (Production, Staging, …) when a
+  project has more than one. (#168)
+
+## [1.7.1] — 2026-11-04
+
+### Changed
+
+- Website: the Changelog page now shows the real release notes from this
+  changelog, and the made-up customer logos, stats, team and blog posts are
+  gone (the Blog says posts are coming soon). Add real ones in
+  `web/src/site/content.ts`. (#167)
+- Website: Legal now has full draft texts for Privacy, Acceptable Use, Data
+  Processing, SLA and Security, marked as drafts until a lawyer reviews them. (#167)
+
+## [1.7.0] — 2026-11-04
+
+### Added
+
+- A public marketing website at the panel's address: Home, Pricing (monthly or
+  yearly prices, usage rates, a bill estimate and FAQ), Templates (search and
+  categories), Docs, Changelog, Blog, About, Contact sales and Legal, with a
+  light and dark theme. Signed-in visitors see a Dashboard button. Some copy
+  (customer logos, stats, team, blog and changelog samples) is placeholder
+  text kept in `web/src/site/content.ts`. (#166)
+- Contact sales form: messages are saved, staff get a "New sales lead" email,
+  and staff can read and close them under Admin → Sales leads. The form is
+  rate-limited and uses the captcha and a hidden spam trap. (#166)
+
+### Changed
+
+- Opening `/` now shows the website instead of jumping straight to sign in. (#166)
+
+## [1.6.0] — 2026-11-04
+
+### Added
+
+- **Swarm secrets, volumes and deploying from an app** — on the Cluster page:
+  - Create and remove Swarm secrets. The value goes into the cluster's own
+    encrypted store, is wiped from the panel's command record once the agent
+    has answered, and is never shown again. Attach secrets to a service; each
+    is mounted read-only at `/run/secrets/<name>`.
+  - Mount a named volume into a service (named volumes only, never a bind
+    mount of the host).
+  - "Deploy from an app": pick an app that builds from Git and pushes to a
+    registry, and its latest built image is deployed as a Swarm service.
+
+## [1.5.0] — 2026-11-04
+
+### Added
+
+- **Deploy apps to a Swarm cluster** — the Cluster page can deploy an image
+  as a replicated service (replicas, environment, a published port, placement
+  constraints, memory/CPU limits), roll a new image out, and remove a service.
+  Updates replace one replica at a time, start the new one before stopping the
+  old, and roll back automatically if it fails to come up. Services run with
+  all capabilities dropped and no privilege escalation, like single containers.
+  The page refreshes the cluster after each change.
+
+## [1.4.0] — 2026-11-04
+
+### Added
+
+- **Kubernetes** — connect existing clusters under Servers → Kubernetes, by
+  pasting a kubeconfig or an API address with a service-account token (and the
+  cluster CA). The panel checks the connection, then shows nodes (ready, roles,
+  capacity), namespaces and deployments (ready/desired replicas), and can
+  scale, restart (the same pod-template annotation `kubectl rollout restart`
+  uses) and delete a deployment, or deploy an image as a Deployment with an
+  optional ClusterIP Service. Tokens are stored encrypted and never returned.
+  API addresses must be https; private networks are allowed, loopback,
+  link-local and metadata addresses are not. Client-certificate and exec-plugin
+  kubeconfigs aren't supported yet.
+
+### Changed
+
+- `symfony/yaml` is now a direct API dependency (it parses kubeconfigs).
+
+## [1.3.0] — 2026-11-03
+
+### Added
+
+- **Docker Swarm cluster** — a Cluster page under Servers: create a swarm on a
+  manager server, join servers to it (over their private network address when
+  they have one), see nodes with their tasks and labels and services with
+  running/desired replicas, drain or reactivate a node, scale a service, and
+  remove nodes or the cluster. Everything runs through the agent on the
+  servers' own Docker Engine API (new `swarm.*` commands); join tokens are
+  stored encrypted and never returned by the API.
+
+## [1.2.0] — 2026-11-03
+
 ### Added
 
 - **Dynamic customer groups, and the discount a group carries reaching the
@@ -127,6 +1711,11 @@ Dates are the dates the work landed on `main`.
 
 ### Fixed
 
+- The customer dashboard's breakdowns no longer build SQL from a column name:
+  the column is whitelisted and selected through the query builder.
+- Losing the race to create an environment network no longer fails on
+  PostgreSQL: the insert runs in a savepoint, so the lookup that recovers the
+  winner's row isn't refused by an aborted transaction.
 - **A customer's package and owner were hidden from the admin panel by the
   reader's own tenant scope.** `Organization::subscription()` and
   `memberships()` carried the organisation scope, so every customer but the
@@ -308,6 +1897,10 @@ Dates are the dates the work landed on `main`.
     tile names the total alongside the root figure once a host has more than
     one filesystem.
 
+## [1.1.0] — 2026-11-01
+
+### Added
+
 - **Firewall** (FW-001, FW-002) — a new section at `/admin/firewall` with five
   tabs: rate limits, challenges, country block, reCAPTCHA and events.
   - `firewall_rules`, `firewall_countries`, `firewall_protected_paths` and
@@ -350,6 +1943,36 @@ Dates are the dates the work landed on `main`.
 - **Design system**: spacing, radius, elevation, z-index and motion tokens;
   `.btn-ghost` and `.btn-group`; `Card` gained a subtitle.
 
+- **Billing** (#143, #144) — customers pay by card (Stripe) or PayPal; cancel
+  a subscription; refunds and credit notes (`InvoiceService::refund`); dunning
+  with retries (`billing:dunning`).
+- **Servers** (#145) — drain a server (move its residents away), a delete
+  guard while it still runs workloads, and revoking an agent by name.
+- **Notifications** (#146) — signed webhooks (`X-DMP-Signature`, HMAC over
+  timestamp and body), real delivery failures, and per-channel health.
+- **Customer projects** (#147, #150) — group apps into coloured projects; a
+  project canvas showing apps as connected cards (linked when one app's
+  variables name another as a host), with monthly cost and environment badges.
+- **AI & MCP** (#148, #152, #153) — an MCP server over the customer's apps with
+  read and change tools; an AI level per account (read-only, ask before
+  changes, autonomous) with approvals and an activity log; scoped MCP tokens;
+  OAuth sign-in for MCP clients (discovery, dynamic registration, PKCE,
+  rotating refresh tokens); a built-in assistant on the Claude API
+  (`claude-opus-5-5`) that uses the same tools and approvals and streams its
+  replies; an admin AI & MCP page.
+- **Customer VPS** (#149) — container servers with root access under the
+  Sysbox runtime on servers with the `vps` role; KVM plans listed as coming
+  soon.
+- **Git sources** (#151) — ed25519 deploy keys for SSH repositories; GitHub,
+  GitLab, Gitea and Bitbucket connections (token, or OAuth sign-in for GitHub
+  and GitLab); private repositories for customers; a webhook delivery log.
+- **Monitoring, backups and audit** (#140, #142) — alerts, cleanup, audit
+  export, audit filters and an integrity check.
+- **Versioning** — a root `VERSION` file is the single source of the release
+  number (API `auth/config`, `web/package.json`, the agent build), with
+  `scripts/release.sh` to bump it and date this changelog, and a test that
+  keeps them in step.
+
 ### Changed
 
 - `Select` is now a Headless UI Listbox and `Icon` maps onto Heroicons, from
@@ -364,6 +1987,11 @@ Dates are the dates the work landed on `main`.
 
 ### Fixed
 
+- Duplicate Stripe subscriptions on SQLite (a `LIKE` match) (#144).
+- A connection's Git token is only ever sent to that provider's host, and
+  repository paths with `.` or `..` segments are rejected (#151).
+- Tests that depended on timing or row order (`DnsZoneTest`,
+  `FileManagerTest`) now freeze the clock or order explicitly.
 - **Public pages could take every managed domain down to a 404 on an ingress
   with no Traefik docker provider.** `PublicPagesService` referenced the pages
   container as `ws-pages@docker` and started it with no network, so it landed on
@@ -490,6 +2118,9 @@ Dates are the dates the work landed on `main`.
 
 ### Security
 
+- The assistant's stored history is encrypted JSON, not `serialize()`; MCP
+  tokens cannot approve OAuth clients for themselves; a reused OAuth code or
+  rotated refresh token revokes its whole family (#152, #153).
 - Challenge and SMTP secrets are encrypted at rest and never returned by the
   API; only a `*_set` boolean is exposed.
 - Firewall rules whose action the proxy cannot enforce are reported as such in

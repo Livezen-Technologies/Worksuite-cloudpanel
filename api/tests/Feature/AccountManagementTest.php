@@ -102,7 +102,7 @@ class AccountManagementTest extends TestCase
 
         // Someone who already has an account just joins.
         [$existing] = $this->org();
-        $invite = $this->api($token)->postJson('/api/v1/users/invite', ['email' => $existing->email, 'role' => 'viewer'])->assertCreated()->json('data.invite_url');
+        $invite = $this->api($token)->postJson('/api/v1/users/invite', ['email' => $existing->email, 'role' => 'billing'])->assertCreated()->json('data.invite_url');
         $this->getJson('/api/v1/auth/invite/'.basename($invite))->assertJsonPath('data.has_account', true);
         $this->postJson('/api/v1/auth/invite/'.basename($invite), ['name' => 'x', 'password' => 'hijack-password', 'password_confirmation' => 'hijack-password'])->assertOk();
         $this->assertTrue(Hash::check('password', $existing->fresh()->password));

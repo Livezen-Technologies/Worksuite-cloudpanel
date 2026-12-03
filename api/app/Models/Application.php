@@ -26,6 +26,12 @@ class Application extends Model
             'purge_after' => 'datetime',
             'scaling' => 'array',
             'replicas' => 'integer',
+            'public_access' => 'boolean',
+            'locked_at' => 'datetime',
+            'maintenance_until' => 'datetime',
+            'maintenance_scheduled_start' => 'datetime',
+            'maintenance_scheduled_end' => 'datetime',
+            'maintenance_auto_locked' => 'boolean',
         ];
     }
 
@@ -36,6 +42,8 @@ class Application extends Model
     public function server() { return $this->belongsTo(Server::class)->withoutGlobalScope('organization'); }
     public function envVars() { return $this->hasMany(EnvVar::class); }
     public function environmentModel() { return $this->belongsTo(Environment::class, 'environment_id'); }
+
+    public function project() { return $this->belongsTo(Project::class)->withoutGlobalScope('organization'); }
     public function releases() { return $this->hasMany(Release::class)->orderByDesc('version'); }
     public function deployments() { return $this->hasMany(Deployment::class)->latest(); }
     public function domains() { return $this->hasMany(Domain::class); }

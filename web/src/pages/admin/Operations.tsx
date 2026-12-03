@@ -18,6 +18,8 @@ import { useToast } from '../../components/Toasts'
 import { backupDownloadUrl } from '../../lib/download'
 import Select from '../../components/Select'
 import { Icon } from '../../components/Icon'
+import { BackupStoragePool } from './BackupStoragePool'
+import { BackupLogs } from './BackupLogs'
 
 const REMOTE = ['s3', 'b2', 'r2', 'gdrive', 'sftp']
 const S3_LIKE = ['s3', 'b2', 'r2']
@@ -103,7 +105,7 @@ const RESTORE_BLANK: R = { scope: 'everything', mode: 'replace', fresh_backup: t
 
 /** BKM-001..009: the Backup manager — Policies, Snapshots, Restore, Destinations, Restore tests. */
 export function Backups() {
-  const [tab, setTab] = useState<'policies' | 'snapshots' | 'restore' | 'destinations' | 'tests'>('policies')
+  const [tab, setTab] = useState<'policies' | 'snapshots' | 'restore' | 'destinations' | 'pool' | 'logs' | 'tests'>('policies')
   const [target, setTarget] = useState('')
   const policies = useList<R>('/backup-policies')
   const summary = useOne<R>('/backups/summary', undefined, { refetchInterval: 30000 })
@@ -125,7 +127,7 @@ export function Backups() {
   const [del, setDel] = useState<R | null>(null)
   const days = useMemo(() => last14(jobs.rows), [jobs.rows])
   const s = summary.item ?? {}
-  const restorable = artifacts.rows.filter((a) => a.snapshot_id)
+  const restorable = artifacts.rows.filter((a) => a.snapshot_id && policies.rows.find((p) => p.id === a.backup_policy_id)?.method !== 'external')
   const targets = useMemo(() => {
     const seen = new Map<string, string>()
     for (const p of policies.rows) seen.set(String(p.target_id), `${p.name} (${p.target_type})`)
@@ -135,6 +137,7 @@ export function Backups() {
   const isDump = !!artifact?.dump_engine
   const wizardOk = !(opts.mode === 'side_by_side' && isDump)
   const newPolicy = () => setEdit({ schedule: '0 3 * * *', destination: 'local', retention_days: 14, target_type: 'volume', check_subset: '5%', restore_test_schedule: '0 4 * * 0' })
+  const isExternal = (a: R) => policies.rows.find((p) => p.id === a.backup_policy_id)?.method === 'external'
   const destOf = (a: R) => String(policies.rows.find((p) => p.id === a.backup_policy_id)?.destination ?? 'local')
   const snapFilter = (
     <Select className="input !w-auto" aria-label="Filter snapshots by target" value={target} onChange={(e) => setTarget(e.target.value)}>
@@ -152,8 +155,9 @@ export function Backups() {
       <span className="min-w-[70px] tabular-nums">{fmtMb(num(r.size_mb))}</span>
       <span title={r.verify_message ?? undefined}><Badge tone={r.verified ? 'g' : 'y'}>{r.verified ? 'verified' : 'unverified'}</Badge></span>
       <span className="flex gap-2 ml-auto">
+        {isExternal(r) ? <span className="text-xs text-muted font-mono truncate max-w-[260px]" title={r.repository}>{r.repository}</span> : <>
         <button type="button" className="btn btn-sm" disabled={preparing === r.id} onClick={() => download(r)}>{preparing === r.id ? 'Preparing…' : 'Download'}</button>
-        {r.snapshot_id ? <button type="button" className="btn btn-sm btn-primary" onClick={() => openRestore(r)}>Restore</button> : null}
+        {r.snapshot_id ? <button type="button" className="btn btn-sm btn-primary" onClick={() => openRestore(r)}>Restore</button> : null}</>}
       </span>
     </li>
   )
@@ -176,7 +180,7 @@ export function Backups() {
       </div>
       <Tabs value={tab} onChange={setTab} label="Backup manager sections" tabs={[
         { id: 'policies', label: 'Policies' }, { id: 'snapshots', label: 'Snapshots' }, { id: 'restore', label: 'Restore' },
-        { id: 'destinations', label: 'Destinations' }, { id: 'tests', label: 'Restore tests' },
+        { id: 'destinations', label: 'Destinations' }, { id: 'pool', label: 'Storage pool' }, { id: 'logs', label: 'Logs & alerts' }, { id: 'tests', label: 'Restore tests' },
       ]} />
 
       {tab === 'policies' && <div className="flex flex-col gap-4">
@@ -193,7 +197,7 @@ export function Backups() {
               ]}
             columns={[
               { key: 'name', header: 'Target', render: (r) => <span><span className="block font-semibold">{r.name}</span><span className="block text-xs text-muted">{TARGET_KIND[String(r.target_type)] ?? r.target_type}<span className="font-mono"> · {String(r.target_id ?? '').slice(0, 12)}</span></span></span> },
-              { key: 'target_type', header: 'Method', render: (r) => <span className="text-muted">{METHOD[String(r.target_type)] ?? 'Restic snapshot'}</span> },
+              { key: 'target_type', header: 'Method', render: (r) => <span className="text-muted">{r.method === 'external' ? 'External job' : (METHOD[String(r.target_type)] ?? 'Restic snapshot')}</span> },
               { key: 'schedule', header: 'Schedule', render: (r) => <span><span className="block font-mono text-xs">{r.schedule}</span>{r.next_run_at && r.enabled !== false && <span className="block text-xs text-muted mt-1">next {new Date(String(r.next_run_at)).toLocaleString()}</span>}</span> },
               { key: 'destination', header: 'Destination', render: (r) => <span className="text-muted">{DEST_LABEL[String(r.destination)] ?? r.destination}{r.object_lock_days ? <> <Badge tone="b">locked {r.object_lock_days} d</Badge></> : null}</span> },
               { key: 'retention', header: 'Retention', value: (r) => (r.keep_daily || r.keep_weekly || r.keep_monthly) ? [r.keep_daily && `${r.keep_daily}d`, r.keep_weekly && `${r.keep_weekly}w`, r.keep_monthly && `${r.keep_monthly}m`].filter(Boolean).join(' · ') : `${r.retention_days} days` },
@@ -253,6 +257,10 @@ export function Backups() {
               </section>)
           })}
         </div>)}
+
+      {tab === 'pool' && <BackupStoragePool />}
+
+      {tab === 'logs' && <BackupLogs policyName={policyName} />}
 
       {tab === 'tests' && <Card pad={false}>
         {artifacts.isLoading ? <p className="px-5 py-4 m-0 text-sm text-muted">Loading…</p>
@@ -491,7 +499,15 @@ export function Monitoring() {
 export function Logs() {
   const serverName = useServerName()
   const [tab, setTab] = useState<'logs' | 'term' | 'audit'>('logs')
-  const containers = useList<Container>('/containers')
+  // Project → application → container: the project narrows on the server (a fleet has more
+  // containers than one page holds); the application narrows what that project returned.
+  const [pid, setPid] = useState('')
+  const [aid, setAid] = useState('')
+  const projects = useList<R>(tab === 'audit' ? null : '/projects', { per_page: 200 })
+  const containers = useList<Container>('/containers', { per_page: 200, ...(pid ? { project_id: pid } : {}) })
+  const apps = [...new Map(containers.rows.filter((x) => x.application_id).map((x) => [x.application_id as string, x.application_name ?? 'Application'])).entries()]
+    .sort((a, b) => a[1].localeCompare(b[1]))
+  const shown = containers.rows.filter((x) => !aid || (aid === '-' ? !x.application_id : x.application_id === aid))
   const [cid, setCid] = useState('')
   const [term, setTerm] = useState(false)
   // Filters run on the server, so older entries are reachable and Export gets exactly what is shown.
@@ -499,7 +515,7 @@ export function Logs() {
   const auditQuery = Object.fromEntries(Object.entries(af).filter(([, v]) => v)) as Record<string, string>
   const audit = useList<R>(tab === 'audit' ? '/audit-logs' : null, { per_page: 200, ...auditQuery })
   const facets = useOne<R>(tab === 'audit' ? '/audit-logs/facets' : null)
-  const c = containers.rows.find((x) => x.id === cid) ?? containers.rows.find((x) => x.state === 'running')
+  const c = shown.find((x) => x.id === cid) ?? shown.find((x) => x.state === 'running') ?? shown[0]
   const toast = useToast()
   const [exporting, setExporting] = useState(false)
   const [integrity, setIntegrity] = useState<{ valid: boolean; checked: number; broken_at: number | null } | null>(null)
@@ -513,7 +529,20 @@ export function Logs() {
     setExporting(true)
     try { await downloadFile('/audit-logs/export', auditQuery, 'audit-log.csv') } catch (e) { toast.error(e, 'Could not export the audit log') } finally { setExporting(false) }
   }
-  const picker = <Select className="input !w-auto" aria-label="Container" value={c?.id ?? ''} onChange={(e) => setCid(e.target.value)}>{containers.rows.map((x) => <option key={x.id} value={x.id}>{x.name} · {serverName(x as unknown as R)}</option>)}</Select>
+  const picker = (
+    <div className="flex flex-wrap gap-2">
+      <Select className="input !w-auto" aria-label="Project" value={pid} onChange={(e) => { setPid(e.target.value); setAid(''); setCid('') }}>
+        <option value="">All projects</option>{projects.rows.map((p) => <option key={String(p.id)} value={String(p.id)}>{String(p.name)}</option>)}
+      </Select>
+      <Select className="input !w-auto" aria-label="Application" value={aid} onChange={(e) => { setAid(e.target.value); setCid('') }}>
+        <option value="">All applications</option>{apps.map(([id, name]) => <option key={id} value={id}>{name}</option>)}<option value="-">No application</option>
+      </Select>
+      <Select className="input !w-auto" aria-label="Container" value={c?.id ?? ''} onChange={(e) => setCid(e.target.value)}>
+        {shown.length === 0 && <option value="">No containers</option>}
+        {shown.map((x) => <option key={x.id} value={x.id}>{x.name} · {serverName(x as unknown as R)}</option>)}
+      </Select>
+    </div>
+  )
   return (
     <>
       <PageHeader title="Logs & Terminal" subtitle="Live log streams, audited exec sessions and the audit trail" />

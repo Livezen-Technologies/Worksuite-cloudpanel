@@ -46,7 +46,9 @@ class InviteController extends Controller
     private function membership(string $token): Membership
     {
         $m = Membership::withoutGlobalScope('organization')->with('user')->where('invite_token_hash', hash('sha256', $token))->first();
-        if (! $m || ! $m->user || $m->updated_at?->lt(now()->subDays(14))) {
+        // D9: the explicit expiry decides; a role change or any other update no longer extends the link.
+        $expires = $m?->invite_expires_at ? \Illuminate\Support\Carbon::parse($m->invite_expires_at) : $m?->updated_at?->copy()->addDays(14);
+        if (! $m || ! $m->user || ! $expires || $expires->lte(now())) {
             throw ApiException::validation(['token' => ['This invitation is not valid or has expired. Ask for a new one.']]);
         }
 

@@ -61,8 +61,17 @@ class CrowdSecConfigService
             // Branded pages from Public pages (bot check), pushed with proxy.config.
             'banHTMLFilePath' => rtrim((string) config('platform.crowdsec.pages_dir'), '/').'/dmp-ban.html',
         ];
-        if (config('platform.crowdsec.trusted_proxies')) {
-            $bouncer['forwardedHeadersTrustedIPs'] = array_values(config('platform.crowdsec.trusted_proxies'));
+        $trusted = array_values((array) config('platform.crowdsec.trusted_proxies'));
+        if (config('platform.crowdsec.trust_cloudflare')) {
+            // CF-PROXY: behind a customer's Cloudflare proxy the TCP peer is a Cloudflare edge, so a
+            // ban would hit a whole Cloudflare PoP and a real attacker never. Take the visitor from
+            // CF-Connecting-IP, but only when the peer is inside Cloudflare's published ranges: from
+            // anyone else the header is ignored, so it cannot be forged to dodge a ban.
+            $trusted = array_values(array_unique(array_merge($trusted, \App\Support\CloudflareIps::all())));
+            $bouncer['forwardedHeadersCustomName'] = 'CF-Connecting-IP';
+        }
+        if ($trusted) {
+            $bouncer['forwardedHeadersTrustedIPs'] = $trusted;
         }
         $secret = $this->captchaSecret($fw);
         if (($fw['site_key'] ?? '') !== '' && $secret) {
@@ -94,7 +103,12 @@ class CrowdSecConfigService
 
         foreach ($hostsByOrg as $orgId => $orgHosts) {
             foreach (FirewallRule::allTenants()->where('organization_id', $orgId)->where('enabled', true)->whereIn('action', ['block', 'challenge', 'recaptcha', 'log'])->get() as $rule) {
-                $hosts = $rule->domain_id ? $this->hosts($domains->where('id', $rule->domain_id)) : $orgHosts;
+                $hosts = match (true) {
+                    (bool) $rule->domain_id => $this->hosts($domains->where('id', $rule->domain_id)),
+                    (bool) $rule->application_id => $this->hosts($domains->where('application_id', $rule->application_id)),
+                    (bool) $rule->project_id => $this->hosts($domains->whereIn('application_id', \App\Models\Application::allTenants()->where('project_id', $rule->project_id)->pluck('id'))),
+                    default => $orgHosts,
+                };
                 if (! $hosts) {
                     continue;
                 }
@@ -112,7 +126,7 @@ class CrowdSecConfigService
                     'labels' => ['service' => 'http', 'type' => 'dmp_firewall', 'remediation' => $rule->action !== 'log'],
                 ]);
                 match ($rule->action) {
-                    'block' => $bans[] = $name,
+                    'block' => $bans[$name] = (int) ($rule->block_minutes ?: config('platform.crowdsec.ban_minutes')),
                     'challenge', 'recaptcha' => $captchas[] = $name,
                     default => null,
                 };
@@ -127,6 +141,12 @@ class CrowdSecConfigService
                     continue;
                 }
                 $list = $this->list($codes->pluck('code')->map(fn ($c) => strtoupper($c))->unique()->values()->all());
+                if ($state === 'allow') {
+                    // Always allowed countries: never banned by any scenario on these hosts.
+                    $allowed[] = 'evt.Meta.target_fqdn in '.$this->list($hosts).' && evt.Enriched.IsoCode in '.$list;
+
+                    continue;
+                }
                 $country = $mode === 'allow' && $state === 'block'
                     ? "evt.Enriched.IsoCode != '' && !(evt.Enriched.IsoCode in {$list})"
                     : "evt.Enriched.IsoCode in {$list}";
@@ -139,6 +159,39 @@ class CrowdSecConfigService
                     'groupby' => 'evt.Meta.source_ip',
                     'blackhole' => '1m',
                     'labels' => ['service' => 'http', 'type' => 'dmp_country', 'remediation' => true],
+                ]);
+                $state === 'block' ? $bans[] = $name : $captchas[] = $name;
+            }
+
+            // ISP (autonomous system) rules, from CrowdSec's GeoLite2 ASN enrichment.
+            $ispScope = fn ($i) => $i->domain_id ? 'd'.$i->domain_id : ($i->application_id ? 'a'.$i->application_id : ($i->project_id ? 'p'.$i->project_id : '*'));
+            foreach (\App\Models\FirewallIsp::allTenants()->where('organization_id', $orgId)->get()->groupBy(fn ($i) => $i->state.'|'.$ispScope($i)) as $key => $isps) {
+                [$state, $scope] = explode('|', $key);
+                $sid = $scope === '*' ? '*' : substr($scope, 1);
+                $hosts = match ($scope[0]) {
+                    '*' => $orgHosts,
+                    'd' => $this->hosts($domains->where('id', $sid)),
+                    'a' => $this->hosts($domains->where('application_id', $sid)),
+                    'p' => $this->hosts($domains->whereIn('application_id', \App\Models\Application::allTenants()->where('project_id', $sid)->pluck('id'))),
+                };
+                if (! $hosts) {
+                    continue;
+                }
+                $asns = $this->list($isps->pluck('asn')->map(fn ($a) => (string) $a)->unique()->values()->all());
+                if ($state === 'allow') {
+                    $allowed[] = 'evt.Meta.target_fqdn in '.$this->list($hosts).' && evt.Enriched.ASNNumber in '.$asns;
+
+                    continue;
+                }
+                $name = 'dmp/isp-'.$orgId.'-'.$state.($scope === '*' ? '' : '-'.$this->short($sid));
+                $scenarios['dmp-isp-'.$this->short($orgId).'-'.$state.($scope === '*' ? '' : '-'.$this->short($sid)).'.yaml'] = $this->yaml([
+                    'type' => 'trigger',
+                    'name' => $name,
+                    'description' => 'ISP policy ('.$state.')',
+                    'filter' => $this->filter($hosts, ['*'], []).' && evt.Enriched.ASNNumber in '.$asns,
+                    'groupby' => 'evt.Meta.source_ip',
+                    'blackhole' => '1m',
+                    'labels' => ['service' => 'http', 'type' => 'dmp_isp', 'remediation' => true],
                 ]);
                 $state === 'block' ? $bans[] = $name : $captchas[] = $name;
             }
@@ -163,9 +216,16 @@ class CrowdSecConfigService
 
             // FW-011. Expired entries are left out; firewall:expire-ips deletes them and re-renders.
             $lists = FirewallIpList::allTenants()->where('organization_id', $orgId)->active()->get();
-            foreach ($lists->groupBy(fn ($e) => $e->list.'|'.($e->domain_id ?? '*')) as $key => $entries) {
-                [$list, $domainId] = explode('|', $key);
-                $hosts = $domainId === '*' ? $orgHosts : $this->hosts($domains->where('id', $domainId));
+            $scopeKey = fn ($e) => $e->domain_id ? 'd'.$e->domain_id : ($e->application_id ? 'a'.$e->application_id : ($e->project_id ? 'p'.$e->project_id : '*'));
+            foreach ($lists->groupBy(fn ($e) => $e->list.'|'.$scopeKey($e)) as $key => $entries) {
+                [$list, $scope] = explode('|', $key);
+                $domainId = $scope === '*' ? '*' : substr($scope, 1);
+                $hosts = match ($scope[0]) {
+                    '*' => $orgHosts,
+                    'd' => $this->hosts($domains->where('id', $domainId)),
+                    'a' => $this->hosts($domains->where('application_id', $domainId)),
+                    'p' => $this->hosts($domains->whereIn('application_id', \App\Models\Application::allTenants()->where('project_id', $domainId)->pluck('id'))),
+                };
                 if (! $hosts) {
                     continue;
                 }
@@ -237,9 +297,15 @@ class CrowdSecConfigService
             $docs[] = ['name' => 'dmp_captcha', 'filters' => ['Alert.Remediation == true && Alert.GetScope() == "Ip" && Alert.GetScenario() in '.$this->list($captchas)],
                 'decisions' => [['type' => 'captcha', 'duration' => $ban]], 'on_success' => 'break'];
         }
-        if ($bans) {
-            $docs[] = ['name' => 'dmp_ban', 'filters' => ['Alert.Remediation == true && Alert.GetScope() == "Ip" && Alert.GetScenario() in '.$this->list($bans)],
-                'decisions' => [['type' => 'ban', 'duration' => $ban]], 'on_success' => 'break'];
+        // One ban profile per block duration; plain lists (older callers) use the platform default.
+        $byLength = [];
+        foreach ($bans as $k => $v) {
+            is_int($k) ? $byLength[(int) config('platform.crowdsec.ban_minutes')][] = $v : $byLength[(int) $v][] = $k;
+        }
+        ksort($byLength);
+        foreach ($byLength as $minutes => $names) {
+            $docs[] = ['name' => count($byLength) === 1 ? 'dmp_ban' : 'dmp_ban_'.$minutes.'m', 'filters' => ['Alert.Remediation == true && Alert.GetScope() == "Ip" && Alert.GetScenario() in '.$this->list($names)],
+                'decisions' => [['type' => 'ban', 'duration' => $minutes.'m']], 'on_success' => 'break'];
         }
         $docs[] = ['name' => 'default_ip_remediation', 'filters' => ['Alert.Remediation == true && Alert.GetScope() == "Ip"'],
             'decisions' => [['type' => 'ban', 'duration' => '4h']], 'on_success' => 'break'];

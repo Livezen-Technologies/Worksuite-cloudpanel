@@ -108,6 +108,8 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: npm ci
+      - name: Shared WorkSuite shell (no app-local header, sidebar, launcher or icon set)
+        run: npm run check:shell
       - name: Typecheck and build
         run: npm run build
       - run: npm test

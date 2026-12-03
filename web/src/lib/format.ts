@@ -49,3 +49,9 @@ export function validateAppName(name: string): string | null {
   if (n.includes('--')) return 'Do not use two hyphens in a row.'
   return null
 }
+
+/** "exit 0", "exit 137 · OOM killed", or null when the agent did not report it. */
+export function exitText(c: { exit_code?: number | null; oom_killed?: boolean | null }): string | null {
+  if (c.exit_code == null && !c.oom_killed) return null
+  return [c.exit_code != null ? `exit ${c.exit_code}` : null, c.oom_killed ? 'OOM killed' : null].filter(Boolean).join(' · ')
+}

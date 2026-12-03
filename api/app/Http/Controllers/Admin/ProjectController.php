@@ -18,8 +18,10 @@ class ProjectController extends Controller
     private function present(Project $p): array
     {
         return [
-            'id' => $p->id, 'name' => $p->name, 'description' => $p->description,
+            'id' => $p->id, 'name' => $p->name, 'description' => $p->description, 'tags' => array_values((array) ($p->tags ?? [])),
             'webhook_url' => url("/api/v1/hooks/git/{$p->id}"), 'preview_environment_id' => $p->preview_environment_id, 'preview_comments' => (bool) $p->preview_comment_secret_id,
+            // Who owns it, so the list can show projects handed over to a customer.
+            'organization' => ($o = \App\Models\Organization::query()->withoutGlobalScopes()->find($p->organization_id)) ? ['id' => $o->id, 'name' => $o->name] : null,
             'environments' => Environment::where('project_id', $p->id)->orderByRaw("case kind when 'production' then 0 when 'staging' then 1 else 2 end")->orderBy('name')->get()
                 ->map(fn ($e) => $this->envs->present($e))->values(),
         ];
@@ -53,9 +55,61 @@ class ProjectController extends Controller
         return $this->data($this->present($project) + ['webhook_secret' => $project->webhook_secret], 201);
     }
 
+    /** Moves an existing application into this project (its environment moves with it). */
+    public function assign(Request $request, string $id)
+    {
+        $project = Project::findOrFail($id);
+        $v = $request->validate(['app_id' => 'required|uuid']);
+        $app = \App\Models\Application::findOrFail($v['app_id']);
+        $env = $this->envs->environmentFor($project->id, $app->environment ?: 'production');
+        $app->update(['project_id' => $project->id, 'environment_id' => $env->id, 'environment' => $env->kind]);
+        app(\App\Services\AuditLogger::class)->log('project.app.assign', 'projects', $project->id, ['application' => $app->name]);
+
+        return $this->data(['id' => $app->id, 'project_id' => $project->id]);
+    }
+
     public function show(string $id)
     {
         return $this->data($this->present(Project::findOrFail($id)));
+    }
+
+    /** Every app in the project, whichever environment it sits in. */
+    private function canvasApps(Project $p)
+    {
+        $envs = \App\Models\Environment::where('project_id', $p->id)->pluck('id');
+
+        return \App\Models\Application::where(fn ($q) => $q->where('project_id', $p->id)->orWhereIn('environment_id', $envs))->orderBy('name')->get();
+    }
+
+    /** PRJ: the project's apps as a graph, as customers see theirs. */
+    public function canvas(string $id, \App\Services\ProjectCanvasService $canvas)
+    {
+        $p = Project::findOrFail($id);
+        $apps = $this->canvasApps($p);
+
+        return $this->data([
+            'project' => ['id' => $p->id, 'name' => $p->name],
+            'layout' => $canvas->layout($p, $apps),
+            'environments' => \App\Models\Environment::where('project_id', $p->id)->orderBy('name')->get(['id', 'name', 'kind'])->map(fn ($e) => ['id' => $e->id, 'name' => $e->name, 'kind' => $e->kind])->values(),
+            'nodes' => $apps->map(fn ($a) => [
+                'id' => $a->id, 'name' => $a->name, 'state' => $a->asleep_at ? 'asleep' : $a->status, 'kind' => $a->kind,
+                'source' => $a->image ?: (((array) $a->source)['repo'] ?? $a->source_type),
+                'domain' => \App\Models\Domain::where('application_id', $a->id)->value('name'),
+                'environment_id' => $a->environment_id, 'region' => $a->region, 'size' => $a->size,
+                'deployments' => \App\Models\Deployment::where('application_id', $a->id)->latest()->limit(4)->get()
+                    ->map(fn ($d) => ['id' => $d->id, 'status' => $d->status, 'source' => $d->source, 'created_at' => $d->created_at?->toIso8601ZuluString()])->values(),
+            ])->values(),
+            'links' => $canvas->links($apps),
+        ]);
+    }
+
+    public function saveLayout(Request $request, string $id, \App\Services\ProjectCanvasService $canvas)
+    {
+        $p = Project::findOrFail($id);
+        $v = $request->validate(\App\Services\ProjectCanvasService::layoutRules());
+        $canvas->saveLayout($p, $this->canvasApps($p), $v['positions']);
+
+        return response()->noContent();
     }
 
     /** PRJ-9: what a hand-over would move. */
@@ -84,8 +138,11 @@ class ProjectController extends Controller
     public function destroy(string $id)
     {
         $project = Project::findOrFail($id);
-        abort_if(\App\Models\Application::where('project_id', $project->id)->exists(), 409, 'Move or delete the project\'s applications first.');
+        // PWS: never delete a project that still has apps or backups; say which.
+        $blockers = app(\App\Http\Controllers\ProjectWorkspaceController::class)->blockers($project);
+        abort_if($blockers !== [], 409, 'Move or delete the project\'s '.implode(' and ', $blockers).' first.');
         $project->delete();
+        app(\App\Services\AuditLogger::class)->log('project.delete', 'project', $project->id, ['name' => $project->name], $project->organization_id);
 
         return response()->noContent();
     }

@@ -35,11 +35,15 @@ class AppServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->app->scoped(Tenant::class);
+        $this->app->scoped(\App\Support\ProjectGrant::class);
         $this->app->scoped(Rbac::class);
+        $this->app->scoped(\App\Services\Auth\WscStaffSso::class);
+        $this->app->scoped(\App\Services\Auth\OneAuthSignIn::class);
         $this->app->singleton(ApprovalService::class);
 
         $drivers = config('platform.drivers');
         $this->app->singleton(DnsResolver::class, fn () => $drivers['dns'] === 'fake' ? new FakeDnsResolver : new NativeDnsResolver);
+        $this->app->singleton(\App\Contracts\DomainProbe::class, fn () => $drivers['dns'] === 'fake' ? new \App\Drivers\FakeDomainProbe : new \App\Drivers\NativeDomainProbe);
         $this->app->singleton(CertificateIssuer::class, fn ($app) => config('platform.drivers.certificates') === 'traefik' ? $app->make(\App\Drivers\TraefikCertificateIssuer::class) : new FakeCertificateIssuer);
         $this->app->singleton(ImageScanner::class, FakeImageScanner::class);
         $this->app->singleton(PaymentGateway::class, fn () => match (config('platform.drivers.payments')) { 'stripe' => new \App\Drivers\StripePaymentGateway(config('billing.stripe')), 'paypal' => new \App\Drivers\PayPalPaymentGateway(\App\Drivers\PayPalPaymentGateway::config()), default => new FakePaymentGateway });
@@ -51,6 +55,12 @@ class AppServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
+        // PWS-D: an app joining a project (created in it or assigned to it) must fit the project's quotas.
+        \App\Models\Application::saving(function (\App\Models\Application $app) {
+            if ($app->project_id && ($app->isDirty('project_id') || ! $app->exists) && ($project = \App\Models\Project::allTenants()->find($app->project_id))) {
+                app(\App\Services\ProjectQuotaService::class)->assert($project, $app);
+            }
+        });
         $this->applyStoredSmtp();
 
         Sanctum::usePersonalAccessTokenModel(AccessToken::class);

@@ -1,0 +1,175 @@
+/*
+ * WorkSuite auth theme: the tokens every sign-in, sign-up and recovery screen is drawn with.
+ *
+ * One file, no build step, so any WorkSuite app on Tailwind v4 can import it beside its own sheet
+ * (see components/auth/README.md). The components only ever read these variables, so an app that has
+ * to keep a local break-glass sign-in page wears exactly OneAuth's look by wrapping it in `.ws-auth`.
+ *
+ * Names stay `--p-*` (the portal's) because the OneAuth pages already speak them; `--ws-auth-*` are the
+ * additions this theme brings (elevation, focus ring, the brand panel).
+ *
+ * Dark follows the system unless `data-theme` on <html> says otherwise — the contract the site, the portal
+ * and the apps already share (key `ws-theme` in localStorage).
+ *
+ * Contrast (WCAG AA, 4.5:1 for text): light text #0b1b3f / muted #4f5b70 / brand #2557c7 on #ffffff, and
+ * dark text #e8eefc / muted #9aa8c2 / brand #8db6ff on #0d1730 are all ≥ 6.3:1; white on the primary
+ * button is 6.4:1 light and 5.3:1 dark (scratch check, WCAG relative luminance).
+ */
+.ws-auth {
+  --p-primary: #2557c7;
+  --p-primary-hover: #1e4bb0;
+  --p-brand: #2557c7;
+  --p-navy: #0b1b3f;
+  --p-teal: #1e4fbf;
+  --p-text: #0b1b3f;
+  --p-muted: #4f5b70;
+  --p-ground: #f4f6fb;
+  --p-surface: #ffffff;
+  --p-line: #dfe4ee;
+  --p-raised: #eef2f9;
+  --p-ok-bg: #e3f5ea;
+  --p-ok-ink: #11643a;
+  --p-warn-bg: #fff3dc;
+  --p-warn-ink: #7a4a00;
+  --p-danger: #b42318;
+  --p-danger-bg: #fdeeec;
+  --p-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+
+  --ws-auth-font: var(--font-sans, "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif);
+  --ws-auth-ring: color-mix(in srgb, var(--p-brand) 26%, transparent);
+  --ws-auth-input: #ffffff;
+  --ws-auth-input-line: #cfd6e3;
+  --ws-auth-card-shadow: 0 1px 2px rgba(11, 27, 63, 0.05), 0 24px 48px -24px rgba(11, 27, 63, 0.22);
+  --ws-auth-panel: #071533;
+  --ws-auth-panel-ink: #ffffff;
+  --ws-auth-panel-muted: #b9c6e2;
+
+  color: var(--p-text);
+  background: var(--p-ground);
+  font-family: var(--ws-auth-font);
+  -webkit-font-smoothing: antialiased;
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .ws-auth {
+    --p-primary: #2f62e0;
+    --p-primary-hover: #2a58cc;
+    --p-brand: #8db6ff;
+    --p-navy: #050d1f;
+    --p-teal: #2f62e0;
+    --p-text: #e8eefc;
+    --p-muted: #9aa8c2;
+    --p-ground: #060e20;
+    --p-surface: #0d1730;
+    --p-line: rgba(255, 255, 255, 0.1);
+    --p-raised: #16233f;
+    --p-ok-bg: rgba(22, 128, 74, 0.22);
+    --p-ok-ink: #86e0ad;
+    --p-warn-bg: rgba(160, 98, 0, 0.26);
+    --p-warn-ink: #f3c879;
+    --p-danger: #ff8a80;
+    --p-danger-bg: rgba(180, 35, 24, 0.22);
+    --ws-auth-input: #0a1328;
+    --ws-auth-input-line: rgba(255, 255, 255, 0.16);
+    --ws-auth-card-shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 24px 48px -24px rgba(0, 0, 0, 0.6);
+    --ws-auth-panel: #040b1c;
+    color-scheme: dark;
+  }
+}
+
+:root[data-theme="dark"] .ws-auth {
+  --p-primary: #2f62e0;
+  --p-primary-hover: #2a58cc;
+  --p-brand: #8db6ff;
+  --p-navy: #050d1f;
+  --p-teal: #2f62e0;
+  --p-text: #e8eefc;
+  --p-muted: #9aa8c2;
+  --p-ground: #060e20;
+  --p-surface: #0d1730;
+  --p-line: rgba(255, 255, 255, 0.1);
+  --p-raised: #16233f;
+  --p-ok-bg: rgba(22, 128, 74, 0.22);
+  --p-ok-ink: #86e0ad;
+  --p-warn-bg: rgba(160, 98, 0, 0.26);
+  --p-warn-ink: #f3c879;
+  --p-danger: #ff8a80;
+  --p-danger-bg: rgba(180, 35, 24, 0.22);
+  --ws-auth-input: #0a1328;
+  --ws-auth-input-line: rgba(255, 255, 255, 0.16);
+  --ws-auth-card-shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 24px 48px -24px rgba(0, 0, 0, 0.6);
+  --ws-auth-panel: #040b1c;
+  color-scheme: dark;
+}
+
+/* The card: flat on a phone, raised from sm up. */
+.ws-auth .ws-auth-card {
+  background: transparent;
+}
+@media (min-width: 640px) {
+  .ws-auth .ws-auth-card {
+    background: var(--p-surface);
+    border: 1px solid var(--p-line);
+    box-shadow: var(--ws-auth-card-shadow);
+  }
+}
+
+/* The brand panel's light: two soft glows in the logo's blues over the navy, and a faint grid. */
+.ws-auth .ws-auth-panel {
+  background:
+    radial-gradient(60% 50% at 85% 10%, rgba(10, 108, 255, 0.35), transparent 70%),
+    radial-gradient(50% 45% at 10% 95%, rgba(0, 218, 242, 0.18), transparent 70%),
+    var(--ws-auth-panel);
+  color: var(--ws-auth-panel-ink);
+}
+.ws-auth .ws-auth-grid {
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.05) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.05) 1px, transparent 1px);
+  background-size: 44px 44px;
+  mask-image: radial-gradient(70% 60% at 50% 40%, #000 30%, transparent 80%);
+}
+
+/* Motion: the card rises in once, a step slides in from its side. Nothing moves under reduced motion. */
+.ws-auth .ws-auth-rise {
+  animation: ws-auth-rise 420ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+.auth-step {
+  animation: auth-step-in 260ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+.auth-step-back {
+  animation-name: auth-step-back;
+}
+.auth-progress {
+  transition: width 320ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+@keyframes ws-auth-rise {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes auth-step-in {
+  from { opacity: 0; transform: translateX(16px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes auth-step-back {
+  from { opacity: 0; transform: translateX(-16px); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ws-auth .ws-auth-rise,
+  .auth-step,
+  .auth-step-back { animation: none; }
+  .auth-progress { transition: none; }
+  .ws-auth * { transition-duration: 0.01ms !important; }
+}
+
+/* One focus ring for everything that takes focus on these pages (text inputs draw their own soft ring).
+   Unlayered on purpose: it must win over Tailwind's layered utilities. */
+.ws-auth :where(a, button, select, [tabindex], input[type="checkbox"]):focus-visible {
+  outline: 2px solid var(--p-brand);
+  outline-offset: 2px;
+}
+.ws-auth .ws-auth-panel :where(a, button):focus-visible {
+  outline-color: #ffffff;
+}

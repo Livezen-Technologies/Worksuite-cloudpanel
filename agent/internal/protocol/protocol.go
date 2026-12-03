@@ -80,6 +80,14 @@ type Container struct {
 	RestartPolicy string            `json:"restart_policy,omitempty"`
 	CPUs          float64           `json:"cpus,omitempty"`
 	MemLimitMB    float64           `json:"mem_limit_mb,omitempty"`
+	// DEVOPS phase 1c (agent 1.3.0): why a container keeps stopping. RestartCount is Docker's own count of
+	// restarts by the restart policy since the container was created; OOMKilled is set when the kernel killed its
+	// main process at the memory limit. Pointers so an older agent's silence is not read as zero/false.
+	RestartCount *int   `json:"restart_count,omitempty"`
+	ExitCode     *int   `json:"exit_code,omitempty"`
+	OOMKilled    *bool  `json:"oom_killed,omitempty"`
+	StartedAt    string `json:"started_at,omitempty"`
+	FinishedAt   string `json:"finished_at,omitempty"`
 }
 
 type Image struct {
@@ -121,6 +129,8 @@ type HeartbeatRequest struct {
 	DockerError string `json:"docker_error,omitempty"`
 	// CronResults are runs the agent made on its own while the panel was unreachable.
 	CronResults any `json:"cron_results,omitempty"`
+	// SshEvents are SSH access events from the node's date-named log, for the panel's protected copy.
+	SshEvents any `json:"ssh_events,omitempty"`
 }
 
 // Command as delivered by the panel. Payload is kept raw so the signature is

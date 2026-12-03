@@ -105,10 +105,14 @@ class AgentService
             if (is_array($data['containers'] ?? null)) {
                 $this->reconcileContainers($server, $data['containers'], $now);
             }
-            if (is_array($data['images'] ?? null)) {
+            // Agents built before CloudPanel 1.30.0 sent an empty list when the list call timed out on a busy node
+            // (the stats phase spent the inventory budget). A node running containers always has
+            // images, and Docker always has its default networks: an empty list there is "unknown".
+            $running = collect((array) ($data['containers'] ?? []))->contains(fn ($c) => ($c['state'] ?? null) === 'running');
+            if (is_array($data['images'] ?? null) && ($data['images'] !== [] || ! $running)) {
                 $this->reconcileImages($server, $data['images']);
             }
-            if (is_array($data['networks'] ?? null)) {
+            if (is_array($data['networks'] ?? null) && $data['networks'] !== []) {
                 $this->reconcileNetworks($server, $data['networks']);
             }
             if (is_array($data['volumes'] ?? null)) {
@@ -125,6 +129,7 @@ class AgentService
     private function reconcileContainers(Server $server, array $reported, Carbon $now): void
     {
         $seen = [];
+        $reportedIds = array_values(array_filter(array_column($reported, 'docker_id')));
         foreach ($reported as $c) {
             if (empty($c['docker_id'])) {
                 continue;
@@ -135,6 +140,12 @@ class AgentService
             // (docker_id null) share a name, and the placeholder must not take over the old id.
             $row = Container::allTenants()->where('server_id', $server->id)->where('docker_id', $c['docker_id'])->first()
                 ?? Container::allTenants()->where('server_id', $server->id)->whereNull('docker_id')->where('name', $name)->first()
+                // Recreated by Docker (compose up, a redeploy, a manual `docker rm` + run): same name on the
+                // same server, new docker_id. Keep the row and its id so databases.container_id and other
+                // references stay valid, instead of deleting it below and inserting a new one. Only a row
+                // whose docker_id is no longer reported qualifies, so a live container is never taken over.
+                ?? Container::allTenants()->where('server_id', $server->id)->where('name', $name)
+                    ->whereNotNull('docker_id')->whereNotIn('docker_id', $reportedIds ?: [''])->orderByDesc('updated_at')->first()
                 ?? new Container(['organization_id' => $server->organization_id, 'server_id' => $server->id]);
             $state = $c['state'] ?? 'unknown';
             $row->fill([
@@ -152,13 +163,29 @@ class AgentService
                 // restart policy. Older agents omit these, so keep what we have.
                 'spec' => array_filter([
                     'user' => $c['user'] ?? null,
-                    'restart_policy' => $c['restart_policy'] ?? null,
+                    // Agent 1.59+ inspected the container when restart_count is present; an empty or missing
+                    // policy from it is Docker's default, which behaves as "no" (agent 1.66 sends "no" itself).
+                    'restart_policy' => ($c['restart_policy'] ?? '') !== '' ? $c['restart_policy'] : (array_key_exists('restart_count', $c) ? 'no' : null),
                     'cpus' => $c['cpus'] ?? null,
                     'memory_mb' => $c['mem_limit_mb'] ?? null,
                 ], fn ($v) => $v !== null && $v !== '' && $v !== 0.0) ?: ($row->spec ?? null),
             ]);
             if ($state === 'running' && ($row->getOriginal('state') !== 'running' || ! $row->started_at)) {
                 $row->started_at = $now;
+            }
+            if ($state === 'running') {
+                $row->stopped_by_panel_at = null;   // running again: a later exit is judged on its own
+            }
+            // DEVOPS 1c (agent 1.3.0+): restarts, exit code and OOM kills, so a restart loop or an OOM kill is
+            // visible to the checks. Older agents omit them, which keeps the last known value.
+            if (array_key_exists('restart_count', $c)) {
+                $row->restart_count = max(0, (int) $c['restart_count']);
+                $row->exit_code = isset($c['exit_code']) ? (int) $c['exit_code'] : null;
+                $row->oom_killed = (bool) ($c['oom_killed'] ?? false);
+                $row->finished_at = ! empty($c['finished_at']) ? $this->time($c['finished_at']) : null;
+                if (! empty($c['started_at'])) {
+                    $row->started_at = $this->time($c['started_at']);
+                }
             }
             if (! $row->application_id && str_starts_with($name, 'app-')) {
                 $row->application_id = \App\Models\Application::allTenants()->where('organization_id', $server->organization_id)->where('name', substr($name, 4))->value('id');

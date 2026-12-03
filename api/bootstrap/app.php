@@ -24,12 +24,18 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
         then: function () {
             Route::prefix('agent/v1')->middleware(['api'])->group(base_path('routes/agent.php'));
+            Route::prefix('partner/v1')->middleware(['api', 'throttle:api'])->group(base_path('routes/partner.php'));
             Route::middleware(['api'])->group(base_path('routes/oauth.php'));
             Route::prefix('internal/relay')->middleware(['api', \App\Http\Middleware\VerifyRelaySecret::class])->group(base_path('routes/relay.php'));
         },
     )
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->prepend(\App\Http\Middleware\AssignRequestId::class);
+        // Proxies in front of the panel (Traefik, nginx) whose X-Forwarded-For is believed, so
+        // request()->ip() is the real client. Only these: anything else could spoof an address.
+        if ($trusted = array_values(array_filter(array_map('trim', explode(',', (string) env('TRUSTED_PROXIES', '')))))) {
+            $middleware->trustProxies(at: $trusted);
+        }
         $middleware->append(\App\Http\Middleware\SecurityHeaders::class);
         $middleware->alias([
             'tenant' => \App\Http\Middleware\SetTenant::class,
@@ -37,7 +43,9 @@ return Application::configure(basePath: dirname(__DIR__))
             'idempotent' => \App\Http\Middleware\Idempotency::class,
             'audit' => \App\Http\Middleware\AuditMutations::class,
             'agent' => \App\Http\Middleware\AuthenticateAgent::class,
+            'partner' => \App\Http\Middleware\AuthenticatePartner::class,
             'admin.network' => \App\Http\Middleware\AdminNetwork::class,
+            'project.role' => \App\Http\Middleware\ProjectRole::class,
         ]);
         $middleware->redirectGuestsTo(fn () => null);
         $middleware->trimStrings(except: ['yaml', 'source.compose', 'compose_yaml', 'password', 'value']);
@@ -49,14 +57,14 @@ return Application::configure(basePath: dirname(__DIR__))
                 'message' => $message,
                 'fields' => (object) $fields,
                 'request_id' => $request->attributes->get('request_id'),
-            ], $extra)], $status, $status === 429 ? ['Retry-After' => 60] : []);
+            ], $extra)], $status, $status === 429 ? ['Retry-After' => is_int($extra['retry_after'] ?? null) ? max(1, $extra['retry_after']) : 60] : []);
         };
 
-        $exceptions->shouldRenderJsonWhen(fn (Request $request) => $request->is('api/*', 'agent/*') || $request->expectsJson());
+        $exceptions->shouldRenderJsonWhen(fn (Request $request) => $request->is('api/*', 'agent/*', 'partner/*') || $request->expectsJson());
         $exceptions->dontReport([ApiException::class, ApprovalRequired::class]);
 
         $exceptions->render(function (Throwable $e, Request $request) use ($error) {
-            if (! $request->is('api/*', 'agent/*') && ! $request->expectsJson()) {
+            if (! $request->is('api/*', 'agent/*', 'partner/*') && ! $request->expectsJson()) {
                 return null;
             }
 

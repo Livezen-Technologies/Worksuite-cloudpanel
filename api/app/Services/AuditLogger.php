@@ -20,6 +20,13 @@ class AuditLogger
         $user = $request?->user();
         $userId ??= $user?->getKey();
 
+        // API Management STEP 2: who acted through the gateway (WIRING.md §0.7), on every entry of that request.
+        if (is_array($gw = $request?->attributes->get('gateway'))) {
+            $meta['gateway'] = array_filter([
+                'jti' => $gw['jti'], 'sub' => $gw['sub'], 'sub_type' => $gw['sub_type'], 'cred' => $gw['cred'],
+                'client_id' => $gw['client_id'], 'org' => $gw['org'], 'project' => $gw['project'], 'env' => $gw['env'], 'node' => $gw['node'],
+            ], fn ($v) => $v !== '');
+        }
         $meta = json_decode(json_encode($meta), true) ?: [];
 
         return DB::transaction(function () use ($action, $resourceType, $resourceId, $meta, $organizationId, $userId, $actor, $request, $user) {
