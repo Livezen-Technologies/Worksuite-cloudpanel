@@ -12,7 +12,8 @@ Packed builds of the WorkSuite UI packages CloudPanel uses, installed with `file
 | `@worksuite/design-tokens` | the `--ws-*` colour, radius and motion variables (`tokens.css`, imported in `src/index.css`) |
 
 Source: [Livezen-Technologies/Worksuite-UI](https://github.com/Livezen-Technologies/Worksuite-UI), branch
-`claude/gifted-pascal-4iu3yf` (PR #12), version 0.1.0, built with `npm pack` in each package.
+`claude/gifted-pascal-4iu3yf` (PR #12) at commit `00fae25` (adds `TwoFactorSetup`'s `recoveryCodesStep`), version 0.1.0,
+built with `npm pack` in each package.
 
 To update: copy the new tarballs over these (same file names), remove the `@worksuite/*` `integrity` entries from
 `package-lock.json`, `rm -rf node_modules/@worksuite node_modules/.vite`, and `npm install`.

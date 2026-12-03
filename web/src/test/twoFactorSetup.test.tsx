@@ -1,6 +1,6 @@
 /** Customer Account → "Turn on" two-factor: the WorkSuite 2-step verification wizard on POST /me/mfa/enable and /confirm. */
 import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router'
@@ -51,6 +51,9 @@ describe('two-factor setup', () => {
     expect(calls.some((c) => c.path === '/me/mfa/enable' && c.method === 'POST')).toBe(true)
 
     expect(await screen.findByRole('heading', { name: 'Get an authenticator app' })).toBeInTheDocument()
+    // No recovery codes from this API, so no "Save codes" step: Get an app, Scan, Verify.
+    expect(within(screen.getByRole('list', { name: 'Setup progress' })).getAllByRole('listitem')).toHaveLength(3)
+    expect(screen.queryByText('Save codes')).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Continue' }))
 
     expect(screen.getByRole('heading', { name: 'Scan the QR code' })).toBeInTheDocument()

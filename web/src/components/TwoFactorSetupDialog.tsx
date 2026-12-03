@@ -24,7 +24,7 @@ const locale = () => (typeof document !== 'undefined' && document.documentElemen
  * Turning on two-factor sign-in: the standard WorkSuite 2-step verification wizard (`TwoFactorSetup` from
  * `@worksuite/auth-ui`) on the panel's own API. The caller starts enrolment (`POST /me/mfa/enable`) and passes the
  * result; the wizard confirms the code with `POST /me/mfa/confirm`. The API issues no recovery codes, so the wizard
- * goes from Verify straight to Done.
+ * has three steps (`recoveryCodesStep={false}`) and goes from Verify to Done.
  *
  * `.ws-ui` gives the wizard WorkSuite UI's radii, spacing and colours where the panel's theme uses the same names
  * (see index.css), so the rest of the panel is unchanged.
@@ -57,6 +57,7 @@ export function TwoFactorSetupDialog({ enrolment, account, onClose, onEnabled, o
           secret={enrolment?.secret ?? ''}
           qrCode={qr}
           otpauthUrl={url}
+          recoveryCodesStep={false}
           onVerify={async (otp) => {
             try { await api.post('/me/mfa/confirm', { otp }, { retries: 0 }) } catch (e) { throw verifyError(e) }
             onEnabled()
