@@ -510,7 +510,9 @@ type sshPending struct {
 	Files    []fileSnap `json:"files"`
 }
 
-func (e *Executor) sshPendingPath() string { return filepath.Join(e.sshStateDir(), "configure-pending.json") }
+func (e *Executor) sshPendingPath() string {
+	return filepath.Join(e.sshStateDir(), "configure-pending.json")
+}
 
 // rollbackConfigure puts the files back as they were and reloads sshd.
 func (e *Executor) rollbackConfigure(ctx context.Context, snaps []fileSnap) error {

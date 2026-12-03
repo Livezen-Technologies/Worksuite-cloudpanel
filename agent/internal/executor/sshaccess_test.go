@@ -46,7 +46,9 @@ func (f *fakeSys) run(_ context.Context, _ string, _ []string, name string, args
 			return []byte(out), nil
 		}
 		if len(args) == 1 && args[0] == "-t" {
-			if f.sshdTest != nil {
+			// Like real sshd: the bad option lives in our drop-in, so the
+			// check passes again once the rollback has removed it.
+			if _, err := os.Stat(filepath.Join(f.root, sshDropInRel)); f.sshdTest != nil && err == nil {
 				return []byte("bad option"), f.sshdTest
 			}
 			return nil, nil
