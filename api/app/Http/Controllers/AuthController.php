@@ -197,13 +197,19 @@ class AuthController extends Controller
             $held = \Illuminate\Support\Facades\Cache::get('sso:ticket:'.$data['ticket']);
             $user = User::find(is_array($held) ? ($held['user'] ?? null) : $held);
             $wsc = is_array($held) ? ($held['wsc'] ?? null) : null;
+            $oa = is_array($held) && is_string($held['oa'] ?? null) ? rescue(fn () => json_decode(\Illuminate\Support\Facades\Crypt::decryptString($held['oa']), true), null, false) : null;
+            $oneauth = is_array($oa) && is_string($oa['token'] ?? null) && is_int($oa['expires_at'] ?? null)
+                ? ['token' => $oa['token'], 'expires_at' => \Illuminate\Support\Carbon::createFromTimestamp($oa['expires_at'])] : null;
             if (! $user) {
                 throw ApiException::validation(['ticket' => ['This sign-in has expired. Start again.']]);
             }
         } else {
             $wscSso->takeSignIn();
+            app(\App\Services\Auth\OneAuthSignIn::class)->takeAccessToken();
             $user = app(\App\Services\Auth\SsoService::class)->finish($data['state'], $data['code']);
             $claims = $wscSso->takeSignIn();
+            // D17: the person's own OneAuth token for the invite wizard's look-up, when the sign-in may make one.
+            $oneauth = app(\App\Services\Auth\OneAuthSignIn::class)->takeAccessToken();
             $wsc = $claims === null ? null : ['sid' => is_string($claims['sid'] ?? null) ? mb_substr($claims['sid'], 0, 255) : null, 'idp_mfa' => $wscSso->skipsLocalSecondFactor($claims)];
         }
         if ($wsc === null) {
@@ -219,7 +225,9 @@ class AuthController extends Controller
                 \App\Support\SignInLock::fail($user->email, $user, 'two_factor');
             }
             $ticket = $data['ticket'] ?? \Illuminate\Support\Str::random(40);
-            \Illuminate\Support\Facades\Cache::put('sso:ticket:'.$ticket, $wsc === null ? $user->id : ['user' => $user->id, 'wsc' => $wsc], now()->addMinutes(5));
+            $held = $wsc === null && $oneauth === null ? $user->id : ['user' => $user->id, 'wsc' => $wsc]
+                + ($oneauth !== null ? ['oa' => \Illuminate\Support\Facades\Crypt::encryptString(json_encode(['token' => $oneauth['token'], 'expires_at' => $oneauth['expires_at']->getTimestamp()]))] : []);
+            \Illuminate\Support\Facades\Cache::put('sso:ticket:'.$ticket, $held, now()->addMinutes(5));
             throw new ApiException('unauthenticated', empty($data['otp']) ? 'Enter the code from your authenticator app.' : 'The two-factor code is incorrect.', 401, ['otp' => ['A valid one-time code is required.']], ['mfa_required' => true, 'ticket' => $ticket]);
         }
         if (! empty($data['ticket'])) {
@@ -228,11 +236,11 @@ class AuthController extends Controller
         $meta = $wsc !== null && $user->mfa_enabled && strtolower(trim((string) config('services.wsc_oidc.local_2fa'))) === 'when_idp_lacks_mfa'
             ? ['local_2fa' => $skip ? 'skipped_idp_mfa' : 'asked'] : [];
 
-        return $this->completeLogin($user, $viaRecovery ? 'sso+recovery_code' : 'sso', $wsc, $meta);
+        return $this->completeLogin($user, $viaRecovery ? 'sso+recovery_code' : 'sso', $wsc, $meta, is_array($oneauth) ? $oneauth : null);
     }
 
     /** Issues the session token after a successful sign-in (password(+2FA) or passkey). */
-    public function completeLogin(User $user, string $method, ?array $wsc = null, array $meta = [])
+    public function completeLogin(User $user, string $method, ?array $wsc = null, array $meta = [], ?array $oneauth = null)
     {
         \App\Support\SignInLock::clear($user->email);
         if (! $user->current_organization_id || ! $user->membership()) {
@@ -249,7 +257,7 @@ class AuthController extends Controller
         }
         $this->audit->log('auth.login', 'users', $user->id, ['method' => $method] + $meta, $user->current_organization_id, $user->id, $user->email);
 
-        return $this->data(['token' => $this->issue($user, $wsc), 'user' => $user]);
+        return $this->data(['token' => $this->issue($user, $wsc, $oneauth), 'user' => $user]);
     }
 
     public function logout(Request $request)
@@ -343,12 +351,18 @@ class AuthController extends Controller
         return $this->data(['mfa_enabled' => false]);
     }
 
-    /** `$wsc` (a WorkSuite Cloud sign-in) marks the session and keeps its `sid` for back-channel logout. */
-    private function issue(User $user, ?array $wsc = null): string
+    /**
+     * `$wsc` (a WorkSuite Cloud sign-in) marks the session and keeps its `sid` for back-channel logout.
+     * `$oneauth` (a "WorkSuite account" sign-in that may look people up, D17) keeps the person's OneAuth access token
+     * on this session only, encrypted, never shown; it goes when the session goes.
+     */
+    private function issue(User $user, ?array $wsc = null, ?array $oneauth = null): string
     {
         $token = $user->createToken('session', ['*'], now()->addDays(30));
         $token->accessToken->forceFill(['organization_id' => $user->current_organization_id]
-            + ($wsc !== null ? ['wsc_session' => true, 'wsc_sid' => $wsc['sid'] ?? null] : []))->save();
+            + ($wsc !== null ? ['wsc_session' => true, 'wsc_sid' => $wsc['sid'] ?? null] : [])
+            + (is_string($oneauth['token'] ?? null) && ($oneauth['expires_at'] ?? null) instanceof \DateTimeInterface
+                ? ['oneauth_access_token' => $oneauth['token'], 'oneauth_token_expires_at' => $oneauth['expires_at']] : []))->save();
 
         return $token->plainTextToken;
     }

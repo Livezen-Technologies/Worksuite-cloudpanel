@@ -9,6 +9,33 @@ Dates are the dates the work landed on `main`.
 
 ## [Unreleased]
 
+## [1.71.0] — 2026-12-03
+
+### Added
+- **Invite wizard: look the person up in WorkSuite first (docs/iam/PLAN.md D17, D25; #289).** Off by default
+  (`ONEAUTH_DIRECTORY_LOOKUP=false`).
+  - The Identity step gets **Look up in WorkSuite**: the exact address is checked in the organisation's WorkSuite
+    (OneAuth) directory and shows the account's name (filling an empty Name), or "No WorkSuite account found; they'll
+    register through the invitation". Someone already a member, or with an open invitation, is said at once and
+    Continue stays off.
+  - When the look-up can't run, the step says why (switched off, the panel's WorkSuite sign-in can't look people up,
+    the organisation isn't linked, sign in with your WorkSuite account, not an owner or admin there) and the plain
+    invite-by-e-mail path works as before.
+  - The panel calls OneAuth with the signed-in admin's **own** OneAuth access token, never a service credential, and
+    sends the organisation's OneAuth id as `tenant_id`. The token is kept only from a "WorkSuite account" sign-in by a
+    confidential client with `wsc_orgs`, encrypted, on that one panel session; it goes with the session, and a 401
+    from OneAuth drops it.
+  - `GET` / `POST /api/v1/users/directory-lookup` (`users.manage`). The panel keeps its own budget below OneAuth's
+    (20 per person, 100 per organisation per 10 minutes); a 429 carries `Retry-After` and `retry_after`. Every look-up
+    is audited as `users.directory_lookup` with an HMAC of the address, never the address or the token.
+- **Each organisation's WorkSuite (OneAuth) organisation id (D25).** Staff set it on the customer's Settings & notes
+  tab, or with `php artisan iam:oneauth-org` (lists unlinked organisations, shows, sets, `--clear`). One panel
+  organisation per OneAuth organisation; changes are audited as `customer.oneauth_org_linked`.
+
+### Fixed
+- Two invitations for the same address at the same moment now answer 409 ("already has an invitation") instead of a
+  server error.
+
 ## [1.70.0] — 2026-12-03
 
 ### Added

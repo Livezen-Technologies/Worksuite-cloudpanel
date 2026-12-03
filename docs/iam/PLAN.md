@@ -214,7 +214,7 @@ P = Panel, C = worksuite-cloud (OneAuth / Cloud Admin), E = Enterprise Server.
 |---|---|---|
 | §1 Navigation | Partial | P: Users & Teams only. **Phase 1 adds Role Manager.** Permission Manager, Access Management and Security are spread over Settings, SSH and Approvals. |
 | §2 Users & Teams dashboard | **Done (phase 1 + 2)** | P: stat cards, tabs (incl. Expired), search, role filter and CSV export (`UserController::stats/export`, `iam/UsersTeams.tsx`). Saved views come from the shared DataTable. Bulk suspend, reactivate, role change, resend/revoke invitations and export of the selected rows, with per-row results (1.69.0). The application filter is not built. |
-| §3 SSO invite wizard (look up a OneAuth account) | Partial (1.69.0) | P: Identity → Access → Review wizard, invites by e-mail; the OneAuth look-up waits on a worksuite-cloud endpoint (D17). C: has invitation lookup and accept-new, but only for organisation membership. |
+| §3 SSO invite wizard (look up a OneAuth account) | Built behind a flag (1.71.0, §11) | P: Identity → Access → Review wizard, invites by e-mail; the Identity step looks the exact address up in the organisation's OneAuth directory (D17, D25), off until D39 is done. C: has invitation lookup and accept-new, but only for organisation membership. |
 | §4 Invitation statuses | **Mostly done (1.69.0)** | P: pending, expired (`invite_expires_at`, 7 days), failed delivery, accepted; resend, edit role, revoke. Awaiting approval is not built. C: PENDING, ACCEPTED, REVOKED and EXPIRED (026). Nobody has Sent, Failed or Awaiting approval. |
 | §5 Role Manager | **Done (phase 1)**, partial vs. spec | P: `iam/RoleManager.tsx` has the System/Template/Custom badges and create, duplicate, edit, archive and delete. Import, export, compare and revision history shipped in 1.69.0; several roles per person is missing. E has all of these but import/export. |
 | §6 Permission matrix | **Done (phase 1)** for P; extended actions recognised in phase 2 (1.67.0) | P: `PermissionCatalog` + `config/iam.php` give modules × actions, "N of M enabled", Select all / Clear, and reach and approval per cell. E has its own matrix. C has none for apps. |
@@ -562,7 +562,7 @@ The matrix's column list gained the spec's extended actions (they appear only wh
 
 | Item | Notes |
 |---|---|
-| OneAuth look-up in the invite wizard (§3) | Needs worksuite-cloud to add an admin look-up (D17). The wizard's Identity step is where it plugs in. |
+| ~~OneAuth look-up in the invite wizard (§3)~~ | **Built in 1.71.0** behind `ONEAUTH_DIRECTORY_LOOKUP` (§11); real look-ups wait on D39. |
 | ~~Finding 8: an invited existing user is a member before accepting~~ | **Fixed in 1.69.1** (D21): guards count accepted members only, then `User::membership()` skips unaccepted rows. Originally not fixed here on purpose. Making unaccepted memberships inert (`User::membership()` skipping rows with an invite hash) changes who counts for the last-Super-Admin and last-owner guards and breaks flows where an invited admin already acts. Needs its own PR with the guards counting accepted members only (D21). |
 | "Awaiting approval" invitation state | Belongs with the Approval Center's approval types (D15). |
 | Overrides in the Users & Teams list; "expiring overrides" and "invite reminder" attention rules | Phase 6. |
@@ -574,9 +574,86 @@ The owner accepted D16–D22 as recommended on 2026-12-03 (D16 is in docs/ssh-ac
 
 | # | Question | Recommendation |
 |---|---|---|
-| D17 | OneAuth look-up for the invite wizard | worksuite-cloud adds `POST /admin/directory/lookup {email}` for authorised tenant admins only: exact e-mail match, only accounts already in that tenant's directory, returns name + avatar or "no match" (same response shape and timing either way), rate-limited and audited. No prefix search, so no enumeration. Until then the Panel invites by e-mail (built). |
+| D17 | OneAuth look-up for the invite wizard (built: worksuite-cloud 0.62.0 `POST /api/v1/directory/lookup`; Panel 1.71.0, §11) | worksuite-cloud adds `POST /admin/directory/lookup {email}` for authorised tenant admins only: exact e-mail match, only accounts already in that tenant's directory, returns name + avatar or "no match" (same response shape and timing either way), rate-limited and audited. No prefix search, so no enumeration. Until then the Panel invites by e-mail (built). |
 | D18 | Does revoking an invitation keep a row? | **No**: the membership is deleted and the audit log keeps who, when and whom (built). A separate invitations table is only worth it if the owner wants a "revoked" list in the UI. |
 | D19 | Bulk remove? | **Not offered** (built that way): removal stays one by one with the typed e-mail confirmation. Bulk suspend covers "cut access now". |
 | D20 | Can an import overwrite an existing role? | **No** (built): import always creates a new custom role; to change one, compare and edit it by hand, which leaves a revision. |
 | D21 | How to fix finding 8 | Count only accepted members in the last-owner / last-Super-Admin guards, then have `User::membership()` skip unaccepted rows. Own PR. |
 | D22 | How long do role revisions live? | For ever, like the audit log (owner rule 2026-11-30); they are small. |
+
+---
+
+## 11. Invite wizard: OneAuth directory look-up (1.71.0)
+
+Owner decisions D17 (look-up) and D25 (accepted: the Panel stores each organisation's OneAuth organisation id and
+sends it as `tenant_id`). OneAuth side: worksuite-cloud 0.62.0, `api/src/routes/cloud/directory.ts`, live and switched
+on.
+
+### How Panel people sign in today (read 2026-12-03)
+
+| Sign-in | Client | Token kept? | Can call the look-up? |
+|---|---|---|---|
+| Password, passkey, Google/GitHub/Microsoft/OIDC | none at OneAuth | no | no |
+| Staff "WorkSuite Cloud" (`WscStaffSso`, `WSC_OIDC_*`) | `staff-panel`, confidential, staff audience | no (id_token only) | **no**: OneAuth answers 403 `STAFF_TOKEN` to any staff token |
+| "WorkSuite account" (`OneAuthSignIn`, `ONEAUTH_*`, off by default) | `cloudpanel-web`, **public** PKCE, issuer `https://auth.worksuitecloud.com/t/worksuite`, scopes `openid email profile` | it was thrown away after the id_token check | **no** as configured: OneAuth wants a first-party **confidential** client with `wsc_orgs` |
+
+The Panel's own session is a Sanctum token (`access_tokens`). It never held a customer OneAuth access token before
+1.71.0, and there is no OneAuth service credential in the Panel (and there should not be: OneAuth requires the
+person's own token on purpose).
+
+### Design (least privilege)
+
+- **Whose token.** The signed-in admin's own OneAuth access token, from their "WorkSuite account" sign-in. No service
+  account, no staff override, nothing OneAuth would have to loosen. The Panel can never look up more than the person
+  could look up in OneAuth themselves.
+- **When it is kept.** Only when the sign-in can use it: `ONEAUTH_CLIENT_SECRET` set (confidential), `wsc_orgs` in
+  `ONEAUTH_SCOPES`, the token response did not drop `wsc_orgs`, and the token has OneAuth's opaque shape.
+  It is stored **encrypted** (`encrypted` cast) on the one `access_tokens` row that sign-in created
+  (`oneauth_access_token`, `oneauth_token_expires_at` = `expires_in`, 60 s – 24 h), hidden from every serialisation.
+  It is carried through the two-factor step inside the encrypted, 5-minute ticket. It goes with the session (sign-out,
+  "sign out other sessions", suspension, removal); a 401 from OneAuth clears it. No refresh token is kept: when it
+  expires the person signs in again.
+- **Which organisation.** `organizations.oneauth_org_id` (D25; digits, unique). Set by staff on the customer page or
+  with `php artisan iam:oneauth-org <org> <id>` (`--clear`; no arguments lists the unlinked organisations). Audited as
+  `customer.oneauth_org_linked`.
+- **Endpoints** (`users.manage`, the invite permission):
+  - `GET /api/v1/users/directory-lookup` → `{available: true}` or `{available: false, reason, message}` with reason
+    `off`, `not_configured`, `no_org_link` or `signin_required`.
+  - `POST /api/v1/users/directory-lookup {email}` → `{available, match, user: {name} | null, existing: member |
+    invited | null}`. A member or open invitation of this organisation is answered locally without calling OneAuth
+    (the admin can already see both lists). OneAuth's `id` and `avatar_url` are not passed on.
+  - OneAuth 401 → `signin_expired` (token dropped); 403 `NOT_TENANT_ADMIN` → `not_admin`; other 403s → `not_allowed`;
+    404 → `off`; 5xx or unreachable → `unreachable`; 429 → HTTP 429 with OneAuth's `Retry-After` (also
+    `error.retry_after`).
+  - The Panel's own budget, checked first: 20 per person and 100 per organisation per 10 minutes
+    (`ONEAUTH_DIRECTORY_PER_USER` / `_PER_ORG`), below OneAuth's 30 / 120, plus `throttle:30,1` on the route.
+  - Audit: `users.directory_lookup` with `email_ref` (HMAC-SHA256 of the address with the app key, 32 hex), `result`
+    and `tenant_id`. Never the address, never the token.
+- **No enumeration added.** Exact address only (OneAuth), no caching of answers, the only extra signal is "already a
+  member / invited here", which `users.manage` already lists.
+- **No duplicates.** The look-up blocks Continue for a member or open invitation; `UserController::invite` still
+  refuses both, and a race between two invites now hits the `(organization_id, user_id)` unique key and answers 409.
+- **Web.** The Identity step has **Look up in WorkSuite** when `available`; the answer shows the name (and fills an
+  empty Name) or "No WorkSuite account found; they'll register through the invitation". When unavailable it says why
+  and the invite-by-e-mail path is unchanged.
+
+Note: OneAuth matches only accounts that are already ACTIVE members of that OneAuth organisation, so "no account found"
+also covers a person with a WorkSuite account outside the organisation. The invitation handles both the same way.
+
+### The gap that blocks real look-ups
+
+Nothing works in production until D39 is done: today's `cloudpanel-web` client is public, does not ask for
+`wsc_orgs`, and the "WorkSuite account" sign-in is off by default. `ONEAUTH_DIRECTORY_LOOKUP` stays `false` until then,
+and the wizard says "not set up" (reason `not_configured`) if someone turns it on early.
+
+### New owner decisions
+
+| # | Question | Recommendation |
+|---|---|---|
+| D39 (accepted 2026-12-03) | How does the Panel get a token OneAuth's look-up accepts? | Register `cloudpanel-web` in worksuite-cloud's `wscloud_oauth_clients` as **first-party, CONFIDENTIAL**, allowed scope `wsc_orgs`, on the issuer whose `/token` the `/api/v1` look-up reads (`https://auth.worksuitecloud.com`; the `/t/worksuite` issuer in the Panel's default is not served by worksuite-cloud main, so check it). Then on the Panel: `ONEAUTH_ISSUER=https://auth.worksuitecloud.com`, `ONEAUTH_CLIENT_SECRET=<secret>`, `ONEAUTH_SCOPES="openid email profile wsc_orgs"`, `ONEAUTH_SIGNIN_ENABLED=true`, then `ONEAUTH_DIRECTORY_LOOKUP=true`. Do not relax OneAuth's caller rules instead. |
+| D40 (accepted 2026-12-03) | Should staff (staff SSO, or staff acting in a customer organisation) be able to look people up? | **No.** OneAuth refuses staff tokens on purpose; staff invite by e-mail. No service credential or staff bypass. |
+| D41 (accepted 2026-12-03) | How to backfill `oneauth_org_id`? | By hand for now (`php artisan iam:oneauth-org` lists the unlinked ones; staff take the id from Cloud Admin). Follow-up once D39 is live: at a "WorkSuite account" sign-in, read the `wsc_orgs` claim and, when an owner of an unlinked Panel organisation is OWNER of exactly one OneAuth organisation, *offer* the link for staff to confirm. Never link automatically by name. |
+| D42 (accepted 2026-12-03) | Who may set the link? | **Staff only** (customer page, artisan). A wrong id only gives 403s (OneAuth checks the caller administers it), but the link is account data. Revisit letting an owner pick from their own `wsc_orgs` list after D41. |
+| D43 (accepted 2026-12-03) | Keep a refresh token so the look-up survives the OneAuth access token's expiry? | **No.** Access token only, on one session, encrypted; when it expires the person signs in again. A stored refresh token would be a long-lived credential for little gain. |
+| D44 (accepted 2026-12-03) | Show avatars? | When OneAuth starts returning `avatar_url` (null today), show it from OneAuth's own host only, never proxied or stored. Until then name only. |
+

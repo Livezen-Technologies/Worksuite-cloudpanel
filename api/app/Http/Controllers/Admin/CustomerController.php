@@ -113,6 +113,7 @@ class CustomerController extends Controller
 
         return $this->data([
             'id' => $org->id, 'name' => $org->name, 'slug' => $org->slug, 'billing_email' => $org->billing_email, 'created_at' => $org->created_at,
+            'oneauth_org_id' => $org->oneauth_org_id,
             'status' => ! empty($settings['closed']) ? 'closed' : (($sub->status ?? null) === 'suspended' ? 'suspended' : 'active'),
             'closed' => $settings['closed'] ?? null,
             'suspension' => $settings['suspension'] ?? null,
@@ -188,7 +189,15 @@ class CustomerController extends Controller
             'name' => ['sometimes', 'string', 'max:120'],
             'billing_email' => ['sometimes', 'email', 'max:190'],
             'notes' => ['sometimes', 'nullable', 'string', 'max:5000'],
+            // D25: the organization's OneAuth (WorkSuite Cloud) organization id, sent as tenant_id by the invite look-up.
+            'oneauth_org_id' => ['sometimes', 'nullable', 'string', 'regex:/^[1-9][0-9]{0,17}$/', \Illuminate\Validation\Rule::unique('organizations', 'oneauth_org_id')->ignore($org->id)],
         ]);
+        if (array_key_exists('oneauth_org_id', $d)) {
+            $d['oneauth_org_id'] = ($d['oneauth_org_id'] ?? '') === '' ? null : $d['oneauth_org_id'];
+            if ($d['oneauth_org_id'] !== $org->oneauth_org_id) {
+                app(\App\Services\AuditLogger::class)->log('customer.oneauth_org_linked', 'organizations', $org->id, ['from' => $org->oneauth_org_id, 'to' => $d['oneauth_org_id']], $org->id);
+            }
+        }
         if (array_key_exists('notes', $d)) {
             $settings = $org->settings ?? [];
             $settings['admin_notes'] = (string) $d['notes'];
@@ -197,7 +206,7 @@ class CustomerController extends Controller
         }
         $org->fill($d)->save();
 
-        return $this->data(['id' => $org->id, 'name' => $org->name, 'billing_email' => $org->billing_email]);
+        return $this->data(['id' => $org->id, 'name' => $org->name, 'billing_email' => $org->billing_email, 'oneauth_org_id' => $org->oneauth_org_id]);
     }
 
     /** Move a customer onto another package. */

@@ -740,6 +740,9 @@ Route::middleware(['auth:sanctum,gateway', 'tenant', 'admin.network', 'throttle:
         Route::get('users/{id}/effective-permissions', [Admin\UserController::class, 'effective'])->whereUuid('id')->name('users.effective-permissions');
         Route::match(['put', 'patch'], 'users/{id}/overrides/{permission}', [Admin\UserController::class, 'override'])->whereUuid('id')->where('permission', '[a-z_]+(\.[a-z_]+)*')->name('users.overrides.update');
         Route::post('users/invite', [Admin\UserController::class, 'store'])->name('users.invite');
+        // Invite wizard: OneAuth directory look-up (D17/D25); the service keeps its own per-person and per-organisation budget.
+        Route::get('users/directory-lookup', [Admin\DirectoryLookupController::class, 'status'])->name('users.directory-lookup.status');
+        Route::post('users/directory-lookup', [Admin\DirectoryLookupController::class, 'lookup'])->middleware('throttle:30,1')->name('users.directory-lookup');
         Route::patch('users/{id}', [Admin\UserController::class, 'update'])->name('users.update');
         Route::delete('users/{id}', [Admin\UserController::class, 'destroy'])->name('users.destroy');
         Route::post('users/{id}/password-reset', [Admin\UserController::class, 'sendPasswordReset'])->middleware('throttle:5,10')->name('users.password-reset');

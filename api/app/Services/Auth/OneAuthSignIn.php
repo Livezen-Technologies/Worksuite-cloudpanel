@@ -26,6 +26,12 @@ class OneAuthSignIn
 
     public const LABEL = 'WorkSuite account';
 
+    /** OneAuth's directory look-up wants this scope on the caller's token (D17). */
+    public const DIRECTORY_SCOPE = 'wsc_orgs';
+
+    /** The look-up-capable access token of the sign-in this request finished (read once with takeAccessToken()). */
+    private ?array $granted = null;
+
     public function enabled(): bool
     {
         return (bool) config('services.oneauth.enabled') && $this->issuer() !== '' && (string) config('services.oneauth.client_id') !== '';
@@ -76,8 +82,48 @@ class OneAuthSignIn
         }
         $tok = Http::asForm()->acceptJson()->timeout(10)->post($this->discovery()['token_endpoint'], $form)->json();
         $claims = $this->verify((string) ($tok['id_token'] ?? ''), (string) ($st['nonce'] ?? ''));
+        $user = $this->link((string) $claims['sub'], strtolower(trim((string) ($claims['email'] ?? ''))), filter_var($claims['email_verified'] ?? false, FILTER_VALIDATE_BOOLEAN));
+        $this->granted = $this->lookupToken(is_array($tok) ? $tok : []);
 
-        return $this->link((string) $claims['sub'], strtolower(trim((string) ($claims['email'] ?? ''))), filter_var($claims['email_verified'] ?? false, FILTER_VALIDATE_BOOLEAN));
+        return $user;
+    }
+
+    /**
+     * The sign-in can call OneAuth's directory look-up: a confidential client (OneAuth refuses public ones) that asks
+     * for wsc_orgs. Anything less and the panel keeps no OneAuth token at all.
+     */
+    public function canLookUp(): bool
+    {
+        return $this->enabled() && (string) config('services.oneauth.client_secret') !== ''
+            && in_array(self::DIRECTORY_SCOPE, preg_split('/\s+/', (string) config('services.oneauth.scopes', '')) ?: [], true);
+    }
+
+    /**
+     * The access token worth keeping from a token response: only when canLookUp(), the token looks like OneAuth's
+     * opaque token, and the granted scope (when OneAuth says) still has wsc_orgs. Never logged.
+     *
+     * @return array{token: string, expires_at: \Illuminate\Support\Carbon}|null
+     */
+    private function lookupToken(array $tok): ?array
+    {
+        $at = $tok['access_token'] ?? null;
+        if (! $this->canLookUp() || ! is_string($at) || ! preg_match('/^[A-Za-z0-9_-]{20,200}$/', $at)) {
+            return null;
+        }
+        if (isset($tok['scope']) && ! in_array(self::DIRECTORY_SCOPE, preg_split('/\s+/', (string) $tok['scope']) ?: [], true)) {
+            return null;
+        }
+        $ttl = is_numeric($tok['expires_in'] ?? null) ? (int) $tok['expires_in'] : 3600;
+
+        return ['token' => $at, 'expires_at' => now()->addSeconds(max(60, min($ttl, 86400)))];
+    }
+
+    /** The token kept by finish() in this request, once; null when the sign-in may not look people up. */
+    public function takeAccessToken(): ?array
+    {
+        [$t, $this->granted] = [$this->granted, null];
+
+        return $t;
     }
 
     public function verify(string $idToken, string $nonce): array

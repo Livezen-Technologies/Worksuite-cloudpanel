@@ -92,6 +92,12 @@ is checked against the issuer's JWKS (RS256) for `iss`, `aud` = the client id, `
    subject (audited as `auth.oneauth_linked`); an account already linked to another subject is refused (403);
 3. otherwise the sign-in is refused. No account is ever created.
 
+**Directory look-up (1.71.0, `ONEAUTH_DIRECTORY_LOOKUP`, off by default; docs/iam/PLAN.md §11).** When this client is
+confidential (`ONEAUTH_CLIENT_SECRET`) and `ONEAUTH_SCOPES` includes `wsc_orgs`, the sign-in keeps the person's OneAuth
+access token, encrypted, on the panel session it made, and the invite wizard calls
+`POST https://auth.worksuitecloud.com/api/v1/directory/lookup` (`ONEAUTH_DIRECTORY_URL`) with it and the organisation's
+`oneauth_org_id` as `tenant_id`. Otherwise no OneAuth token is kept. Owner decision D39 covers registering the client.
+
 The person can turn it off for their account (Sign-in apps). Password, passkey and the other sign-in apps keep working;
 the panel's two-factor step and organisation `security.require_sso` apply as for every sign-in app.
 
@@ -102,6 +108,7 @@ the panel's two-factor step and organisation `security.require_sso` apply as for
 | Calls | WorkSuite launcher feed (`account.worksuitecloud.com/launcher/v1/apps`) | browser, with the WorkSuite cookies (shared launcher) |
 | Calls | OneAuth discovery, JWKS, token endpoint | server, OIDC |
 | Consumes | OneAuth staff provisioning (`POST /api/v1/auth/wsc/provision`) and back-channel logout | signed by OneAuth (docs/sso-phase-b.md) |
+| Calls | OneAuth directory look-up (`/api/v1/directory/lookup`) | server, with the signed-in admin's own OneAuth access token (invite wizard, off by default) |
 | Calls | other WorkSuite apps | none |
 
 **People and WorkSuite HR:** CloudPanel keeps no employee records. Its accounts are hosting customers and Livezen
