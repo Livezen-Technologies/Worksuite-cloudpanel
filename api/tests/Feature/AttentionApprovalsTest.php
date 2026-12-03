@@ -359,14 +359,14 @@ class AttentionApprovalsTest extends TestCase
         $this->assertSame(['active', true, 'root', null, null], [$g['status'], $g['open_ended'], $g['linux_user'], $g['expires_at'], $g['expires_in_seconds']]);
         $this->assertSame(0, Approval::allTenants()->count(), 'no approval request');
 
-        // Commands: built from the address, user and key name; never a password or key material.
-        $cmds = collect($data['commands'])->pluck('command', 'id');
-        $this->assertSame("ssh -i ~/.ssh/mac_book root@{$this->server->ip}", $cmds['unix']);
-        $this->assertStringContainsString('$env:USERPROFILE\\.ssh\\mac_book', $cmds['windows']);
-        $this->assertStringContainsString('-J ', $cmds['gateway']);
+        // Spec v2 (D24): open-ended access is a record only; no root command is offered and nothing is provisioned.
+        $this->assertSame([], $data['commands']);
+        $this->assertFalse($data['provisioned']);
+        $this->assertFalse($data['recording']);
+        $this->assertFalse($data['connect']['enabled']);
         $json = json_encode($data);
         $this->assertStringNotContainsString($key->public_key, $json);
-        $this->assertStringNotContainsStringIgnoringCase('password', implode(' ', $cmds->all()));
+        $this->assertStringNotContainsString('root@', $json);
 
         // Asking again returns the same grant; changing the Linux user is recorded.
         $again = $this->as('super')->postJson("/api/v1/servers/{$this->server->id}/ssh/super-access", ['linux_user' => 'ubuntu'])->json('data.grant');

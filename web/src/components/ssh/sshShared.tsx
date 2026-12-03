@@ -76,7 +76,7 @@ export interface SshConnect {
 export type Enforcement = 'not_enforced' | 'pending' | 'enforced' | 'failed' | 'kill_pending' | 'revoked' | 'unconfirmed'
 export const ENFORCEMENT: Record<Enforcement, [string, Tone]> = {
   not_enforced: ['Record only', 'n'], pending: ['Creating account', 'y'], enforced: ['Account on server', 'g'], failed: ['Account failed', 'r'],
-  kill_pending: ['Removing account', 'y'], revoked: ['Account removed', 'n'], unconfirmed: ['Removal unconfirmed', 'r'],
+  kill_pending: ['Locking account', 'y'], revoked: ['Account locked', 'n'], unconfirmed: ['Lock unconfirmed', 'r'],
 }
 export interface SshEvent { id: number; grant_id: string; server_id: string; user_id: string; actor: string; event: string; from_status: string | null; to_status: string | null; notes: string | null; meta: R | null; ip: string | null; purpose: string | null; source?: 'panel' | 'agent'; created_at: string }
 export interface SshStats { active: number; live_sessions: number | null; pending: number; expired: number; scheduled: number; provisioned?: number; provisioning?: number; failed?: number }

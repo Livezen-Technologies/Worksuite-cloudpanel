@@ -9,6 +9,41 @@ Dates are the dates the work landed on `main`.
 
 ## [Unreleased]
 
+## [1.70.0] — 2026-12-03
+
+### Added
+- **SSH access, spec v2 (docs/ssh-access/PLAN.md §11).**
+  - **Server Managers.** Assign them per server. The new `server_manager` role holds SSH permissions only, as
+    `assigned`, through the existing IAM roles and overrides. A Server Manager sees, approves, extends and revokes
+    access on their servers only. Every attempt elsewhere is refused and logged as `denied`.
+  - **Approval limits.** A Super Admin sets per server (on the policy) how far a Server Manager may approve (nothing,
+    standard or sudo), whether they may revoke, and whether emergency root is offered.
+  - **Approval rules.** No self-approval, and a Server Manager's own request is never auto-approved. No approval above
+    the limit, and no changing the requested profile. The approval dialog shows the requested profile next to the most
+    the approver may grant.
+  - **Emergency root** for Super Admins. It needs a two-factor code, lasts at most 1 hour, uses their own key and
+    cannot be extended. It raises a critical alert and is never a direct root login.
+  - **The server's SSH tab is now Access, Requests, Activity and Policy**, with counts at the top. Connect appears
+    only for a provisioned access. It gives macOS/Linux, Windows and SFTP commands built on the person's own key and a
+    certificate. The in-app terminal and session recording are clearly marked "not available yet".
+  - **Agent events in the timeline.** The heartbeat carries `ssh_events`, stored once each with source `agent`. The
+    activity log filters by source.
+- **Agent: `ssh.configure`, `ssh.grant`, `ssh.revoke`** (Go, **not yet compiled or run**: Go is not installed on the
+  build Mac).
+  - The sshd drop-in is checked with `sshd -t`, rolled back on any failure, and protected by a confirm timer.
+  - Each access gets its own account with certificate login and sudo profiles (I/O logged).
+  - A dead-man timer locks expired accounts even when the panel is unreachable.
+  - Logs go to `/var/log/work-suite/ssh/YYYY-MM-DD.jsonl` (0640 root:adm, kept 180 days) and are shipped to the
+    panel, together with sshd sign-ins read from journald.
+  - All three types are signed and can be disabled in `policy.json`. `SSH_ACCESS_ENFORCE` stays off by default.
+
+### Changed
+- **Statuses are now truthful.** An access shows Active only when its server confirmed the account. Otherwise it is
+  Approved, Provisioning or Failed. "Live sessions" reads "Not tracked".
+- **Revocation and expiry lock the account and keep its home directory** (`usermod -L -e 1`). The account is never
+  deleted.
+- **Open-ended Super Administrator Access is a record only.** Its root commands and card are gone.
+
 ## [1.69.0] — 2026-12-02
 
 ### Added
