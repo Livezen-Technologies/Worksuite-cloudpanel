@@ -68,7 +68,7 @@ class DomainStateNotifier
     /** The organisation's owners, and every member the project owner granted a DNS permission. */
     public function recipients(Project $project)
     {
-        $members = Membership::allTenants()->where('organization_id', $project->organization_id)->where('status', 'active')->get(['user_id', 'role']);
+        $members = Membership::allTenants()->where('organization_id', $project->organization_id)->where('status', 'active')->accepted()->get(['user_id', 'role']);
         $granted = ProjectDomainGrant::withoutGlobalScopes()->where('project_id', $project->id)->pluck('user_id')->all();
         $ids = $members->filter(fn ($m) => $m->role === 'owner' || in_array($m->user_id, $granted, true))->pluck('user_id')->unique()->all();
 

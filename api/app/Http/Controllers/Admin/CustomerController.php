@@ -245,10 +245,11 @@ class CustomerController extends Controller
 
     private function assertNotLastOwner(Organization $org, \App\Models\Membership $m): void
     {
-        if ($m->role !== 'owner') {
+        // Finding 8 (D21): a pending invitation is not an owner, so it neither counts nor is protected.
+        if ($m->role !== 'owner' || ! $m->isAccepted()) {
             return;
         }
-        $owners = \App\Models\Membership::allTenants()->where('organization_id', $org->id)->where('role', 'owner')->where('status', 'active')->count();
+        $owners = \App\Models\Membership::allTenants()->where('organization_id', $org->id)->where('role', 'owner')->where('status', 'active')->accepted()->count();
         if ($m->status === 'active' && $owners <= 1) {
             throw \App\Exceptions\ApiException::conflict('This is the only owner. Make someone else an owner first.');
         }

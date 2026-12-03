@@ -86,12 +86,12 @@ class IamUsersRolesTest extends TestCase
         // Two active Super Admins: one may step the other down.
         $this->api($tokenA)->patchJson("/api/v1/users/{$b->id}", ['role' => 'devops'])->assertOk();
 
-        // B is a Super Admin again; A's membership is only an unaccepted invitation, so B is the last active one.
+        // B is a Super Admin again and A's membership becomes only an unaccepted invitation: B is the last accepted
+        // one, and A, no longer a member until accepting (finding 8), can't act at all.
         Membership::allTenants()->where('user_id', $b->id)->update(['role' => 'super_admin']);
         Membership::allTenants()->where('user_id', $a->id)->update(['invite_token_hash' => str_repeat('a', 64)]);
-        $this->api($tokenA)->patchJson("/api/v1/users/{$b->id}", ['role' => 'devops'])->assertStatus(409);
-        $this->api($tokenA)->postJson("/api/v1/users/{$b->id}/status", ['status' => 'suspended'])->assertStatus(409);
-        $this->api($tokenA)->deleteJson("/api/v1/users/{$b->id}")->assertStatus(409);
+        $this->api($tokenA)->patchJson("/api/v1/users/{$b->id}", ['role' => 'devops'])->assertForbidden();
+        $this->api($tokenB)->deleteJson("/api/v1/users/{$b->id}")->assertStatus(409);
         $this->assertSame('super_admin', Membership::allTenants()->where('user_id', $b->id)->value('role'));
     }
 

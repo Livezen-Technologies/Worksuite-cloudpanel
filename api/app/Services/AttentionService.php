@@ -410,7 +410,7 @@ class AttentionService
     public function assign(AttentionCase $case, User $actor, ?string $userId): AttentionCase
     {
         $this->expectOpen($case);
-        if ($userId !== null && ! Membership::where('user_id', $userId)->where('status', 'active')->exists()) {
+        if ($userId !== null && ! Membership::where('user_id', $userId)->where('status', 'active')->accepted()->exists()) {
             throw ApiException::validation(['user_id' => ['Choose a member of this organisation.']]);
         }
         $to = $userId ? User::find($userId) : null;

@@ -241,7 +241,7 @@ class EmailTemplateService
         }
         $roles = self::RECIPIENTS[$this->definition($key)['group']] ?? self::RECIPIENTS['default'];
         $users = User::whereIn('id', Membership::allTenants()->where('organization_id', $organizationId)
-            ->where('status', 'active')->whereIn('role', $roles)->select('user_id'))->get();
+            ->where('status', 'active')->accepted()->whereIn('role', $roles)->select('user_id'))->get();
 
         return $users->filter(fn (User $u) => $this->notify($key, $u, $vars))->count();
     }
@@ -258,7 +258,7 @@ class EmailTemplateService
         $roles = array_keys(array_filter(config('rbac.roles'), fn ($r) => ($r['scope'] ?? '') === 'platform'));
         $roles = array_merge($roles, \App\Models\Role::where('scope', 'platform')->pluck('name')->all());
         $roles = array_values(array_diff(array_unique($roles), ['viewer', 'billing']));
-        $users = User::whereIn('id', Membership::allTenants()->where('status', 'active')->whereIn('role', $roles)->select('user_id'))->get();
+        $users = User::whereIn('id', Membership::allTenants()->where('status', 'active')->accepted()->whereIn('role', $roles)->select('user_id'))->get();
 
         return $users->filter(fn (User $u) => $this->notify($key, $u, $vars))->count();
     }

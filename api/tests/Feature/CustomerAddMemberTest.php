@@ -40,7 +40,8 @@ class CustomerAddMemberTest extends TestCase
         [$owner, $customer, $ownerToken] = $this->org('owner', 'Acme Lanka');
         $dev = $this->api($staff)->postJson("/api/v1/customers/{$customer->id}/members", ['email' => 'dev@acme.test', 'role' => 'developer'])->assertCreated();
         $devId = DB::table('users')->where('email', 'dev@acme.test')->value('id');
-        DB::table('memberships')->where('user_id', $devId)->update(['status' => 'active']);
+        // They accept: a pending invitation is not a member and never counts as an owner (finding 8).
+        DB::table('memberships')->where('user_id', $devId)->update(['status' => 'active', 'invite_token_hash' => null]);
 
         $this->api($staff)->deleteJson("/api/v1/customers/{$customer->id}/members/{$owner->id}")->assertStatus(409);
         $this->api($staff)->patchJson("/api/v1/customers/{$customer->id}/members/{$owner->id}", ['role' => 'developer'])->assertStatus(409);

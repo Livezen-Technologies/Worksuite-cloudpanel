@@ -417,10 +417,14 @@ class UserController extends Controller
         }
     }
 
-    /** An organisation keeps one owner, and the platform keeps one active Super Admin. */
+    /**
+     * An organisation keeps one owner, and the platform keeps one active Super Admin. Only accepted members count
+     * (finding 8, D21): a pending invitation is not an owner yet, and changing or removing one is never refused here.
+     */
     private function guardLastOwner(Membership $membership, ?string $newRole): void
     {
-        if ($membership->role === 'owner' && $newRole !== 'owner' && Membership::where('role', 'owner')->count() <= 1) {
+        if ($membership->role === 'owner' && $newRole !== 'owner' && $membership->isAccepted()
+            && Membership::where('role', 'owner')->accepted()->count() <= 1) {
             throw ApiException::conflict('An organisation needs at least one owner.');
         }
         if ($membership->role === 'super_admin' && $newRole !== 'super_admin' && self::isFullSuperAdmin($membership) && self::fullSuperAdmins() <= 1) {
@@ -434,7 +438,7 @@ class UserController extends Controller
      */
     private static function fullSuperAdmins(): int
     {
-        return Membership::allTenants()->where('role', 'super_admin')->where('status', 'active')->whereNull('invite_token_hash')
+        return Membership::allTenants()->where('role', 'super_admin')->where('status', 'active')->accepted()
             ->whereNotExists(fn ($q) => self::deniesUsersManage($q->selectRaw('1')->from('user_permission_overrides as o')
                 ->whereColumn('o.organization_id', 'memberships.organization_id')->whereColumn('o.user_id', 'memberships.user_id')))
             ->count();

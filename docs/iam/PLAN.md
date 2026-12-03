@@ -392,7 +392,8 @@ Severity is a judgement. Findings marked **fixed** are fixed in this PR, with te
    - It takes the first row of any organisation (`Controller.php`), not the current one.
    - A person with both a staff membership and a customer membership could be treated as staff, or not, depending on row order.
    - Fix: use the current organisation's membership (phase 2; it touches every cross-tenant check, so it needs its own PR).
-8. **Low (open): an invited existing user is a member before accepting.**
+8. **Low (fixed in 1.69.1): an invited existing user is a member before accepting.**
+   - Now `User::membership()` skips rows that still carry an invite hash, so a pending invitation gives no access, role or permissions (an Allow override alone grants nothing); the last-owner and last-Super-Admin guards count accepted members only (D21).
    - The membership is created `active` with an invite hash, and `User::membership()` ignores the hash.
    - An existing account can switch into the organisation before accepting.
    - Fix in phase 2, with the invitation statuses.
@@ -562,7 +563,7 @@ The matrix's column list gained the spec's extended actions (they appear only wh
 | Item | Notes |
 |---|---|
 | OneAuth look-up in the invite wizard (§3) | Needs worksuite-cloud to add an admin look-up (D17). The wizard's Identity step is where it plugs in. |
-| Finding 8: an invited existing user is a member before accepting | Not fixed here on purpose. Making unaccepted memberships inert (`User::membership()` skipping rows with an invite hash) changes who counts for the last-Super-Admin and last-owner guards and breaks flows where an invited admin already acts. Needs its own PR with the guards counting accepted members only (D21). |
+| ~~Finding 8: an invited existing user is a member before accepting~~ | **Fixed in 1.69.1** (D21): guards count accepted members only, then `User::membership()` skips unaccepted rows. Originally not fixed here on purpose. Making unaccepted memberships inert (`User::membership()` skipping rows with an invite hash) changes who counts for the last-Super-Admin and last-owner guards and breaks flows where an invited admin already acts. Needs its own PR with the guards counting accepted members only (D21). |
 | "Awaiting approval" invitation state | Belongs with the Approval Center's approval types (D15). |
 | Overrides in the Users & Teams list; "expiring overrides" and "invite reminder" attention rules | Phase 6. |
 | Application filter on Users & Teams | Needs the app-access model from phase 4. |

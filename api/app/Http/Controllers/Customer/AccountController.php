@@ -92,7 +92,8 @@ class AccountController extends Controller
 
     private function assertNotLastOwner(Membership $m): void
     {
-        if ($m->role === 'owner' && $m->status === 'active' && Membership::where('role', 'owner')->where('status', 'active')->count() <= 1) {
+        // Finding 8 (D21): only accepted owners count; a pending invitation is not an owner yet.
+        if ($m->role === 'owner' && $m->status === 'active' && $m->isAccepted() && Membership::where('role', 'owner')->where('status', 'active')->accepted()->count() <= 1) {
             throw ApiException::conflict('This is the only owner. Make someone else an owner first.');
         }
     }

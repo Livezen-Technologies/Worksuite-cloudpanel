@@ -209,8 +209,8 @@ class SshAccessService
     /** A person's grant in the current organisation (not their own current one): used for the grantee. */
     public function holderCan(User $user, string $permission): bool
     {
-        $role = Membership::allTenants()->where('organization_id', $this->tenant->id())->where('user_id', $user->id)->where('status', 'active')->value('role');
-        $grant = $this->rbac->effectiveGrant($this->tenant->id(), $user->id, $role, $permission);
+        $role = Membership::allTenants()->where('organization_id', $this->tenant->id())->where('user_id', $user->id)->where('status', 'active')->accepted()->value('role');
+        $grant = $role === null ? null : $this->rbac->effectiveGrant($this->tenant->id(), $user->id, $role, $permission);
 
         return $grant !== null && $grant['constraint'] !== 'read';
     }
@@ -756,7 +756,7 @@ class SshAccessService
     private function holderIsSuperAdmin(User $user): bool
     {
         return Membership::allTenants()->where('organization_id', $this->tenant->id())->where('user_id', $user->id)
-            ->where('status', 'active')->value('role') === 'super_admin';
+            ->where('status', 'active')->accepted()->value('role') === 'super_admin';
     }
 
     /** The grant's one live (unrevoked, unexpired) certificate, if any. */

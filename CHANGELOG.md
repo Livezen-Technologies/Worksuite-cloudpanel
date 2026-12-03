@@ -43,6 +43,26 @@ Dates are the dates the work landed on `main`.
 - **Revocation and expiry lock the account and keep its home directory** (`usermod -L -e 1`). The account is never
   deleted.
 - **Open-ended Super Administrator Access is a record only.** Its root commands and card are gone.
+## [1.69.2] — 2026-12-03
+
+### Changed
+- **Server → Settings → Capacity & placement, tidied.** The two switches are cards with a one-line explanation; the
+  deployment lock turns red while it is on. Usage is four even tiles (RAM, CPU, containers, disk free) instead of a
+  ragged row. The nine fields are grouped (Placement · Kept for the system · Stop placing new apps above), units sit
+  inside the boxes (cores, MB, GB, %, ×) so labels stay short and no label wraps, and defaults show as placeholders.
+  Save stays off until something changes, Reset puts the form back, and the explanation moved next to the buttons.
+  Same fields, same API call.
+
+## [1.69.1] — 2026-12-03
+
+### Fixed
+- **Security finding 8 (D21):** an invitation that hasn't been accepted no longer makes the person a member. Until
+  they accept, an invited existing account can't switch into the organisation, isn't offered it, and has no role or
+  permissions there (an Allow override alone grants nothing); a token bound to it is refused. Staff powers, project
+  access, SSH access and notifications skip pending rows too. Accepting, resending and revoking work as before.
+- **Last-owner guards count accepted owners only.** A pending owner invitation no longer lets the only accepted owner
+  be demoted or removed (Users & Teams, the customer team page and the staff customer page), and a pending owner is
+  not protected by the guard. The last-Super-Admin guard already counted accepted members only.
 
 ## [1.69.0] — 2026-12-02
 

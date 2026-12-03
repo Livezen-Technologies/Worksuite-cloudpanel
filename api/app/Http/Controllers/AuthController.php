@@ -81,7 +81,7 @@ class AuthController extends Controller
      */
     private function guardRequiredSso(User $user): void
     {
-        $org = $user->currentOrganization ?? $user->memberships()->where('status', 'active')->first()?->organization;
+        $org = $user->currentOrganization ?? $user->memberships()->where('status', 'active')->accepted()->first()?->organization;
         if (! $org?->setting('security.require_sso') || in_array($user->roleName(), ['owner', 'super_admin'], true)) {
             return;
         }
@@ -236,7 +236,7 @@ class AuthController extends Controller
     {
         \App\Support\SignInLock::clear($user->email);
         if (! $user->current_organization_id || ! $user->membership()) {
-            $user->current_organization_id = $user->memberships()->where('status', 'active')->value('organization_id');
+            $user->current_organization_id = $user->memberships()->where('status', 'active')->accepted()->value('organization_id');
         }
         $user->forceFill(['last_login_at' => now()])->save();
         // EML: a sign-in from an address this user has not signed in from before.
@@ -274,7 +274,7 @@ class AuthController extends Controller
             'permissions' => array_keys($user->effectivePermissions()),
             'impersonated_by' => ($staff = \App\Support\Impersonation::staffFor($user)) ? ['name' => $staff->name, 'email' => $staff->email, 'expires_at' => $user->currentAccessToken()?->expires_at?->toIso8601ZuluString()] : null,
             'mfa_setup_required' => (bool) ($user->currentOrganization?->setting('security.require_mfa')) && ! $user->hasSecondFactor(),
-            'organizations' => $user->memberships()->with('organization:id,name,slug')->get()->map(fn ($m) => ['id' => $m->organization_id, 'name' => $m->organization?->name, 'role' => $m->role]),
+            'organizations' => $user->memberships()->accepted()->with('organization:id,name,slug')->get()->map(fn ($m) => ['id' => $m->organization_id, 'name' => $m->organization?->name, 'role' => $m->role]),
         ]);
     }
 
