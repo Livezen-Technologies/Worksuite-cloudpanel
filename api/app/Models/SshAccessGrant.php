@@ -30,6 +30,7 @@ class SshAccessGrant extends Model
             'duration_minutes' => 'integer',
             'extensions' => 'integer',
             'open_ended' => 'boolean',
+            'emergency' => 'boolean',
             'starts_at' => 'datetime',
             'activated_at' => 'datetime',
             'expires_at' => 'datetime',

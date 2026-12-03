@@ -99,6 +99,14 @@ return [
             'ssh.view' => 'all', 'ssh.request' => 'all', 'ssh.connect.web' => 'all', 'ssh.connect.ssh' => 'all', 'ssh.connect.sftp' => 'all',
             'attention.view' => 'all', 'attention.manage' => 'all', 'approvals.view' => 'all',
         ]],
+        // SSH access, spec v2 (docs/ssh-access/PLAN.md §11): manages SSH access on the servers a Super Admin assigns
+        // (ssh_server_managers), within the limits the server's policy sets. 'assigned' = assigned servers only.
+        // No servers.* grant and no Linux privilege: the manager's own shell is a grant like anyone else's.
+        'server_manager' => ['label' => 'Server Manager', 'scope' => 'platform', 'grants' => [
+            'ssh.view' => 'assigned', 'ssh.view_all' => 'assigned', 'ssh.request' => 'assigned', 'ssh.approve' => 'assigned',
+            'ssh.extend' => 'assigned', 'ssh.revoke' => 'assigned',
+            'ssh.connect.web' => 'all', 'ssh.connect.ssh' => 'all', 'ssh.connect.sftp' => 'all',
+        ]],
         'billing' => ['label' => 'Billing Manager', 'scope' => 'both', 'grants' => [
             'billing.manage' => 'all', 'logs.view' => 'read', 'audit.view' => 'read', 'app.billing' => 'own_org',
         ]],

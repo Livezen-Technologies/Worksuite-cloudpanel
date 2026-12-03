@@ -9,6 +9,7 @@ use App\Models\Server;
 use App\Models\SshAccessEvent;
 use App\Models\SshAccessGrant;
 use App\Models\SshAccessPolicy;
+use App\Models\SshServerManager;
 use App\Models\User;
 use App\Models\UserSshKey;
 use App\Support\Rbac;
@@ -46,6 +47,29 @@ class SshAccessService
     /** Minutes before expiry at which an active access shows as "expiring soon". */
     public const EXPIRING_SOON = 15;
 
+    /**
+     * Spec v2 access profiles (docs/ssh-access/PLAN.md §11), mapped onto the access levels: monitoring and standard
+     * are a standard shell, admin and custom are sudo, and an emergency grant (break-glass, D24) is emergency root.
+     */
+    public const PROFILES = [
+        'standard' => ['Standard shell', 'Your own Linux account on the server, without sudo.'],
+        'sudo' => ['Sudo', 'Your own Linux account with the approved sudo policy. Every sudo command is logged on the server.'],
+        'emergency_root' => ['Emergency root', 'Break-glass, started by a Super Admin after a two-factor check: a short-lived personal account with full sudo. Never a direct root login.'],
+    ];
+
+    public const PROFILE_RANK = ['none' => 0, 'standard' => 1, 'sudo' => 2, 'emergency_root' => 3];
+
+    /** What a Super Admin may let a Server Manager approve on a server (policy.manager_max_profile). */
+    public const MANAGER_LIMITS = ['none', 'standard', 'sudo'];
+
+    /** Emergency root is short by design: at most an hour, no extension. */
+    public const EMERGENCY_MAX_MINUTES = 60;
+
+    public static function profileOf(string $level, bool $emergency = false): string
+    {
+        return $emergency ? 'emergency_root' : (in_array($level, self::PRIVILEGED, true) ? 'sudo' : 'standard');
+    }
+
     public function __construct(private Authorizer $authorizer, private AuditLogger $audit, private Tenant $tenant, private Rbac $rbac) {}
 
     // ---------------------------------------------------------------- permissions
@@ -69,6 +93,119 @@ class SshAccessService
         }
     }
 
+    /** The person's reach for one permission ('all', 'own_org', 'assigned', 'read') or null. */
+    public function constraint(User $user, string $permission): ?string
+    {
+        return $user->grant($permission)['constraint'] ?? null;
+    }
+
+    /**
+     * Server scope (spec v2): the permission, checked against one server. A grant with the `assigned` constraint
+     * reaches only the servers the person is a Server Manager of; a read-only grant never writes.
+     */
+    public function canOn(User $user, string $permission, Server $server, bool $write = true): bool
+    {
+        try {
+            $this->authorizer->authorize($user, $permission, $server, $write);
+
+            return true;
+        } catch (ApiException) {
+            return false;
+        }
+    }
+
+    /** @return list<string> the servers this person is a Server Manager of */
+    public function assignedServerIds(User $user): array
+    {
+        return SshServerManager::where('user_id', $user->id)->pluck('server_id')->all();
+    }
+
+    public function isManagerOn(User $user, string $serverId): bool
+    {
+        return SshServerManager::where('user_id', $user->id)->where('server_id', $serverId)->exists();
+    }
+
+    /** May the person see this server's SSH screen at all? (Reads are scoped too, and a refusal is recorded.) */
+    public function assertServerVisible(User $user, Server $server): void
+    {
+        if (! $this->canOn($user, 'ssh.view', $server, false)) {
+            $msg = $this->can($user, 'ssh.view') ? 'This server is not assigned to you.' : 'Your role does not allow viewing SSH access.';
+            $this->denied(null, $server, $user, 'view', $msg);
+            throw ApiException::forbidden($msg);
+        }
+    }
+
+    /**
+     * A refused action, recorded outside the refused transaction (spec v2: "record denied actions"): one timeline row
+     * (event `denied`) and one hash-chained audit entry. Never throws: a failure to record must not hide the refusal.
+     */
+    public function denied(?SshAccessGrant $g, ?Server $server, User $actor, string $action, string $reason): void
+    {
+        try {
+            $serverId = $g?->server_id ?? $server?->id;
+            $request = app()->runningInConsole() && ! app()->runningUnitTests() ? null : request();
+            SshAccessEvent::create([
+                'organization_id' => $g?->organization_id ?? $server?->organization_id ?? $this->tenant->id(),
+                'ssh_access_grant_id' => $g?->id, 'server_id' => $serverId, 'user_id' => $g?->user_id,
+                'actor_id' => $actor->id, 'actor' => $actor->email, 'event' => 'denied', 'from_status' => $g?->status, 'to_status' => $g?->status,
+                'notes' => $reason, 'meta' => ['action' => $action, 'role' => $actor->roleName()], 'ip' => $request?->ip(),
+            ]);
+            $this->audit->log('ssh.denied', 'ssh_access', $g?->id, array_filter(['server_id' => $serverId, 'action' => $action, 'reason' => $reason]),
+                $g?->organization_id ?? $server?->organization_id, $actor->id, $actor->email);
+        } catch (\Throwable) {
+            // recording is best effort; the refusal itself stands
+        }
+    }
+
+    /** Runs an action; a 403 on the way is recorded as a denied action, then re-thrown. */
+    private function guard(?SshAccessGrant $g, ?Server $server, User $actor, string $action, callable $fn): mixed
+    {
+        try {
+            return $fn();
+        } catch (ApiException $e) {
+            if ($e->status === 403) {
+                $this->denied($g, $server, $actor, $action, $e->getMessage());
+            }
+            throw $e;
+        }
+    }
+
+    /**
+     * Server Manager limits: someone whose grant for $permission is `assigned` acts only within the server's
+     * policy (manager_max_profile; emergency root never). Read from the current policy, so a Super Admin's change
+     * applies at once; an unreadable policy refuses (fail closed).
+     */
+    public function assertWithinLimit(User $actor, SshAccessGrant $g, Server $server, string $permission): void
+    {
+        if ($this->constraint($actor, $permission) !== 'assigned') {
+            return;
+        }
+        $profile = self::profileOf($g->access_level, (bool) $g->emergency);
+        try {
+            $limit = $this->managerLimits($server)['max_profile'];
+        } catch (ApiException) {
+            throw ApiException::forbidden('No SSH policy applies to this server, so a Server Manager cannot decide here.');
+        }
+        if ($profile === 'emergency_root' || self::PROFILE_RANK[$profile] > self::PROFILE_RANK[$limit]) {
+            $label = self::PROFILES[$profile][0];
+            throw ApiException::forbidden($limit === 'none'
+                ? 'Server Managers may not decide SSH access on this server. A Super Admin must decide it.'
+                : "This is above your approval limit on this server: you may decide up to \"".self::PROFILES[$limit][0]."\", and this access is \"{$label}\". A Super Admin must decide it.");
+        }
+    }
+
+    /** @return array{max_profile: string, may_revoke: bool} */
+    public function managerLimits(Server $server): array
+    {
+        $p = $this->policyFor($server);
+        $max = in_array($p->manager_max_profile, self::MANAGER_LIMITS, true) ? $p->manager_max_profile : 'none';
+        if ($max === 'sudo' && ! $p->allow_sudo) {
+            $max = 'standard';
+        }
+
+        return ['max_profile' => $max, 'may_revoke' => (bool) ($p->manager_may_revoke ?? false)];
+    }
+
     /** A person's grant in the current organisation (not their own current one): used for the grantee. */
     public function holderCan(User $user, string $permission): bool
     {
@@ -78,11 +215,18 @@ class SshAccessService
         return $grant !== null && $grant['constraint'] !== 'read';
     }
 
-    /** List queries: without ssh.view_all a person sees the accesses they hold or asked for. */
+    /**
+     * List queries: without ssh.view_all a person sees the accesses they hold or asked for; a Server Manager
+     * (ssh.view_all as `assigned`) also sees everyone's on their assigned servers, and nothing else.
+     */
     public function scopeVisible(Builder $query, User $user): Builder
     {
+        $own = fn ($q) => $q->where('user_id', $user->id)->orWhere('requested_by', $user->id);
         if (! $this->can($user, 'ssh.view_all')) {
-            $query->where(fn ($q) => $q->where('user_id', $user->id)->orWhere('requested_by', $user->id));
+            $query->where($own);
+        } elseif ($this->constraint($user, 'ssh.view_all') === 'assigned') {
+            $ids = $this->assignedServerIds($user);
+            $query->where(fn ($q) => $own($q)->orWhereIn('server_id', $ids));
         }
 
         return $query;
@@ -90,7 +234,14 @@ class SshAccessService
 
     public function canSee(User $user, SshAccessGrant $grant): bool
     {
-        return $grant->user_id === $user->id || $grant->requested_by === $user->id || $this->can($user, 'ssh.view_all');
+        if ($grant->user_id === $user->id || $grant->requested_by === $user->id) {
+            return true;
+        }
+        if (! $this->can($user, 'ssh.view_all')) {
+            return false;
+        }
+
+        return $this->constraint($user, 'ssh.view_all') !== 'assigned' || $this->isManagerOn($user, $grant->server_id);
     }
 
     public function findVisible(User $user, string $id): SshAccessGrant
@@ -113,6 +264,7 @@ class SshAccessService
             'max_duration_minutes' => 1440, 'max_extensions' => 2, 'approval' => 'production_or_privileged',
             'require_mfa' => true, 'allow_sudo' => true, 'allowed_cidrs' => null, 'max_concurrent_sessions' => 2,
             'enabled' => true, 'is_default' => true,
+            'manager_max_profile' => 'standard', 'manager_may_revoke' => true, 'allow_emergency' => true,
         ];
     }
 
@@ -185,7 +337,14 @@ class SshAccessService
     {
         $granteeId = $data['user_id'] ?? null ?: $actor->id;
         $forSelf = $granteeId === $actor->id;
-        $this->must($actor, $forSelf ? 'ssh.request' : 'ssh.assign', $forSelf ? 'Your role does not allow requesting SSH access.' : 'Your role does not allow giving SSH access to someone else.');
+        $perm = $forSelf ? 'ssh.request' : 'ssh.assign';
+        if (! $this->canOn($actor, $perm, $server)) {
+            $msg = ! $this->can($actor, $perm, true)
+                ? ($forSelf ? 'Your role does not allow requesting SSH access.' : 'Your role does not allow giving SSH access to someone else.')
+                : 'This server is not assigned to you.';
+            $this->denied(null, $server, $actor, $forSelf ? 'request' : 'assign', $msg);
+            throw ApiException::forbidden($msg);
+        }
 
         $grantee = User::find($granteeId);
         if (! $grantee || ! $this->holderCan($grantee, 'ssh.request')) {
@@ -231,7 +390,9 @@ class SshAccessService
         // Approved at once only when the creator may approve and either the policy does not ask for a second person or
         // the creator's role is exempt from SSH approval (Approval Center › Approval types; super_admin by default).
         $exempt = app(ApprovalCenter::class)->isExempt($actor, app(ApprovalCenter::class)->types()->get('ssh.temporary_access'));
-        $autoApprove = $this->can($actor, 'ssh.approve', true) && (! self::requiresApproval($snapshot, $server, $level) || $exempt);
+        // Server Managers never approve their own creations (spec v2: no self-approval); their requests wait for someone else.
+        $autoApprove = $this->canOn($actor, 'ssh.approve', $server) && $this->constraint($actor, 'ssh.approve') !== 'assigned'
+            && (! self::requiresApproval($snapshot, $server, $level) || $exempt);
 
         $grant = DB::transaction(function () use ($actor, $server, $grantee, $snapshot, $level, $methods, $minutes, $keyId, $projectId, $startsAt, $data, $autoApprove, $exempt) {
             $grant = SshAccessGrant::create([
@@ -306,33 +467,115 @@ class SshAccessService
         });
     }
 
-    /** Approve a pending request: a second person holding ssh.approve, never the grantee or the requester. */
-    public function approve(SshAccessGrant $grant, User $actor, ?string $notes = null): SshAccessGrant
+    /**
+     * Emergency root (spec v2, D24 — the safest reading of the spec next to D6 and D16): break-glass started by a
+     * Super Admin for themselves, after a current two-factor code. It is a time-boxed (≤ 60 minutes, no extension)
+     * grant with full sudo on the person's own per-grant account and their own key, external SSH only; it is never a
+     * direct root login (root keeps the owner's own key, D6). It needs no second person (the Super Admin is exempt,
+     * D16), raises a critical alert so it is seen at once, and is otherwise an ordinary grant: logged, revocable,
+     * expired by the panel and by the node's own dead-man timer.
+     *
+     * @param  array{duration_minutes: int, purpose: string, ticket_ref?: ?string, user_ssh_key_id: string, otp?: ?string}  $data
+     */
+    public function emergency(User $actor, Server $server, array $data): SshAccessGrant
     {
-        $this->must($actor, 'ssh.approve', 'Your role does not allow approving SSH access.');
-
-        return $this->locked($grant, function (SshAccessGrant $g) use ($actor, $notes) {
-            $this->expect($g, ['pending']);
-            if ($actor->id === $g->user_id || $actor->id === $g->requested_by) {
-                throw ApiException::forbidden('A second person must approve this request.');
+        return $this->guard(null, $server, $actor, 'emergency', function () use ($actor, $server, $data) {
+            if ($actor->roleName() !== 'super_admin' || ! $this->canOn($actor, 'ssh.emergency', $server)) {
+                throw ApiException::forbidden('Only Super Admins can start emergency root access.');
             }
-            // The policy may have tightened since the request: re-check against the stored snapshot only.
-            app(SshEnforcementService::class)->assertEnforceable($g->server, (array) $g->connection_methods);
-            $this->open($g, $actor, $notes);
+            $snapshot = $this->effectivePolicy($server);
+            if (! $this->policyFor($server)->allow_emergency) {
+                throw ApiException::conflict("The policy \"{$snapshot['name']}\" does not allow emergency root on this server.");
+            }
+            if (! $actor->mfa_enabled || ! $actor->mfa_secret) {
+                throw new ApiException('mfa_required', 'Emergency root needs two-factor authentication. Set up an authenticator app under Account › Security first.', 403);
+            }
+            if (! \App\Support\Totp::verify((string) $actor->mfa_secret, $data['otp'] ?? null)) {
+                throw ApiException::validation(['otp' => ['That code is not valid. Enter the current code from your authenticator app.']]);
+            }
+            $minutes = (int) $data['duration_minutes'];
+            if (! in_array($minutes, self::DURATIONS, true) || $minutes > self::EMERGENCY_MAX_MINUTES) {
+                throw ApiException::validation(['duration_minutes' => ['Emergency root lasts at most '.self::EMERGENCY_MAX_MINUTES.' minutes.']]);
+            }
+            $keyId = $data['user_ssh_key_id'] ?? null;
+            if (! $keyId || ! UserSshKey::whereKey($keyId)->where('user_id', $actor->id)->exists()) {
+                throw ApiException::validation(['user_ssh_key_id' => ['Choose one of your registered SSH keys: emergency root signs in with your own key.']]);
+            }
+            app(SshEnforcementService::class)->assertEnforceable($server, ['ssh']);
 
-            return $g->fresh();
+            $grant = DB::transaction(function () use ($actor, $server, $snapshot, $minutes, $keyId, $data) {
+                $grant = SshAccessGrant::create([
+                    'server_id' => $server->id, 'user_id' => $actor->id, 'requested_by' => $actor->id, 'user_ssh_key_id' => $keyId,
+                    'policy_id' => $snapshot['id'], 'policy_snapshot' => $snapshot, 'access_level' => 'admin', 'emergency' => true,
+                    'connection_methods' => ['ssh'], 'purpose' => trim($data['purpose']), 'ticket_ref' => $data['ticket_ref'] ?? null,
+                    'duration_minutes' => $minutes, 'status' => 'pending',
+                ]);
+                $this->record($grant, 'emergency_opened', null, 'pending', null, ['profile' => 'emergency_root', 'duration_minutes' => $minutes, 'step_up' => 'totp', 'ticket_ref' => $grant->ticket_ref], $actor);
+                $this->open($grant, $actor, 'Emergency root started by a Super Admin after a two-factor check.', auto: true);
+
+                return $grant->fresh();
+            });
+            \App\Models\Alert::create([
+                'organization_id' => $server->organization_id, 'resource_type' => 'server', 'resource_id' => $server->id, 'severity' => 'critical', 'status' => 'open',
+                'title' => "Emergency root access on {$server->name}",
+                'message' => "{$actor->email} started emergency root access for {$minutes} minutes: {$grant->purpose}. It ends by itself; revoke it from the server's SSH tab if it is no longer needed.",
+            ]);
+
+            return $grant;
+        });
+    }
+
+    /**
+     * Approve a pending request: a second person holding ssh.approve on this server, never the grantee or the
+     * requester, never above a Server Manager's limit, and never at another level than was asked for
+     * ($asLevel, when the client sends one, must equal the request: an approver cannot raise it silently).
+     */
+    public function approve(SshAccessGrant $grant, User $actor, ?string $notes = null, ?string $asLevel = null): SshAccessGrant
+    {
+        $server = Server::findOrFail($grant->server_id);
+
+        return $this->guard($grant, $server, $actor, 'approve', function () use ($grant, $server, $actor, $notes, $asLevel) {
+            if (! $this->canOn($actor, 'ssh.approve', $server)) {
+                throw ApiException::forbidden($this->can($actor, 'ssh.approve', true) ? 'This server is not assigned to you.' : 'Your role does not allow approving SSH access.');
+            }
+
+            return $this->locked($grant, function (SshAccessGrant $g) use ($actor, $notes, $server, $asLevel) {
+                $this->expect($g, ['pending']);
+                if ($actor->id === $g->user_id || $actor->id === $g->requested_by) {
+                    throw ApiException::forbidden('A second person must approve this request. Nobody approves their own request.');
+                }
+                if ($asLevel !== null && $asLevel !== $g->access_level) {
+                    throw ApiException::forbidden('An approver cannot change the requested access profile. Reject the request and ask for a new one instead.');
+                }
+                $this->assertWithinLimit($actor, $g, $server, 'ssh.approve');
+                // The policy may have tightened since the request: re-check against the stored snapshot only.
+                app(SshEnforcementService::class)->assertEnforceable($g->server, (array) $g->connection_methods);
+                $this->open($g, $actor, $notes);
+
+                return $g->fresh();
+            });
         });
     }
 
     public function reject(SshAccessGrant $grant, User $actor, string $notes): SshAccessGrant
     {
-        $this->must($actor, 'ssh.approve', 'Your role does not allow rejecting SSH access requests.');
+        $server = Server::findOrFail($grant->server_id);
 
-        return $this->locked($grant, function (SshAccessGrant $g) use ($actor, $notes) {
+        return $this->guard($grant, $server, $actor, 'reject', fn () => $this->doReject($grant, $server, $actor, $notes));
+    }
+
+    private function doReject(SshAccessGrant $grant, Server $server, User $actor, string $notes): SshAccessGrant
+    {
+        if (! $this->canOn($actor, 'ssh.approve', $server)) {
+            throw ApiException::forbidden($this->can($actor, 'ssh.approve', true) ? 'This server is not assigned to you.' : 'Your role does not allow rejecting SSH access requests.');
+        }
+
+        return $this->locked($grant, function (SshAccessGrant $g) use ($actor, $notes, $server) {
             $this->expect($g, ['pending']);
             if ($actor->id === $g->user_id) {
                 throw ApiException::forbidden('You cannot decide your own request. Withdraw it instead.');
             }
+            $this->assertWithinLimit($actor, $g, $server, 'ssh.approve');
             $g->update(['status' => 'rejected', 'decided_by' => $actor->id, 'decided_at' => now(), 'decision_notes' => $notes, 'ended_at' => now()]);
             $this->record($g, 'rejected', 'pending', 'rejected', $notes, [], $actor);
 
@@ -342,18 +585,29 @@ class SshAccessService
 
     public function extend(SshAccessGrant $grant, User $actor, int $minutes, ?string $notes = null): SshAccessGrant
     {
-        if (! $this->can($actor, 'ssh.extend', true)) {
-            throw ApiException::forbidden('Your role does not allow extending SSH access. Ask an approver to extend it.');
+        $server = Server::findOrFail($grant->server_id);
+
+        return $this->guard($grant, $server, $actor, 'extend', fn () => $this->doExtend($grant, $server, $actor, $minutes, $notes));
+    }
+
+    private function doExtend(SshAccessGrant $grant, Server $server, User $actor, int $minutes, ?string $notes): SshAccessGrant
+    {
+        if (! $this->canOn($actor, 'ssh.extend', $server)) {
+            throw ApiException::forbidden($this->can($actor, 'ssh.extend', true) ? 'This server is not assigned to you.' : 'Your role does not allow extending SSH access. Ask an approver to extend it.');
         }
         if (! in_array($minutes, self::DURATIONS, true)) {
             throw ApiException::validation(['minutes' => ['Choose one of: '.implode(', ', self::DURATIONS).' minutes.']]);
         }
 
-        return $this->locked($grant, function (SshAccessGrant $g) use ($actor, $minutes, $notes) {
+        return $this->locked($grant, function (SshAccessGrant $g) use ($actor, $minutes, $notes, $server) {
             $this->expect($g, ['active']);
             if ($g->open_ended) {
                 throw ApiException::conflict('Super administrator access has no time limit to extend.');
             }
+            if ($g->emergency) {
+                throw ApiException::conflict('Emergency root access cannot be extended. Start a new one if it is still needed.');
+            }
+            $this->assertWithinLimit($actor, $g, $server, 'ssh.extend');
             $snap = $g->policy_snapshot;
             if ($actor->id === $g->user_id && self::requiresApproval($snap, $g->server, $g->access_level)) {
                 throw ApiException::forbidden('This access needed a second person\'s approval; another approver must extend it.');
@@ -378,8 +632,16 @@ class SshAccessService
     public function revoke(SshAccessGrant $grant, User $actor, string $reason): SshAccessGrant
     {
         $own = $actor->id === $grant->user_id || $actor->id === $grant->requested_by;
-        if (! $own && ! $this->can($actor, 'ssh.revoke', true)) {
-            throw ApiException::forbidden('Your role does not allow revoking someone else\'s SSH access.');
+        if (! $own) {
+            $server = Server::findOrFail($grant->server_id);
+            $this->guard($grant, $server, $actor, 'revoke', function () use ($actor, $server) {
+                if (! $this->canOn($actor, 'ssh.revoke', $server)) {
+                    throw ApiException::forbidden($this->can($actor, 'ssh.revoke', true) ? 'This server is not assigned to you.' : 'Your role does not allow revoking someone else\'s SSH access.');
+                }
+                if ($this->constraint($actor, 'ssh.revoke') === 'assigned' && ! $this->managerLimits($server)['may_revoke']) {
+                    throw ApiException::forbidden('The policy for this server does not let Server Managers revoke access. Ask a Super Admin.');
+                }
+            });
         }
 
         return $this->locked($grant, function (SshAccessGrant $g) use ($actor, $reason) {
@@ -657,6 +919,9 @@ class SshAccessService
         $left = $status === 'active' && $g->expires_at ? max(0, now()->diffInSeconds($g->expires_at, false)) : null;
         $own = $viewer && ($viewer->id === $g->user_id || $viewer->id === $g->requested_by);
         $person = fn (?User $u) => $u ? ['id' => $u->id, 'name' => $u->name, 'email' => $u->email] : null;
+        $display = self::displayStatus($g);
+        $profile = self::profileOf($g->access_level, (bool) $g->emergency);
+        $server = $g->relationLoaded('server') ? $g->server : null;
 
         return [
             'id' => $g->id,
@@ -666,6 +931,13 @@ class SshAccessService
             'connection_methods' => $g->connection_methods, 'purpose' => $g->purpose, 'ticket_ref' => $g->ticket_ref,
             'project_id' => $g->project_id, 'duration_minutes' => $g->duration_minutes,
             'status' => $status, 'expiring_soon' => $left !== null && $left <= self::EXPIRING_SOON * 60,
+            // Spec v2: the truthful status. "active" only when the server's agent confirmed the account.
+            'display_status' => $display, 'provisioned' => $display === 'active', 'provision_note' => self::provisionNote($g, $display),
+            'profile' => $profile, 'profile_label' => self::PROFILES[$profile][0], 'emergency' => (bool) $g->emergency,
+            'linux_account' => self::linuxAccount($g, $display),
+            'user_role' => $g->user_id ? Membership::allTenants()->where('organization_id', $g->organization_id)->where('user_id', $g->user_id)->value('role') : null,
+            'user_is_manager' => $g->user_id ? SshServerManager::allTenants()->where('server_id', $g->server_id)->where('user_id', $g->user_id)->exists() : false,
+            'connect' => $this->connectInfo($g, $display, $viewer, $server),
             'starts_at' => $g->starts_at?->toIso8601ZuluString(), 'activated_at' => $g->activated_at?->toIso8601ZuluString(),
             'expires_at' => $g->expires_at?->toIso8601ZuluString(), 'expires_in_seconds' => $left,
             'original_expires_at' => $g->original_expires_at?->toIso8601ZuluString(), 'extensions' => $g->extensions,
@@ -680,13 +952,226 @@ class SshAccessService
             'certificate' => ($c = $this->liveCertificate($g)) ? ['serial' => $c->serial, 'valid_before' => $c->valid_before?->toIso8601ZuluString(), 'key_fingerprint' => $c->key_fingerprint, 'issued_at' => $c->created_at?->toIso8601ZuluString()] : null,
             'created_at' => $g->created_at?->toIso8601ZuluString(),
             'can' => $viewer ? [
-                'approve' => $status === 'pending' && ! $own && $this->can($viewer, 'ssh.approve', true),
-                'reject' => $status === 'pending' && $viewer->id !== $g->user_id && $this->can($viewer, 'ssh.approve', true),
-                'extend' => $status === 'active' && ! $g->open_ended && $this->can($viewer, 'ssh.extend', true) && $g->extensions < (int) ($g->policy_snapshot['max_extensions'] ?? 0),
-                'revoke' => in_array($status, SshAccessGrant::OPEN, true) && ($own || $this->can($viewer, 'ssh.revoke', true)),
-                'certificate' => $viewer->id === $g->user_id && $status === 'active' && $g->enforcement === 'enforced' && SshEnforcementService::needsNode($g),
+                'approve' => $status === 'pending' && ! $own && $server && $this->canOn($viewer, 'ssh.approve', $server) && $this->withinLimit($viewer, $g, $server, 'ssh.approve'),
+                'reject' => $status === 'pending' && $viewer->id !== $g->user_id && $server && $this->canOn($viewer, 'ssh.approve', $server) && $this->withinLimit($viewer, $g, $server, 'ssh.approve'),
+                'extend' => $status === 'active' && ! $g->open_ended && ! $g->emergency && $server && $this->canOn($viewer, 'ssh.extend', $server) && $this->withinLimit($viewer, $g, $server, 'ssh.extend') && $g->extensions < (int) ($g->policy_snapshot['max_extensions'] ?? 0),
+                'revoke' => in_array($status, SshAccessGrant::OPEN, true) && ($own || ($server && $this->canOn($viewer, 'ssh.revoke', $server)
+                    && ($this->constraint($viewer, 'ssh.revoke') !== 'assigned' || $this->safeLimits($server)['may_revoke']))),
+                'certificate' => $viewer->id === $g->user_id && $display === 'active' && SshEnforcementService::needsNode($g),
             ] : null,
         ];
+    }
+
+    /**
+     * The status the screen shows (spec v2): requested, approved, provisioning, active, failed, expired, revoked or
+     * rejected. "active" means the server's agent confirmed the person's account; an approved access that nothing
+     * provisioned (enforcement off, web terminal only, open-ended records) stays "approved".
+     */
+    public static function displayStatus(SshAccessGrant $g): string
+    {
+        $s = $g->effectiveStatus();
+        if ($s === 'pending') {
+            return 'requested';
+        }
+        if ($s !== 'active') {
+            return $s; // approved (scheduled), expired, revoked, rejected
+        }
+        if ($g->open_ended || ! SshEnforcementService::enabled() || ! SshEnforcementService::needsNode($g)) {
+            return 'approved';
+        }
+
+        return match ($g->enforcement) {
+            'enforced' => 'active',
+            'pending' => 'provisioning',
+            'failed' => 'failed',
+            default => 'approved',
+        };
+    }
+
+    public static function provisionNote(SshAccessGrant $g, string $display): ?string
+    {
+        return match (true) {
+            $display === 'active' => null,
+            $display === 'provisioning' => 'Waiting for the server\'s agent to confirm the account. Connection options appear once it does.',
+            $display === 'failed' => 'The server could not provision the account: '.($g->enforcement_message ?: 'the agent reported a failure.'),
+            $display !== 'approved' => null,
+            (bool) $g->open_ended => 'Record only: open-ended access is never provisioned on the server (D16). Take time-boxed access to connect.',
+            ! SshEnforcementService::enabled() => 'Not provisioned: SSH enforcement is switched off on this panel, so no account exists on the server and nobody can connect with this access.',
+            ! SshEnforcementService::needsNode($g) => 'Not provisioned: the in-app terminal for the host is not available yet, and this access has no external SSH or SFTP.',
+            $g->effectiveStatus() === 'approved' => 'Approved for a scheduled start; the account is provisioned when it starts.',
+            default => 'Not provisioned yet.',
+        };
+    }
+
+    /** The grant's Linux account and its state on the server: planned, provisioning, provisioned, failed or locked (home kept). */
+    public static function linuxAccount(SshAccessGrant $g, string $display): ?array
+    {
+        if ($g->open_ended || ! SshEnforcementService::needsNode($g)) {
+            return null;
+        }
+        $name = $g->unix_account ?: SshEnforcementService::account($g);
+        $state = match (true) {
+            in_array($g->enforcement, ['revoked'], true) => 'locked',
+            in_array($g->enforcement, ['kill_pending', 'unconfirmed'], true) => $g->enforcement,
+            $display === 'active' => 'provisioned',
+            $display === 'provisioning' => 'provisioning',
+            $display === 'failed' => 'failed',
+            default => 'planned',
+        };
+
+        return ['name' => $name, 'state' => $state];
+    }
+
+    /**
+     * What the viewer may connect with. Nothing is offered until the agent confirmed the account; the in-app host
+     * terminal is not built yet and says so. Instructions use the person's own key and the grant's own account,
+     * never a password or key material.
+     */
+    private function connectInfo(SshAccessGrant $g, string $display, ?User $viewer, ?Server $server): array
+    {
+        $holder = $viewer && $viewer->id === $g->user_id;
+        $terminal = ['available' => false, 'reason' => 'The in-app terminal for host access is not available yet (phase 3): the panel opens no shell on the host today.'];
+        $external = ['available' => false, 'reason' => match (true) {
+            ! SshEnforcementService::needsNode($g) => 'This access has no external SSH or SFTP.',
+            $display !== 'active' => self::provisionNote($g, $display) ?? 'This access is not active.',
+            ! $holder => 'Only the person who holds this access can connect with it.',
+            default => null,
+        }];
+        if ($external['reason'] === null && $server) {
+            $host = (string) ($server->ip ?: $server->hostname ?: '');
+            $external = [
+                'available' => $host !== '', 'reason' => $host === '' ? 'This server has no address yet.' : null,
+                'host' => $host, 'account' => $g->unix_account, 'methods' => array_values(array_intersect((array) $g->connection_methods, SshEnforcementService::NODE_METHODS)),
+                'key_file' => \App\Support\SshCommands::keyFile($g->key?->name), 'key_fingerprint' => $g->key?->fingerprint,
+                'certificate_file' => $g->unix_account.'-cert.pub', 'expires_at' => $g->expires_at?->toIso8601ZuluString(),
+            ];
+        }
+
+        return ['terminal' => $terminal, 'external' => $external];
+    }
+
+    private function withinLimit(User $viewer, SshAccessGrant $g, Server $server, string $permission): bool
+    {
+        try {
+            $this->assertWithinLimit($viewer, $g, $server, $permission);
+
+            return true;
+        } catch (ApiException) {
+            return false;
+        }
+    }
+
+    /** Manager limits that never throw (no policy = nothing allowed). */
+    public function safeLimits(Server $server): array
+    {
+        try {
+            return $this->managerLimits($server);
+        } catch (ApiException) {
+            return ['max_profile' => 'none', 'may_revoke' => false];
+        }
+    }
+
+    /** The viewer's place on one server's SSH screen (spec v2 §Roles), and what that lets them decide. */
+    public function scopeFor(User $viewer, Server $server): array
+    {
+        $role = $viewer->roleName();
+        $approve = $this->constraint($viewer, 'ssh.approve');
+        $limits = $this->safeLimits($server);
+
+        return [
+            'role' => $role,
+            'kind' => match (true) {
+                $role === 'super_admin' => 'super_admin',
+                $approve === 'assigned' && $this->isManagerOn($viewer, $server->id) => 'server_manager',
+                $approve !== null && $approve !== 'assigned' && $approve !== 'read' => 'approver',
+                default => 'user',
+            },
+            'manager' => $this->isManagerOn($viewer, $server->id),
+            'max_profile' => $approve === null || $approve === 'read' || ! $this->canOn($viewer, 'ssh.approve', $server) ? 'none'
+                : ($approve === 'assigned' ? $limits['max_profile'] : 'sudo'),
+            'may_revoke' => $this->canOn($viewer, 'ssh.revoke', $server) && ($this->constraint($viewer, 'ssh.revoke') !== 'assigned' || $limits['may_revoke']),
+            'policies' => $this->canOn($viewer, 'ssh.policies', $server) && $this->constraint($viewer, 'ssh.policies') !== 'assigned',
+            'emergency' => $role === 'super_admin' && $this->canOn($viewer, 'ssh.emergency', $server),
+        ];
+    }
+
+    /** What is recorded for this server, and what is not (spec v2: show the actual coverage). */
+    public function coverage(Server $server): array
+    {
+        $ready = SshEnforcementService::enabled() && $server->ssh_enforcement === 'ready';
+
+        return [
+            'access_events' => ['state' => 'on', 'text' => 'Requests, approvals, provisioning, expiry and revocation are recorded in the panel: an append-only timeline plus the hash-chained audit log.'],
+            'server_log' => ['state' => $ready ? 'on' : 'off', 'path' => '/var/log/work-suite/ssh/YYYY-MM-DD.jsonl',
+                'text' => $ready ? 'The server\'s agent writes every access event to a date-named JSON Lines file (root:adm, 0640) and ships it to the panel.' : 'Not written: the server has not confirmed SSH enforcement, so its agent keeps no SSH log yet.'],
+            'sign_ins' => ['state' => $ready ? 'on' : 'off', 'text' => $ready ? 'Sign-ins and sign-outs of WorkSuite accounts (key, certificate serial, source address) are read from the server\'s journal by its agent.' : 'Not collected: needs SSH enforcement on this server.'],
+            'terminal_recording' => ['state' => 'unsupported', 'text' => 'Not available: terminal input and output of host sessions are not recorded. External SSH sessions connect straight to the server, outside any gateway.'],
+            'command_capture' => ['state' => 'unsupported', 'text' => 'Not available: commands typed in SSH sessions are not captured. For sudo profiles, sudo itself logs each sudo command (with I/O logs) on the server only.'],
+        ];
+    }
+
+    /** Agent event names the panel accepts with a heartbeat (agent/internal/executor/sshlog.go). */
+    public const AGENT_EVENTS = [
+        'node_configured', 'node_configure_failed', 'node_configure_rolled_back', 'node_account_provisioned', 'node_account_updated',
+        'node_provision_failed', 'node_account_locked', 'node_sessions_terminated', 'node_revoke_failed', 'node_expired_locally',
+        'ssh_login_accepted', 'ssh_login_failed', 'ssh_session_closed',
+    ];
+
+    private const AGENT_META = ['account', 'result', 'message', 'processes_killed', 'method', 'key_fingerprint', 'cert_id', 'serial',
+        'source_ip', 'source_port', 'session_id', 'expires_at', 'profile', 'access_level', 'sudo', 'command_id', 'hostname', 'home_kept'];
+
+    /**
+     * Events the server's agent shipped with a heartbeat (date-named log on the node → here, the protected central
+     * copy). Stored once per agent event id; anything outside the known names and fields is dropped, never stored.
+     *
+     * @param  list<array<string, mixed>>  $events
+     */
+    public function ingestAgentEvents(Server $server, array $events): int
+    {
+        $n = 0;
+        foreach (array_slice($events, 0, 500) as $e) {
+            $id = (string) ($e['id'] ?? '');
+            $event = (string) ($e['event'] ?? '');
+            if (! preg_match('/^[A-Za-z0-9._:-]{8,64}$/', $id) || ! in_array($event, self::AGENT_EVENTS, true)) {
+                continue;
+            }
+            if (SshAccessEvent::allTenants()->where('server_id', $server->id)->where('agent_event_id', $id)->exists()) {
+                continue;
+            }
+            $grantId = is_string($e['grant_id'] ?? null) && \Illuminate\Support\Str::isUuid($e['grant_id']) ? $e['grant_id'] : null;
+            $grant = $grantId ? SshAccessGrant::allTenants()->where('server_id', $server->id)->find($grantId) : null;
+            $meta = [];
+            foreach (self::AGENT_META as $k) {
+                $v = $e[$k] ?? null;
+                if (is_scalar($v)) {
+                    $meta[$k] = is_string($v) ? mb_substr($v, 0, 500) : $v;
+                }
+            }
+            try {
+                $at = isset($e['ts']) ? \Illuminate\Support\Carbon::parse((string) $e['ts'])->utc() : now();
+            } catch (\Throwable) {
+                $at = now();
+            }
+            if ($at->gt(now()->addMinutes(5))) {
+                $at = now();
+            }
+            try {
+                SshAccessEvent::create([
+                    'organization_id' => $server->organization_id, 'ssh_access_grant_id' => $grant?->id, 'server_id' => $server->id,
+                    'user_id' => $grant?->user_id, 'actor_id' => null, 'actor' => 'agent', 'event' => $event,
+                    'from_status' => null, 'to_status' => null, 'notes' => isset($meta['message']) ? (string) $meta['message'] : null,
+                    'meta' => $meta ?: null, 'ip' => isset($meta['source_ip']) && filter_var($meta['source_ip'], FILTER_VALIDATE_IP) ? $meta['source_ip'] : null,
+                    'source' => 'agent', 'agent_event_id' => $id, 'created_at' => $at,
+                ]);
+            } catch (\Illuminate\Database\QueryException) {
+                continue; // the same event arrived twice at once
+            }
+            $this->audit->log('ssh.'.$event, 'ssh_access', $grant?->id, array_filter(['server_id' => $server->id, 'agent_event_id' => $id] + $meta, fn ($v) => $v !== null),
+                $server->organization_id, null, 'agent');
+            $n++;
+        }
+
+        return $n;
     }
 
     public static function presentEvent(SshAccessEvent $e): array
@@ -696,7 +1181,7 @@ class SshAccessService
         return [
             'id' => $e->id, 'grant_id' => $e->ssh_access_grant_id, 'server_id' => $e->server_id, 'user_id' => $e->user_id,
             'actor' => $e->actor, 'event' => $e->event, 'from_status' => $e->from_status, 'to_status' => $e->to_status,
-            'notes' => $e->notes, 'meta' => $e->meta, 'ip' => $e->ip, 'purpose' => $g?->purpose,
+            'notes' => $e->notes, 'meta' => $e->meta, 'ip' => $e->ip, 'purpose' => $g?->purpose, 'source' => $e->source ?? 'panel',
             'created_at' => $e->created_at?->toIso8601ZuluString(),
         ];
     }
@@ -710,7 +1195,12 @@ class SshAccessService
         return [
             'active' => $q()->whereIn('status', ['active', 'approved'])->where(fn ($w) => $w->where('expires_at', '>', $now)->orWhere('open_ended', true))
                 ->where(fn ($w) => $w->whereNull('starts_at')->orWhere('starts_at', '<=', $now))->count(),
-            'live_sessions' => 0, // sessions arrive with the gateway (phase 2)
+            // Spec v2: only accesses the server's agent confirmed count as provisioned; sessions are not tracked yet.
+            'provisioned' => $q()->whereIn('status', ['active', 'approved'])->where('expires_at', '>', $now)->where('enforcement', 'enforced')
+                ->where('open_ended', false)->get()->filter(fn (SshAccessGrant $g) => self::displayStatus($g) === 'active')->count(),
+            'provisioning' => SshEnforcementService::enabled() ? $q()->where('status', 'active')->where('expires_at', '>', $now)->where('enforcement', 'pending')->count() : 0,
+            'failed' => SshEnforcementService::enabled() ? $q()->where('status', 'active')->where('expires_at', '>', $now)->where('enforcement', 'failed')->count() : 0,
+            'live_sessions' => null, // not tracked: sessions connect to the server directly (phase 3 adds the gateway)
             'pending' => $q()->where('status', 'pending')->count(),
             'expired' => $q()->where(fn ($w) => $w->where('status', 'expired')->orWhere(fn ($x) => $x->whereIn('status', ['active', 'approved'])->where('expires_at', '<=', $now)))->count(),
             'scheduled' => $q()->where('status', 'approved')->where('starts_at', '>', $now)->count(),
