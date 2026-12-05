@@ -9,6 +9,16 @@ Dates are the dates the work landed on `main`.
 
 ## [Unreleased]
 
+### Fixed
+
+- **OneAuth issuer default** (central identity plan I1, worksuite-cloud `docs/central-identity-plan.md` §2.2):
+  `ONEAUTH_ISSUER` defaulted to `https://auth.worksuitecloud.com/t/worksuite`, a path OneAuth does not serve (it
+  accepts only bare origins as issuers), so the every-account "Sign in with WorkSuite" could never work on the
+  default. The default is now the bare host `https://auth.worksuitecloud.com` (`config/services.php`,
+  `.env.example`, `docs/api-manager.md`). Only the default changes: an `ONEAUTH_ISSUER` set in `api/.env` still wins
+  (the IAM plan records production on the bare host since D39, 2026-12-03; check with `grep ONEAUTH_ISSUER api/.env`
+  before the deploy). No env change is made by this PR.
+
 ## [1.73.0] — 2026-12-03
 
 ### Added

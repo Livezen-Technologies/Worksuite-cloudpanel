@@ -56,13 +56,13 @@ return [
 
 
     // OneAuth sign-in for everyone with a panel account (customers and org members), behind a flag that is off by
-    // default (docs/api-manager.md, "OneAuth client"). OIDC authorization code + PKCE S256 against the WorkSuite
-    // tenant issuer. It links a OneAuth identity to an existing panel account only on a verified e-mail match (and
+    // default (docs/api-manager.md, "OneAuth client"). OIDC authorization code + PKCE S256 against OneAuth's issuer,
+    // the bare host https://auth.worksuitecloud.com (OneAuth serves no /t/<tenant> issuer path; central identity plan I1). It links a OneAuth identity to an existing panel account only on a verified e-mail match (and
     // keeps the subject, so later sign-ins follow the subject); it never creates an account. Password, passkey and
     // the other sign-in apps keep working.
     'oneauth' => [
         'enabled' => filter_var(env('ONEAUTH_SIGNIN_ENABLED', false), FILTER_VALIDATE_BOOL),
-        'issuer' => env('ONEAUTH_ISSUER', 'https://auth.worksuitecloud.com/t/worksuite'),
+        'issuer' => env('ONEAUTH_ISSUER', 'https://auth.worksuitecloud.com'),
         'client_id' => env('ONEAUTH_CLIENT_ID', 'cloudpanel-web'),
         // Empty: a public PKCE client. Set: sent as client_secret (a confidential client).
         'client_secret' => env('ONEAUTH_CLIENT_SECRET', ''),

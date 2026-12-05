@@ -63,7 +63,7 @@ Deny by default; each scope grants at most these abilities, intersected with the
 
 ## OneAuth client
 
-Issuer: `https://auth.worksuitecloud.com/t/worksuite` (staff: `WSC_OIDC_ISSUER`, see docs/sso-phase-b.md).
+Issuer: `https://auth.worksuitecloud.com` (staff: `WSC_OIDC_ISSUER`, see docs/sso-phase-b.md).
 
 | Client id | Type | Redirect URIs | Post-logout URIs | Scopes | Used by |
 | --- | --- | --- | --- | --- | --- |
@@ -79,7 +79,7 @@ panel has no desktop or mobile app, and its outbound calls below use no OneAuth 
 | Setting | Default |
 | --- | --- |
 | `ONEAUTH_SIGNIN_ENABLED` | `false` (hidden; `GET /api/v1/auth/sso/oneauth` answers 404) |
-| `ONEAUTH_ISSUER` | `https://auth.worksuitecloud.com/t/worksuite` |
+| `ONEAUTH_ISSUER` | `https://auth.worksuitecloud.com` |
 | `ONEAUTH_CLIENT_ID` | `cloudpanel-web` |
 | `ONEAUTH_CLIENT_SECRET` | empty (public client) |
 | `ONEAUTH_SCOPES` | `openid email profile` |
