@@ -11,6 +11,10 @@ class StripeWebhookController extends Controller
 {
     public function handle(Request $request, \App\Support\Payments $providers)
     {
+        // C9: WorkSuite Finance owns payments; a 410 tells the provider to stop sending here.
+        if (\App\Support\FinanceBilling::on()) {
+            return response()->json(['error' => ['code' => 'finance_owns_payments', 'message' => 'Stripe payments are handled by WorkSuite Finance.']], 410);
+        }
         // Stripe events are accepted whenever Stripe is configured, even if customers default to another provider.
         $payments = in_array('stripe', $providers->available(), true) ? $providers->make('stripe') : null;
         if (! $payments instanceof StripePaymentGateway) {

@@ -64,6 +64,8 @@ Route::get('invoices/{id}/pdf', [\App\Http\Controllers\SignedFileController::cla
 Route::get('status', [Admin\StatusPageController::class, 'public'])->middleware('throttle:api')->name('status.public');
 Route::post('webhooks/stripe', [\App\Http\Controllers\StripeWebhookController::class, 'handle'])->middleware('throttle:api')->name('webhooks.stripe');
 Route::post('webhooks/paypal', [\App\Http\Controllers\PayPalWebhookController::class, 'handle'])->middleware('throttle:api')->name('webhooks.paypal');
+// C9: WorkSuite Finance's signed events (X-WS-Signature). 404 while FINANCE_BILLING=off.
+Route::post('webhooks/finance', [\App\Http\Controllers\FinanceEventController::class, 'handle'])->middleware('throttle:api')->name('webhooks.finance');
 
 // `gateway`: API Management callers (WS-API-Gateway assertion, off by default; app./me./auth./jobs./enterprise. only).
 Route::middleware(['auth:sanctum,gateway', 'tenant', 'admin.network', 'throttle:api', 'idempotent', 'audit', 'project.role'])->group(function () {
@@ -779,8 +781,8 @@ Route::middleware(['auth:sanctum,gateway', 'tenant', 'admin.network', 'throttle:
     Route::post('customers/{id}/members/{userId}/password-reset', [Admin\CustomerController::class, 'sendPasswordReset'])->middleware('perm:users.manage')->name('customers.password-reset');
     Route::post('customers/{id}/impersonate', [Admin\CustomerController::class, 'impersonate'])->middleware('perm:users.manage')->name('customers.impersonate');
     Route::post('customers/{id}/reactivate', [Admin\CustomerController::class, 'reactivate'])->middleware('perm:users.manage')->name('customers.reactivate');
-    Route::post('customers/{id}/invoices/{invoiceId}/refund', [Admin\CustomerController::class, 'refund'])->middleware('perm:billing.manage')->name('customers.invoices.refund');
-    Route::post('customers/{id}/plan', [Admin\CustomerController::class, 'setPlan'])->middleware('perm:billing.manage')->name('customers.plan');
+    Route::post('customers/{id}/invoices/{invoiceId}/refund', [Admin\CustomerController::class, 'refund'])->middleware(['perm:billing.manage', 'finance.billing:local'])->name('customers.invoices.refund');
+    Route::post('customers/{id}/plan', [Admin\CustomerController::class, 'setPlan'])->middleware(['perm:billing.manage', 'finance.billing:local'])->name('customers.plan');
 
     /*
      * Customers (CUST-1..5). Reading is open to staff who already manage
@@ -848,7 +850,8 @@ Route::middleware(['auth:sanctum,gateway', 'tenant', 'admin.network', 'throttle:
      */
     Route::prefix('finance')->name('finance.')->group(function () {
         $read = 'perm:billing.manage|billing';
-        $write = 'perm:billing.manage';
+        // C9: CloudPanel's own money writes stop with FINANCE_BILLING=on and pause during the freeze.
+        $write = ['perm:billing.manage', 'finance.billing:local'];
 
         Route::get('overview', [Finance\OverviewController::class, 'show'])->middleware($read)->name('overview');
         Route::get('reports', [Finance\ReportController::class, 'show'])->middleware($read)->name('reports');
@@ -894,6 +897,17 @@ Route::middleware(['auth:sanctum,gateway', 'tenant', 'admin.network', 'throttle:
         Route::get('settings', [Finance\SettingsController::class, 'show'])->middleware($read)->name('settings.show');
         Route::patch('settings', [Finance\SettingsController::class, 'update'])->middleware($write)->name('settings.update');
         Route::post('settings/test-gateway', [Finance\SettingsController::class, 'testGateway'])->middleware($write)->name('settings.test-gateway');
+
+        // C9: the WorkSuite Finance cut-over (docs/finance-cutover.md). Reads for billing staff; freeze, sync and retry
+        // need billing.manage and are never blocked by the freeze they control.
+        Route::get('cutover', [Finance\CutoverController::class, 'status'])->middleware($read)->name('cutover.status');
+        Route::get('cutover/links', [Finance\CutoverController::class, 'links'])->middleware($read)->name('cutover.links');
+        Route::get('cutover/events', [Finance\CutoverController::class, 'events'])->middleware($read)->name('cutover.events');
+        Route::get('cutover/usage', [Finance\CutoverController::class, 'usage'])->middleware($read)->name('cutover.usage');
+        Route::get('cutover/shadow-report', [Finance\CutoverController::class, 'shadowReport'])->middleware($read)->name('cutover.shadow-report');
+        Route::post('cutover/freeze', [Finance\CutoverController::class, 'freeze'])->middleware('perm:billing.manage')->name('cutover.freeze');
+        Route::post('cutover/links/sync', [Finance\CutoverController::class, 'syncLinks'])->middleware('perm:billing.manage')->name('cutover.links.sync');
+        Route::post('cutover/events/{id}/retry', [Finance\CutoverController::class, 'retryEvent'])->middleware('perm:billing.manage')->whereNumber('id')->name('cutover.events.retry');
     });
 
     Route::get('permissions', [Admin\RoleController::class, 'catalog'])->middleware('perm:users.manage|audit.view')->name('permissions.catalog');
@@ -1152,11 +1166,11 @@ Route::middleware(['auth:sanctum,gateway', 'tenant', 'admin.network', 'throttle:
             Route::get('billing/invoices/{id}/pdf', [Customer\BillingController::class, 'invoicePdf'])->name('billing.invoice-pdf');
         });
         Route::middleware('perm:app.billing')->group(function () {
-            Route::post('billing/plan', [Customer\BillingController::class, 'changePlan'])->middleware('perm:app.team')->name('billing.plan');
-            Route::post('billing/payment-method', [Customer\BillingController::class, 'paymentMethod'])->name('billing.payment-method');
+            Route::post('billing/plan', [Customer\BillingController::class, 'changePlan'])->middleware(['perm:app.team', 'finance.billing:frozen'])->name('billing.plan');
+            Route::post('billing/payment-method', [Customer\BillingController::class, 'paymentMethod'])->middleware('finance.billing:local')->name('billing.payment-method');
             Route::post('billing/portal', [Customer\BillingController::class, 'portal'])->name('billing.portal');
-            Route::post('billing/provider', [Customer\BillingController::class, 'provider'])->middleware('perm:app.team')->name('billing.provider');
-            Route::post('billing/cancel', [Customer\BillingController::class, 'cancel'])->middleware('perm:app.team')->name('billing.cancel');
+            Route::post('billing/provider', [Customer\BillingController::class, 'provider'])->middleware(['perm:app.team', 'finance.billing:local'])->name('billing.provider');
+            Route::post('billing/cancel', [Customer\BillingController::class, 'cancel'])->middleware(['perm:app.team', 'finance.billing:frozen'])->name('billing.cancel');
         });
         Route::get('account', [Customer\AccountController::class, 'show'])->name('account.show');
         Route::patch('account', [Customer\AccountController::class, 'update'])->name('account.update');

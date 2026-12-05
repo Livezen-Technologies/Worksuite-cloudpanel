@@ -144,17 +144,7 @@ class CustomerController extends Controller
             throw \App\Exceptions\ApiException::conflict('This account is closed. Closed accounts cannot be changed here.');
         }
         $d = $request->validate(['reason' => 'required|string|max:300']);
-        DB::transaction(function () use ($org, $d, $request) {
-            $apps = \App\Models\Application::allTenants()->where('organization_id', $org->id)->where('status', '!=', 'suspended')->get(['id', 'status']);
-            $settings = $org->settings ?? [];
-            $settings['suspension'] = ['reason' => $d['reason'], 'at' => now()->toIso8601ZuluString(), 'by' => $request->user()->email,
-                'previous' => array_merge($settings['suspension']['previous'] ?? [], $apps->pluck('status', 'id')->all())];
-            $org->forceFill(['settings' => $settings])->save();
-            \App\Models\Application::allTenants()->whereIn('id', $apps->pluck('id'))->update(['status' => 'suspended']);
-            Subscription::withoutGlobalScopes()->where('organization_id', $org->id)->update(['status' => 'suspended']);
-        });
-        app(\App\Services\AuditLogger::class)->log('customer.suspend', 'organizations', $org->id, ['reason' => $d['reason']], $org->id);
-        rescue(fn () => app(\App\Services\TraefikConfigService::class)->push(), report: true);
+        app(\App\Services\CustomerSuspension::class)->suspend($org, $d['reason'], $request->user()->email);
 
         return $this->show($request, $org->id);
     }
@@ -166,17 +156,7 @@ class CustomerController extends Controller
         if (! empty(($org->settings ?? [])['closed'])) {
             throw \App\Exceptions\ApiException::conflict('This account is closed. Closed accounts cannot be changed here.');
         }
-        DB::transaction(function () use ($org) {
-            $settings = $org->settings ?? [];
-            foreach ($settings['suspension']['previous'] ?? [] as $appId => $status) {
-                \App\Models\Application::allTenants()->where('id', $appId)->where('status', 'suspended')->update(['status' => $status ?: 'running']);
-            }
-            unset($settings['suspension']);
-            $org->forceFill(['settings' => $settings])->save();
-            Subscription::withoutGlobalScopes()->where('organization_id', $org->id)->where('status', 'suspended')->update(['status' => 'active']);
-        });
-        app(\App\Services\AuditLogger::class)->log('customer.reactivate', 'organizations', $org->id, [], $org->id);
-        rescue(fn () => app(\App\Services\TraefikConfigService::class)->push(), report: true);
+        app(\App\Services\CustomerSuspension::class)->reactivate($org);
 
         return $this->show($request, $org->id);
     }

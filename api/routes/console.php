@@ -512,6 +512,12 @@ Artisan::command('backups:recovery-key {policy : backup policy id} {--key= : BAC
 })->purpose('Print the escrowed restic password of a policy (BAK-004 recovery; run on the panel host only)');
 
 Artisan::command('billing:dunning', function (\App\Services\InvoiceService $invoices) {
+    // C9: Finance runs dunning once it bills; the freeze pauses CloudPanel's for the window.
+    if (\App\Support\FinanceBilling::on() || \App\Support\FinanceBilling::frozen()) {
+        $this->info('Skipped: '.(\App\Support\FinanceBilling::on() ? 'WorkSuite Finance bills this panel (FINANCE_BILLING=on).' : 'billing is frozen for the Finance cut-over.'));
+
+        return 0;
+    }
     [$retried, $paid] = $invoices->retryDue();
     $this->info("Failed invoices retried: {$retried}, now paid: {$paid}");
 })->purpose('Retry failed invoice payments (3 attempts, 3 days apart)');
@@ -521,6 +527,12 @@ Artisan::command('billing:meter', function (\App\Services\InvoiceService $invoic
 })->purpose('Record one app-hour per running customer app (usage_records)');
 
 Artisan::command('billing:invoice {--month= : YYYY-MM, default previous month} {--org= : organisation id}', function (\App\Services\InvoiceService $invoices) {
+    // C9: Finance invoices once it bills (usage reaches it through finance:usage-push); the freeze pauses this run.
+    if (\App\Support\FinanceBilling::on() || \App\Support\FinanceBilling::frozen()) {
+        $this->info('Skipped: '.(\App\Support\FinanceBilling::on() ? 'WorkSuite Finance bills this panel (FINANCE_BILLING=on).' : 'billing is frozen for the Finance cut-over.'));
+
+        return 0;
+    }
     $month = $this->option('month') ? \Illuminate\Support\Carbon::createFromFormat('Y-m-d', $this->option('month').'-01') : now()->subMonthNoOverflow();
     if ($org = $this->option('org')) {
         $invoice = app(Tenant::class)->as($org, fn () => $invoices->generate($month));
@@ -530,6 +542,155 @@ Artisan::command('billing:invoice {--month= : YYYY-MM, default previous month} {
     }
     $this->info('Invoices generated: '.$invoices->generateAll($month));
 })->purpose('Roll usage_records into monthly invoices with PDFs (UBIL-004)');
+
+/*
+ * C9 — WorkSuite Finance cut-over (docs/finance-cutover.md). Every command is a no-op while FINANCE_BILLING=off,
+ * except status, verify, archive and the freeze, which the runbook uses before the switch moves.
+ */
+Artisan::command('finance:usage-push {--collect-only : queue new rows, post nothing}', function (\App\Services\Finance\FinanceUsageFeed $feed) {
+    if (! $mode = \App\Services\Finance\FinanceUsageFeed::currentMode()) {
+        $this->info('FINANCE_BILLING=off: nothing to post.');
+
+        return 0;
+    }
+    $c = $feed->collect($mode);
+    $this->info("Queued {$c['queued']} {$mode} row(s) ({$c['late']} already past the late window).");
+    if ($this->option('collect-only')) {
+        return 0;
+    }
+    $r = $feed->push($mode);
+    $this->info('Posted: '.json_encode(array_filter($r, fn ($v) => $v !== null && $v !== 0)));
+    if ($r['halted']) {
+        $this->error('Shadow feed halted: '.$r['halted']);
+
+        return 2;
+    }
+
+    return $r['error'] ? 1 : 0;
+})->purpose('C9: post new metered usage (usage_records) to WorkSuite Finance usage records');
+
+Artisan::command('finance:events-pull', function (\App\Services\Finance\FinanceEvents $events) {
+    if (\App\Support\FinanceBilling::off()) {
+        $this->info('FINANCE_BILLING=off: nothing to pull.');
+
+        return 0;
+    }
+    [$retried, $ok] = $events->retryFailed();
+    $this->info("Retried {$retried} failed event(s), {$ok} now done.");
+    if (! config('wsfinance.events.pull')) {
+        return 0;
+    }
+    try {
+        $c = $events->pull();
+    } catch (\App\Services\Finance\FinanceRefused|\App\Services\Finance\FinanceUnavailable $e) {
+        $this->error($e->getMessage());
+
+        return 1;
+    }
+    $this->info("Pulled {$c['received']} new event(s), {$c['duplicates']} already held, {$c['pages']} page(s).");
+
+    return 0;
+})->purpose('C9: the pull fallback for WorkSuite Finance events, and retries of failed ones');
+
+Artisan::command('finance:links-sync {--org= : one organisation id}', function (\App\Services\Finance\FinanceLinks $links) {
+    if (\App\Support\FinanceBilling::off() && ! $this->option('org')) {
+        $this->info('FINANCE_BILLING=off: nothing to sync (pass --org to check one).');
+
+        return 0;
+    }
+    $this->info('Links: '.json_encode($links->sync($this->option('org') ?: null)));
+
+    return 0;
+})->purpose('C9: re-read each organisation\'s WorkSuite Finance profile link');
+
+Artisan::command('finance:cutover {action : status|freeze|unfreeze|verify|links|pull|retry|usage|shadow-report|archive}
+    {--note= : freeze: why}
+    {--month= : shadow-report: YYYY-MM (default last month)}
+    {--json : print JSON}
+    {--csv= : shadow-report: also write a CSV here}
+    {--out= : archive: directory (default storage/app/finance-archive/<timestamp>)}
+    {--from= : archive: first invoice date}
+    {--to= : archive: last invoice date}
+    {--no-pdf : archive: totals only}
+    {--requeue= : usage: put rejected|waiting rows back in the queue}
+    {--offline : shadow-report: do not call Finance (no plan prices)}', function () {
+    $action = (string) $this->argument('action');
+    $print = function (array $data) {
+        $this->line(json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
+    };
+    switch ($action) {
+        case 'status':
+            $print(app(\App\Services\Finance\FinanceCutover::class)->status());
+
+            return 0;
+        case 'freeze':
+        case 'unfreeze':
+            \App\Support\FinanceBilling::setFreeze($action === 'freeze', 'cli', $this->option('note') ?: null);
+            app(\App\Services\AuditLogger::class)->log('finance.cutover.'.$action, 'finance_state', 'freeze', array_filter(['note' => $this->option('note')]));
+            $this->info($action === 'freeze' ? 'Billing frozen: CloudPanel billing writes answer 409 billing_frozen; invoice and dunning runs pause.' : 'Billing unfrozen.');
+
+            return 0;
+        case 'verify':
+            [$ok, $checks] = app(\App\Services\Finance\FinanceCutover::class)->verify();
+            if ($this->option('json')) {
+                $print(['ok' => $ok, 'checks' => $checks]);
+            } else {
+                $this->table(['check', 'result', 'detail'], array_map(fn ($c) => [$c['check'], strtoupper($c['level']), $c['detail']], $checks));
+                $ok ? $this->info('verify: OK') : $this->error('verify: FAILED');
+            }
+
+            return $ok ? 0 : 2;
+        case 'links':
+            $rows = app(\App\Services\Finance\FinanceLinks::class)->overview();
+            $this->option('json') ? $print($rows) : $this->table(['organisation', 'name', 'plan', 'status', 'profile', 'link', 'checked'],
+                array_map(fn ($r) => [$r['organization_id'], $r['name'], $r['plan'], $r['subscription_status'], $r['profile_id'] ?? '—', $r['verification'], $r['checked_at'] ?? '—'], $rows));
+
+            return 0;
+        case 'pull':
+            return $this->call('finance:events-pull');
+        case 'retry':
+            [$retried, $ok] = app(\App\Services\Finance\FinanceEvents::class)->retryFailed();
+            $this->info("Retried {$retried} failed event(s), {$ok} now done. Dead letters are retried one by one from Finance → Cut-over.");
+
+            return 0;
+        case 'usage':
+            $feed = app(\App\Services\Finance\FinanceUsageFeed::class);
+            if ($status = $this->option('requeue')) {
+                $mode = \App\Services\Finance\FinanceUsageFeed::currentMode() ?? 'shadow';
+                $this->info('Requeued '.$feed->requeue($mode, (string) $status)." {$mode} row(s).");
+            }
+            $print($feed->stats());
+
+            return 0;
+        case 'shadow-report':
+            $month = $this->option('month') ?: now()->subMonthNoOverflow()->format('Y-m');
+            $report = app(\App\Services\Finance\FinanceShadowReport::class)->build($month, ! $this->option('offline'));
+            if ($csv = $this->option('csv')) {
+                file_put_contents($csv, \App\Services\Finance\FinanceShadowReport::csv($report));
+            }
+            if ($this->option('json')) {
+                $print($report);
+            } else {
+                $this->table(['organisation', 'status', 'CP subtotal', 'Finance subtotal', 'diff', 'hours same', 'note'], array_map(fn ($r) => [
+                    $r['name'], $r['status'], $r['cloudpanel']['subtotal_minor'], $r['finance']['subtotal_minor'] ?? '—', $r['difference_minor'] ?? '—', $r['hours']['same'] ? 'yes' : 'no', $r['note'],
+                ], $report['rows']));
+                $this->info('Totals: '.json_encode($report['totals']));
+            }
+
+            return $report['totals']['mismatch'] > 0 ? 2 : 0;
+        case 'archive':
+            $dir = $this->option('out') ?: storage_path('app/finance-archive/'.now()->format('Ymd\THis\Z'));
+            $r = app(\App\Services\Finance\FinanceArchive::class)->export($dir, $this->option('from') ?: null, $this->option('to') ?: null, ! $this->option('no-pdf'));
+            $this->info("Archived {$r['manifest']['count']} invoice(s) to {$r['dir']} (manifest.json, imported-totals.csv".($this->option('no-pdf') ? '' : ', pdf/').').');
+            $this->table(['kind', 'status', 'currency', 'count', 'total', 'tax', 'due'], array_map(fn ($s) => [$s['sourceKind'], $s['status'], $s['currency'], $s['count'],
+                number_format($s['totalMinor'] / 100, 2), number_format($s['taxMinor'] / 100, 2), number_format($s['amountDueMinor'] / 100, 2)], $r['manifest']['summary']));
+
+            return 0;
+    }
+    $this->error('Unknown action. Use status, freeze, unfreeze, verify, links, pull, retry, usage, shadow-report or archive.');
+
+    return 1;
+})->purpose('C9: WorkSuite Finance cut-over helper (status, freeze, verify, links, pull, retry, usage, shadow-report, archive)');
 
 Artisan::command('finance:demo {--force : run even though customers already exist}', function () {
     // Demo rows mixed into real books are worse than no demo rows, so this
@@ -708,6 +869,10 @@ Schedule::command('backups:restore-tests')->everyMinute()->withoutOverlapping();
 Schedule::command('billing:meter')->hourly();
 Schedule::command('billing:dunning')->dailyAt('09:10')->withoutOverlapping();
 Schedule::command('billing:invoice')->monthlyOn(1, '02:15');
+// C9: WorkSuite Finance (no-ops while FINANCE_BILLING=off). Usage follows the hourly meter.
+Schedule::command('finance:usage-push')->hourlyAt(20)->withoutOverlapping()->when(fn () => ! \App\Support\FinanceBilling::off());
+Schedule::command('finance:events-pull')->everyFiveMinutes()->withoutOverlapping()->when(fn () => ! \App\Support\FinanceBilling::off());
+Schedule::command('finance:links-sync')->dailyAt('02:50')->withoutOverlapping()->when(fn () => ! \App\Support\FinanceBilling::off());
 Schedule::command('proxy:push')->everyTenMinutes()->withoutOverlapping();
 Schedule::command('proxy:sync-certs')->everySixHours()->withoutOverlapping();
 
