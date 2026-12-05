@@ -10,7 +10,7 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 
 /**
- * "Sign in with WorkSuite" through OneAuth (worksuite_auth, issuer https://auth.worksuitecloud.com/t/worksuite) for
+ * "Sign in with WorkSuite" through OneAuth (WorkSuite ID, issuer https://auth.worksuitecloud.com, the bare host) for
  * every panel account, behind ONEAUTH_SIGNIN_ENABLED (off by default).
  *
  * Authorization code + PKCE S256 with a one-time state and nonce. The id_token is verified against the issuer's JWKS
