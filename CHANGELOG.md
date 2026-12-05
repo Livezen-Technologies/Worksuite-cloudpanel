@@ -9,6 +9,42 @@ Dates are the dates the work landed on `main`.
 
 ## [Unreleased]
 
+## [1.74.0] — 2026-12-05
+
+### Added
+
+- **WorkSuite Finance cut-over (centralization C9)**, behind `FINANCE_BILLING=off|shadow|on` (default `off`, which
+  is today's behaviour exactly). Runbook: `docs/finance-cutover.md`.
+  - **Finance client**: OneAuth client_credentials (`worksuite-cloudpanel`, scopes `wsc_billing.service`,
+    `.service_read`, `.usage`, `.events`; token cached, renewed on 401) or a gateway `wsk_…` key.
+  - **Profile links**: each organisation's `cloudpanel` product link read from Finance (`GET /v1/service/profiles`)
+    and from every event; `finance:links-sync` nightly; staff see verified / unverified / none per customer.
+  - **Signed events**: `POST /api/v1/webhooks/finance` (X-WS-Signature HMAC, 5-minute tolerance, secret rotation),
+    pull fallback every 5 minutes with ack, stored once per event id (`finance_events`), retried, dead letters with a
+    staff retry. `on`: `order.paid` / `subscription.*` set the plan, status and period; `past_due` and `restricted`
+    (no new apps or resizes up); `suspended` uses the CUS-2 suspension switch (now `CustomerSuspension`, shared with
+    staff); `reactivated` lifts only a Finance suspension; `cancelled` ends at the period end. `shadow`: recorded, not
+    applied. Test-mode events never apply when `on`.
+  - **Plans through Finance** (`on`): plan change = a Finance service order (quote → place, bank transfer; 202 with
+    the invoice to pay) or a package change of the Finance subscription; cancel at period end in Finance.
+  - **Usage feed**: every `app_hours.<size>` / `replica_hours.<size>` row posted to `POST /v1/usage/records` with a
+    stable id (`cp-usage-<id>`, shadow `cp-shadow-usage-<id>`), batches of 500, waiting / late / rejected handling;
+    `app_hours.` (empty size) mappable with `FINANCE_USAGE_EMPTY_SIZE`. Shadow posts only to a Finance that reports
+    test mode and halts itself on a live answer.
+  - **Stripe off** (`on`): payment driver `finance` (no card, no collection), Stripe/PayPal webhooks answer 410,
+    CloudPanel's invoice and dunning runs skip, its billing writes answer 409 `billing_moved`.
+  - **Freeze**: `finance:cutover freeze` (or Finance → Cut-over) blocks every CloudPanel billing write (409
+    `billing_frozen`) and pauses the invoice and dunning runs, without a restart.
+  - **Archive (O9)**: `finance:cutover archive` renders every CloudPanel invoice to PDF and exports the totals
+    (`manifest.json`, `imported-totals.csv`) for Finance's importer, read-only.
+  - **Shadow report**: `finance:cutover shadow-report --month=` compares CloudPanel's invoice with Finance's rated
+    usage and plan fee per customer, before tax, plus metered hours.
+  - `finance:cutover status | verify | links | pull | retry | usage`, and the staff page Admin → Finance →
+    **Finance cut-over**; the customer Billing page shows a WorkSuite Finance notice once `on`.
+  - Migration `2026_12_15_090000_finance_cutover` (additive): `finance_state`, `finance_account_links`,
+    `finance_events`, `finance_usage_sends`, and `subscriptions.finance_subscription_id` / `finance_order_id` /
+    `finance_order_plan`.
+
 ## [1.73.0] — 2026-12-03
 
 ### Added

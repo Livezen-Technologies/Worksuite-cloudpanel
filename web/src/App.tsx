@@ -65,6 +65,7 @@ import PrivateNetwork from './pages/admin/PrivateNetwork'
 import { Packages } from './pages/admin/Hosting'
 import { FinanceOverview, FinanceReports, FinanceSettings, FinanceGateways, FinanceProfiles } from './pages/admin/Finance'
 import { FinanceInvoices, FinancePayments, FinanceRefunds, FinanceSubscriptions, FinanceTransactions } from './pages/admin/FinanceLedger'
+import { FinanceCutover } from './pages/admin/FinanceCutover'
 import { CustomersOverview, CustomerDirectory, Companies, CustomerContacts, CustomerGroups } from './pages/admin/Customers'
 import AppManage from './pages/admin/AppManage'
 import SalesLeads from './pages/admin/SalesLeads'
@@ -170,6 +171,7 @@ export function AppRoutes() {
         <Route path="finance/gateways" element={<FinanceGateways />} />
         <Route path="finance/reports" element={<FinanceReports />} />
         <Route path="finance/settings" element={<FinanceSettings />} />
+        <Route path="finance/cutover" element={<FinanceCutover />} />
         {/* Static segments are ranked above the dynamic one, so these win
             over customers/:id rather than being read as a customer id. */}
         <Route path="customers" element={<CustomerDirectory />} />

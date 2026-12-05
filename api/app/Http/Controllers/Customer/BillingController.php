@@ -29,6 +29,14 @@ class BillingController extends Controller
     public function changePlan(Request $request)
     {
         $data = $request->validate(['plan' => 'required|exists:plans,code']);
+        // C9: with FINANCE_BILLING=on the plan is bought in WorkSuite Finance; it switches here when Finance says so.
+        if (\App\Support\FinanceBilling::on()) {
+            $plan = Plan::where('code', $data['plan'])->firstOrFail();
+            $this->billing->assertPlanFits($plan);
+            $finance = app(\App\Services\Finance\FinanceSubscriptions::class)->requestPlan(Tenant::current(), $this->billing->subscription(), $plan);
+
+            return response()->json(['data' => $this->billing->summary() + ['finance_request' => $finance]], 202);
+        }
         $this->billing->changePlan($data['plan']);
 
         return $this->data($this->billing->summary());

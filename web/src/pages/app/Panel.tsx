@@ -200,6 +200,22 @@ function planPrice(p: R): number | undefined {
   return p.price != null ? num(p.price) : undefined
 }
 
+/** C9: billing handled by WorkSuite Finance (FINANCE_BILLING=on): where to pay, and whether CloudPanel is linked. */
+export function FinanceManagedNotice({ f }: { f: R }) {
+  return (
+    <div role="status" className="mb-4 rounded-lg border border-line p-3 text-sm flex flex-wrap items-center gap-3">
+      <Badge tone="b">WorkSuite Finance</Badge>
+      <span className="flex-1 min-w-[220px]">
+        Invoices, payments and cards for this panel are handled in WorkSuite Finance.
+        {f.pending_plan ? ` Your change to ${String(f.pending_plan)} starts when its invoice is paid.` : ''}
+        {f.linked ? '' : ' Bill CloudPanel to one of your billing profiles first.'}
+      </span>
+      {!f.linked && typeof f.link_url === 'string' && <a className="btn btn-sm no-underline" href={f.link_url} target="_blank" rel="noreferrer">Link a billing profile</a>}
+      {typeof f.portal_url === 'string' && <a className="btn btn-sm btn-primary no-underline" href={f.portal_url} target="_blank" rel="noreferrer">Open WorkSuite Finance</a>}
+    </div>
+  )
+}
+
 export function Billing() {
   const { item: b, isLoading } = useOne<R>('/app/billing')
   const plans = useOne<R[] | R>('/app/billing/plans')
@@ -228,6 +244,7 @@ export function Billing() {
   return (
     <>
       <PageHeader title="Billing" subtitle="Your plan, this month’s usage and invoices" />
+      {b?.finance?.managed && <FinanceManagedNotice f={b.finance as R} />}
       <div className="grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(280px,1fr))]">
         <Card>
           <div className="text-[13px] text-muted">Current plan</div>
@@ -298,7 +315,12 @@ export function Billing() {
                   <div className="font-bold">{p.name}</div>
                   <div className="text-lg font-semibold">{money(planPrice(p), p.currency)} / mo</div>
                   <div className="text-xs text-muted">{p.limits ? `${num(p.limits.apps)} apps · ${num(p.limits.ram_mb) / 1024} GB RAM · ${num(p.limits.storage_gb)} GB storage · ${num(p.limits.bandwidth_gb)} GB bandwidth` : p.description}</div>
-                  {cur ? <Badge tone="g">current plan</Badge> : <button type="button" className="btn btn-primary mt-auto" disabled={busy} onClick={() => run({ path: '/app/billing/plan', body: { plan: p.code ?? p.id ?? p.name }, label: `Switch to ${p.name}`, success: `You are now on ${p.name}` }).then(() => setCompare(false)).catch(() => {})}>Switch to {p.name}</button>}
+                  {cur ? <Badge tone="g">current plan</Badge> : <button type="button" className="btn btn-primary mt-auto" disabled={busy} onClick={() => run<{ data?: R }>({ path: '/app/billing/plan', body: { plan: p.code ?? p.id ?? p.name }, label: `Switch to ${p.name}`, success: b?.finance?.managed ? `Order for ${p.name} created in WorkSuite Finance` : `You are now on ${p.name}` }).then((res) => {
+                    setCompare(false)
+                    // C9: with WorkSuite Finance billing, the plan switches once its invoice is paid there.
+                    const pay = res?.data?.finance_request?.pay_url
+                    if (typeof pay === 'string' && pay.startsWith('https://')) window.open(pay, '_blank', 'noopener')
+                  }).catch(() => {})}>Switch to {p.name}</button>}
                 </div>
               )
             })}

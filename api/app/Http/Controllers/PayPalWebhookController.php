@@ -11,6 +11,10 @@ class PayPalWebhookController extends Controller
 {
     public function handle(Request $request, \App\Support\Payments $providers)
     {
+        // C9: WorkSuite Finance owns payments; a 410 tells the provider to stop sending here.
+        if (\App\Support\FinanceBilling::on()) {
+            return response()->json(['error' => ['code' => 'finance_owns_payments', 'message' => 'PayPal payments are handled by WorkSuite Finance.']], 410);
+        }
         $payments = in_array('paypal', $providers->available(), true) ? $providers->make('paypal') : null;
         if (! $payments instanceof PayPalPaymentGateway) {
             return response()->json(['error' => ['code' => 'not_found', 'message' => 'PayPal is not the active payment driver.']], 404);

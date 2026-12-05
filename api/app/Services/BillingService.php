@@ -94,6 +94,11 @@ class BillingService
     /** Throws 402 quota_exceeded when adding (or resizing to) a size would exceed the plan. */
     public function assertQuota(string $size, ?Application $replacing = null): void
     {
+        // C9: WorkSuite Finance restricts an account it could not collect from (subscription.restricted).
+        if ($this->subscription()->status === 'restricted') {
+            throw ApiException::quota('Your account is restricted until the open WorkSuite Finance invoice is paid. Existing apps keep running.',
+                ['limit' => 'restricted', 'upgrade_url' => \App\Support\FinanceBilling::webUrl()]);
+        }
         $plan = $this->plan();
         $limits = $plan->limits;
         $usage = $this->usage();
@@ -151,7 +156,33 @@ class BillingService
             'payment_providers' => collect($this->providers->available())->map(fn ($p) => ['id' => $p, 'label' => \App\Support\Payments::LABELS[$p] ?? $p])->values(),
             // PayPal's link creates a subscription, so it is only made on POST billing/portal.
             'payment_portal_url' => $this->gateway()->name() === 'paypal' ? null : rescue(fn () => $this->gateway()->portalUrl($org, $this->returnUrl()), null, report: false),
+        ] + (\App\Support\FinanceBilling::off() ? [] : ['finance' => $this->financeSummary($org, $sub)]);
+    }
+
+    /** C9: what the customer's billing page shows about WorkSuite Finance (not sent while FINANCE_BILLING=off). */
+    private function financeSummary(Organization $org, Subscription $sub): array
+    {
+        $link = \App\Models\FinanceAccountLink::where('organization_id', $org->id)->first();
+
+        return [
+            'managed' => \App\Support\FinanceBilling::on(),
+            'portal_url' => \App\Support\FinanceBilling::webUrl(),
+            'link_url' => \App\Support\FinanceBilling::linkUrl($org->id),
+            'linked' => (bool) $link?->profile_id,
+            'link_verification' => $link?->verification ?? 'none',
+            'pending_plan' => $sub->finance_order_plan,
         ];
+    }
+
+    /** Throws when the organisation's usage does not fit $plan (a downgrade below what runs today). */
+    public function assertPlanFits(Plan $plan): void
+    {
+        $usage = $this->usage();
+        foreach (['apps', 'ram_mb', 'storage_gb'] as $key) {
+            if ($usage[$key] > $plan->limits[$key]) {
+                throw ApiException::conflict("Your current usage ({$key}: {$usage[$key]}) is above the {$plan->name} plan limit. Remove apps first.");
+            }
+        }
     }
 
     public function planApi(Plan $plan): array
@@ -165,12 +196,7 @@ class BillingService
     public function changePlan(string $code): Subscription
     {
         $plan = Plan::where('code', $code)->firstOrFail();
-        $usage = $this->usage();
-        foreach (['apps', 'ram_mb', 'storage_gb'] as $key) {
-            if ($usage[$key] > $plan->limits[$key]) {
-                throw ApiException::conflict("Your current usage ({$key}: {$usage[$key]}) is above the {$plan->name} plan limit. Remove apps first.");
-            }
-        }
+        $this->assertPlanFits($plan);
         $org = Tenant::current();
         $providerId = $this->gateway()->subscribe($org, $plan);
         $sub = $this->subscription();
@@ -183,6 +209,11 @@ class BillingService
     public function cancel(Organization $org, ?string $reason): array
     {
         $sub = $this->subscription();
+        if (\App\Support\FinanceBilling::on()) {
+            app(\App\Services\Finance\FinanceSubscriptions::class)->cancel($org, $sub, $reason);
+
+            return $this->summary();
+        }
         if (in_array($sub->status, ['canceled', 'cancelled', 'expired'], true)) {
             throw ApiException::conflict('This subscription is already cancelled.');
         }

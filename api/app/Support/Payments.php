@@ -7,6 +7,7 @@ use App\Drivers\PayPalPaymentGateway;
 use App\Drivers\StripePaymentGateway;
 use App\Exceptions\ApiException;
 use App\Models\Organization;
+use App\Support\FinanceBilling;
 
 /**
  * Which payment providers customers may choose, and the gateway for each organisation.
@@ -15,11 +16,15 @@ use App\Models\Organization;
  */
 class Payments
 {
-    public const LABELS = ['stripe' => 'Card (Stripe)', 'paypal' => 'PayPal', 'fake' => 'Test payments'];
+    public const LABELS = ['stripe' => 'Card (Stripe)', 'paypal' => 'PayPal', 'fake' => 'Test payments', 'finance' => 'WorkSuite Finance'];
 
     /** @return string[] */
     public function available(): array
     {
+        // C9: once WorkSuite Finance bills, no provider of the panel's own is offered (Stripe off).
+        if (FinanceBilling::on()) {
+            return ['finance'];
+        }
         $names = [app(PaymentGateway::class)->name()];
         if (config('billing.stripe.secret')) {
             $names[] = 'stripe';

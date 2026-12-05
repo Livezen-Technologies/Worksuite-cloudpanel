@@ -291,16 +291,23 @@ class InvoiceService
 
     public function render(Invoice $invoice): string
     {
-        $org = Organization::find($invoice->organization_id);
-        $pdf = Pdf::loadView('invoices.pdf', [
-            'invoice' => $invoice, 'org' => $org, 'seller' => config('billing.seller'),
-            'taxLabel' => config('billing.tax_label'), 'money' => fn (int|float $cents) => self::money($cents, $invoice->currency),
-        ])->setPaper('a4')->output();
+        $pdf = $this->pdfBytes($invoice);
         $path = 'invoices/'.$invoice->organization_id.'/'.$invoice->number.'.pdf';
         Storage::disk(config('billing.disk'))->put($path, $pdf);
         $invoice->forceFill(['pdf_path' => $path])->saveQuietly();
 
         return $pdf;
+    }
+
+    /** The invoice's PDF, rendered now, written nowhere (the C9 archive uses it read-only). */
+    public function pdfBytes(Invoice $invoice): string
+    {
+        $org = Organization::find($invoice->organization_id);
+
+        return Pdf::loadView('invoices.pdf', [
+            'invoice' => $invoice, 'org' => $org, 'seller' => config('billing.seller'),
+            'taxLabel' => config('billing.tax_label'), 'money' => fn (int|float $cents) => self::money($cents, $invoice->currency),
+        ])->setPaper('a4')->output();
     }
 
     public function pdf(Invoice $invoice): string

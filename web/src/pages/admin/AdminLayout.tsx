@@ -105,6 +105,7 @@ export const ADMIN_SECTIONS: AdminSection[] = [
     { label: 'Billing Profiles', to: '/admin/finance/billing-profiles', icon: 'users', group: 'Setup' },
     { label: 'Payment Gateways', to: '/admin/finance/gateways', icon: 'share', group: 'Setup' },
     { label: 'Finance Settings', to: '/admin/finance/settings', icon: 'gear', group: 'Setup' },
+    { label: 'Finance cut-over', to: '/admin/finance/cutover', icon: 'share', group: 'Setup' },
   ] },
   { id: 'customers', label: 'Customers', icon: 'users', rail: 'Business', desc: 'Accounts, companies, contacts and groups', items: [
     { label: 'Overview', to: '/admin/customers/overview', icon: 'chart', group: 'Customers' },
