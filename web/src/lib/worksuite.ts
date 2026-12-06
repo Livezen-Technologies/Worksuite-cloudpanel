@@ -1,4 +1,3 @@
-import { withCustomerFallback } from './customerApps'
 import {
   createHttp,
   createMockWorkSuiteClient,
@@ -93,8 +92,9 @@ export function createLocalSessionClient(opts: LocalSessionOptions): LocalSessio
   const staffRegistry = createRegistryClient(async () => feed, http, { cacheKey: 'ws.registry.v1-feed', onLaunch })
   const cf = opts.customerFeed
   const customerHttp = createHttp({ fetcher: (input, init) => fetch(input, { ...init, headers: { ...(init?.headers as Record<string, string> | undefined), ...cf?.headers() } }) })
-  // no_token / refused / 401 / 502 / nothing → the catalog's customer apps, never the staff feed.
-  const customerRegistry = cf ? withCustomerFallback(createRegistryClient(async () => cf.url, customerHttp, { cacheKey: 'ws.registry.me-apps', onLaunch })) : staffRegistry
+  // no_token / refused / 401 / 502 / nothing → the registry throws and the launcher shows "Applications could not be
+  // loaded"; never the staff feed, never hard-coded tiles.
+  const customerRegistry = cf ? createRegistryClient(async () => cf.url, customerHttp, { cacheKey: 'ws.registry.me-apps', onLaunch }) : staffRegistry
   const pick = () => (cf?.isCustomer() ? customerRegistry : staffRegistry)
   const registry: typeof staffRegistry = {
     list: (o) => pick().list(o),

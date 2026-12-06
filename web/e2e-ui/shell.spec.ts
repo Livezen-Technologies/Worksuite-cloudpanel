@@ -23,13 +23,13 @@ const CUSTOMER_APPS = { status: 'ok', apps: [
 const STAFF_FEED = { apps: [{ id: 'staff-console', name: 'Staff Console', url: 'https://staff.worksuitecloud.com/', group: 'Administration' }] }
 
 /** Every API call is mocked: /me signs the session in, /app/billing feeds the billing card, the rest is empty. */
-async function mockApi(page: Page, me: object, apps: object = CUSTOMER_APPS) {
+async function mockApi(page: Page, me: object, apps: object = CUSTOMER_APPS, appsStatus = 200) {
   await page.route('https://account.worksuitecloud.com/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(STAFF_FEED), headers: { 'Access-Control-Allow-Origin': '*' } }))
   await page.addInitScript(() => { try { localStorage.setItem('dmp.token', 'e2e-token') } catch { /* none */ } })
   await page.route('**/api/v1/**', (route) => {
     const url = new URL(route.request().url())
     const p = url.pathname.replace(/^.*\/api\/v1/, '')
-    if (p === '/app/worksuite/apps') return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(apps) })
+    if (p === '/app/worksuite/apps') return route.fulfill({ status: appsStatus, contentType: 'application/json', body: JSON.stringify(apps) })
     const data = p === '/me' ? me : p === '/app/billing' ? BILLING : []
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data, meta: { total: 0 } }) })
   })
@@ -75,15 +75,17 @@ test.describe('customer portal (Console)', () => {
     await expect(page.getByText('Staff Console')).toHaveCount(0)
   })
 
-  test('launcher fallback: no_token from me/apps shows the catalog customer apps, never the staff feed', async ({ page }) => {
-    await page.unrouteAll()
-    await mockApi(page, ME, { apps: [], status: 'no_token' })
-    await page.goto('/app/domains')
-    await expect(page.getByText('Console', { exact: true }).first()).toBeVisible()
-    await page.getByRole('button', { name: 'WorkSuite apps' }).click()
-    for (const n of ['SMTP', 'Mail', 'Domain', 'IoT', 'AI Studio']) await expect(page.getByText(n, { exact: true }).filter({ visible: true }).first()).toBeVisible()
-    await expect(page.getByText('Staff Console')).toHaveCount(0)
-  })
+  for (const [why, apps, status] of [['no_token', { apps: [], status: 'no_token' }, 200], ['refused', { apps: [], status: 'refused' }, 200], ['502', { error: 'bad gateway' }, 502]] as const) {
+    test(`launcher unavailable (${why}): no hard-coded tiles, never the staff feed`, async ({ page }) => {
+      await page.unrouteAll()
+      await mockApi(page, ME, apps, status)
+      await page.goto('/app/domains')
+      await expect(page.getByText('Console', { exact: true }).first()).toBeVisible()
+      await page.getByRole('button', { name: 'WorkSuite apps' }).click()
+      await expect(page.getByText('Applications could not be loaded.').filter({ visible: true })).toBeVisible()
+      for (const n of ['SMTP', 'Staff Console']) await expect(page.getByText(n, { exact: true })).toHaveCount(0)
+    })
+  }
 
   for (const scheme of ['light', 'dark'] as const) {
     test(`WCAG 2.2 AA (${scheme})`, async ({ page }) => {

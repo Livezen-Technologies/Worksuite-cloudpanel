@@ -16,8 +16,8 @@ Dates are the dates the work landed on `main`.
 - **Launcher for customers from WorkSuite Account `me/apps`**, not the anonymous staff feed: new
   `GET /api/v1/app/worksuite/apps` calls `https://account.worksuitecloud.com/api/v1/me/apps` server-side with the
   session's OneAuth access token (the one already kept, encrypted, for directory look-ups) and maps `{mine, available}`
-  to the launcher's registry. Staff keep the staff feed. When `me/apps` answers `no_token`, `refused`, 401, 502 or nothing, customers get the catalog's customer apps
-  (SMTP, Mail, Domain, IoT, AI Studio), never the staff feed.
+  to the launcher's registry. Staff keep the staff feed. When `me/apps` answers `no_token`, `refused`, 401, 502 or nothing, the launcher shows the kit's "Applications could
+  not be loaded" state: no hard-coded tiles, never the staff feed.
 
 ### Changed
 
