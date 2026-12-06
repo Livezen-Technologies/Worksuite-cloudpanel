@@ -95,15 +95,37 @@ class WscStaffSso
         return array_values(array_unique(array_filter([$own, ...$list])));
     }
 
-    /** Whether this user may sign in (or reset a password) without WorkSuite Cloud under the current policy. */
+    /**
+     * Whether this user may sign in (or reset a password) without WorkSuite Cloud under the current policy.
+     * SSO-ONEAUTH: under oneauth_required there is exactly ONE emergency path, WSC_SSO_BREAKGLASS (empty = off).
+     * Linked users and platform staff without a link are refused; never-linked customer accounts keep local sign-in
+     * (hosting-customer sign-in is the owner's decision, docs/sso-oneauth.md).
+     */
     public function localSignInAllowed(User $user): bool
     {
-        if ($this->policy() !== 'oneauth_required' || ! $user->wsc_sub) {
-            return true; // never linked to OneAuth: a local account, kept as break-glass
+        if ($this->policy() !== 'oneauth_required') {
+            return true;
         }
+        if ($this->isBreakGlass($user)) {
+            return true;
+        }
+
+        return ! $user->wsc_sub && ! \App\Services\Ai\McpOAuthService::isPlatformStaff((string) $user->id);
+    }
+
+    /** The email is listed in WSC_SSO_BREAKGLASS (case-insensitive). */
+    public function isBreakGlass(User $user): bool
+    {
         $list = array_filter(array_map(fn ($e) => strtolower(trim($e)), explode(',', (string) config('services.wsc_oidc.breakglass'))));
 
-        return in_array(strtolower(trim((string) $user->email)), $list, true);
+        return $list !== [] && in_array(strtolower(trim((string) $user->email)), $list, true);
+    }
+
+    /** A non-WorkSuite-Cloud sign-in that only the break-glass list lets through (audited by the caller). */
+    public function usesBreakGlass(User $user): bool
+    {
+        return $this->policy() === 'oneauth_required' && $this->isBreakGlass($user)
+            && ($user->wsc_sub || \App\Services\Ai\McpOAuthService::isPlatformStaff((string) $user->id));
     }
 
     /** Under oneauth_required: refuses a password (or other non-OneAuth) sign-in for a linked, non-break-glass user. */

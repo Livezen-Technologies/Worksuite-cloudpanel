@@ -1,7 +1,7 @@
 import { useEffect, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import type { LinkComponent, SearchResult, WorkSuiteNotification } from '@worksuite/react'
-import { api, apiBase, tokenStore } from '../api/client'
+import { api, apiBase, authHeaders } from '../api/client'
 import type { Me } from '../api/types'
 import { CUSTOMER_ROLES, useAuth } from './auth'
 import { createLocalSessionClient, DEFAULT_LAUNCHER_FEED } from './worksuite'
@@ -61,7 +61,7 @@ export const panelClient = createLocalSessionClient({
   // Customers: their own apps from WorkSuite Account me/apps, through the panel API (the OneAuth token stays server-side).
   customerFeed: {
     url: `${apiBase()}/app/worksuite/apps`,
-    headers: (): Record<string, string> => { const t = tokenStore.get(); return t ? { Authorization: `Bearer ${t}`, Accept: 'application/json' } : { Accept: 'application/json' } },
+    headers: (): Record<string, string> => ({ ...authHeaders(), Accept: 'application/json' }),
     isCustomer: () => !!currentMe && !isStaff(),
   },
   links: {},

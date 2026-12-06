@@ -195,4 +195,17 @@ test('passkeys: customer Account registers and deletes a passkey', async ({ page
 })
 
 process.on('exit', () => { try { execFileSync('docker', ['rm', '-f', 'e2e-term'], { stdio: 'ignore' }) } catch { /* gone */ } })
+// SSO-ONEAUTH (BFF): run the stack with the API's PANEL_SESSION_COOKIE=on and E2E_PANEL_SESSION_COOKIE=on.
+// After a real sign-in no bearer/session/impersonation token may sit in localStorage, sessionStorage or document.cookie.
+test('session cookie: no token in browser storage after sign-in', async ({ page, ctx }) => {
+  if (process.env.E2E_PANEL_SESSION_COOKIE !== 'on') { console.log('  skipped: E2E_PANEL_SESSION_COOKIE is not on'); return }
+  await login(page, 'admin@example.com', { ui: true })
+  const seen = await page.evaluate(() => ({ ls: JSON.stringify({ ...localStorage }), ss: JSON.stringify({ ...sessionStorage }), cookie: document.cookie }))
+  for (const [where, v] of Object.entries(seen)) assert(!/dmp\.token|staff-token|panel_session=|[0-9a-f-]{36}\|/i.test(v), `no session token in ${where}`)
+  const c = (await ctx.cookies()).find((k) => k.name === 'panel_session')
+  assert(c && c.httpOnly && c.sameSite === 'Lax', 'panel_session cookie is httpOnly + SameSite=Lax')
+  const me = await page.evaluate(async () => (await fetch('/api/v1/me', { headers: { Accept: 'application/json' } })).status)
+  assert(me === 200, 'the cookie alone authenticates /me')
+})
+
 run('security')
