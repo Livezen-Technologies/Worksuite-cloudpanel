@@ -14,7 +14,7 @@ import path from 'node:path';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
-export const WSREL_VERSION = '1.0.0';
+export const WSREL_VERSION = '1.1.0';
 export const CONFIG_FILE = 'release.config.json';
 export const SCHEMA_VERSION = 1;
 export const EXIT = Object.freeze({ OK: 0, FAILED: 1, USAGE: 2 });
@@ -1006,6 +1006,38 @@ export function commitsInRange(root, from, to = 'HEAD', limit = 200) {
   return { commits: commits.slice(0, limit), truncated: commits.length > limit };
 }
 
+const isAncestor = (root, a, b) => git(root, ['merge-base', '--is-ancestor', a, b], { allowFail: true }) !== null;
+
+/**
+ * The commits that make up a release: (from, to], without the previous release's own commits. Left out:
+ *   - merge commits that brought the previous release in (`from` is reachable from a merged-in parent but not from the
+ *     first parent: the previous pull request's merge);
+ *   - commits that only touch release bookkeeping (`isRecordPath`: releases/ and manifest.out), such as
+ *     "Record the gate".
+ * `from` itself is never included (git range semantics). Returns { commits: [{ sha, subject, body }], truncated }.
+ */
+export function releaseCommits(root, from, to = 'HEAD', { isRecordPath = () => false, limit = 200 } = {}) {
+  const range = from ? `${from}..${to}` : to;
+  const max = limit * 2 + 1;
+  const out = git(root, ['-c', 'core.quotePath=false', 'log', '--no-color', '--name-only', `--max-count=${max}`,
+    '--format=%x1e%H%x1f%P%x1f%s%x1f%b%x1d', range], { allowFail: true });
+  if (!out) return { commits: [], truncated: false };
+  const raw = out.split('\x1e').filter((s) => s.trim()).map((s) => {
+    const end = s.indexOf('\x1d');
+    const [sha, parents, subject, body] = s.slice(0, end).split('\x1f');
+    const files = s.slice(end + 1).split('\n').map((f) => f.trim()).filter(Boolean);
+    return { sha, parents: parents ? parents.split(' ') : [], subject, body: (body || '').trim(), files };
+  });
+  const kept = raw.filter((c) => {
+    if (c.parents.length > 1) {
+      if (!from) return true;
+      return !(!isAncestor(root, from, c.parents[0]) && c.parents.slice(1).some((p) => isAncestor(root, from, p)));
+    }
+    return !(c.files.length && c.files.every((f) => isRecordPath(f)));
+  }).map(({ sha, subject, body }) => ({ sha, subject, body }));
+  return { commits: kept.slice(0, limit), truncated: kept.length > limit || raw.length === max };
+}
+
 function gitRemoteRepository(root) {
   const url = git(root, ['remote', 'get-url', 'origin'], { allowFail: true });
   if (!url) return null;
@@ -1513,6 +1545,43 @@ function previousReleaseRef(ctx, version) {
   return rec?.commit ? resolveCommit(ctx.root, rec.commit) : null;
 }
 
+/**
+ * Fills a record's `commits` and each change's PR and commit links from the changelog section `rel` and the release's
+ * commits (`from`, `to`], as releaseCommits() picks them. Returns the commits.
+ */
+function fillHistory(ctx, record, rel, from, to = 'HEAD') {
+  const { commits, truncated } = releaseCommits(ctx.root, from, to, { isRecordPath: ctx.isRecordPath });
+  record.changes = changesWithCommits(rel, commits);
+  record.commits = commits.map((k) => ({ sha: k.sha, subject: k.subject }));
+  if (truncated) record.commits_truncated = true;
+  else delete record.commits_truncated;
+  return commits;
+}
+
+/**
+ * Before the gate records results: refreshes the active record's commits and change links for
+ * previous-release..HEAD, so the release's own commits (made after bump) are in the record. Seeded records keep the
+ * range seed gave them. Returns a warning, or null.
+ */
+function refreshHistory(ctx, active, record, head) {
+  if (!head || record.seeded) return null;
+  const parsed = ctx.changelog();
+  let rel;
+  let previous;
+  if (active.version === 'unreleased') {
+    rel = findUnreleased(parsed);
+    previous = active.current;
+  } else {
+    rel = findRelease(parsed, active.version);
+    previous = record.previous ?? parsed.releases.find((r) => !r.unreleased && isSemver(r.version) && compareSemver(r.version, active.version) < 0)?.version ?? null;
+  }
+  if (!rel) return null;
+  const from = previous ? previousReleaseRef(ctx, previous) : null;
+  if (previous && !from) return `cannot find the commit of the previous release ${previous} (no tag v${previous} or ${previous}, no commit in its record); commits were not refreshed`;
+  fillHistory(ctx, record, rel, from, head);
+  return null;
+}
+
 function changesWithCommits(rel, commits) {
   return releaseChanges(rel).map((c) => {
     const matched = c.prs.length ? commits.filter((k) => findPrNumbers(`${k.subject}\n${k.body}`).some((n) => c.prs.includes(n))).map((k) => k.sha) : [];
@@ -1647,6 +1716,13 @@ async function cmdBump(ctx, args) {
     if (v.errors.length) throw failure(`${cfg.roadmap.file} is not valid`, v.errors.map((e) => `${cfg.roadmap.file}:${e.line ?? '?'}: ${e.id ? `${e.id}: ` : ''}${e.message}`));
   }
 
+  // Files bump writes before it knows whether the release has changes; restored if it has none.
+  const snapshot = new Map();
+  for (const f of new Set([...[cfg.versionSource, ...cfg.alsoVersionFiles].map((r) => normalizeVersionRef(r).file), cfg.changelog.file])) {
+    snapshot.set(f, ctx.exists(f) ? ctx.read(f) : null);
+  }
+  const changedBefore = new Set(changedTrackedFiles(root));
+
   // 1. Version files.
   let version = target;
   if (cfg.bumpCommand) {
@@ -1683,6 +1759,20 @@ async function cmdBump(ctx, args) {
   parsed = parseChangelog(text, cfg.changelog.style, ctx.changelogOpts);
   const rel = findRelease(parsed, version);
 
+  // A release with no changes is almost always a mistake (an empty section, or a bump script that matched the wrong
+  // "## [Unreleased]"): refuse it unless asked for.
+  if (!releaseChanges(rel).length && !args['allow-empty']) {
+    for (const [f, t] of snapshot) {
+      if (t === null) fs.rmSync(ctx.rel(f), { force: true });
+      else ctx.write(f, t);
+    }
+    const others = changedTrackedFiles(root).filter((f) => !changedBefore.has(f) && !snapshot.has(f));
+    throw failure(`the ${version} section of ${cfg.changelog.file} has no changes, so nothing would be recorded; ` +
+      'add entries (under "## [Unreleased]", as ### groups with - bullets) or pass --allow-empty. The version files and changelog were restored', others.length
+      ? [`the bump command also changed ${others.join(', ')}: undo with git checkout -- <file>`]
+      : []);
+  }
+
   // 3. Roadmap.
   let marked = [];
   if (rm) {
@@ -1698,20 +1788,18 @@ async function cmdBump(ctx, args) {
   // 4. Release record.
   if (ctx.readRecord(version)) throw failure(`${cfg.releases.dir}/${version}.json already exists`);
   const pending = ctx.readRecord('unreleased');
-  const { commits, truncated } = commitsInRange(root, previousReleaseRef(ctx, current));
   const record = newRecord(cfg.app, version);
   Object.assign(record, {
     build: nextBuildNumber(ctx, args),
     date: rel?.date ?? date,
     previous: current,
-    changes: changesWithCommits(rel, commits),
     roadmap: rm ? (rm.doc?.items || []).filter((it) => isObject(it) && it.released_in === version).map((it) => it.id) : [],
-    commits: commits.map((k) => ({ sha: k.sha, subject: k.subject })),
     checks: pending?.checks ?? {},
     gate: pending?.gate ?? null,
     deployments: pending?.deployments ?? [],
   });
-  if (truncated) record.commits_truncated = true;
+  // The release commit does not exist yet: gate, which runs on the committed release, refreshes these.
+  fillHistory(ctx, record, rel, previousReleaseRef(ctx, current));
   ctx.writeRecord(record);
   if (pending) fs.rmSync(ctx.recordFile('unreleased'));
 
@@ -1882,7 +1970,16 @@ async function cmdGate(ctx, args) {
   }
   record.gate = computeGate(cfg, record, head, { at: ctx.iso(), where, dirty: dirty.length > 0 });
   if (!record.commit && active.version !== 'unreleased' && head && !dirty.length) record.commit = head;
+  // bump runs before the release commit exists: record the release's commits as they are now.
+  const historyWarning = refreshHistory(ctx, active, record, head);
+  if (historyWarning) say(`wsrel: warning: ${historyWarning}\n`);
   ctx.writeRecord(record);
+  // Keep release.json in step with the record (manifest --check cannot run inside the gate: the record changes here).
+  let manifestFile = null;
+  if (cfg.manifest.out) {
+    manifestFile = cfg.manifest.out;
+    writeManifest(ctx, path.resolve(root, cfg.manifest.out), buildManifest(ctx, { redact: true }));
+  }
   const g = record.gate;
   const summary = names.map((n) => {
     const r = record.checks[n];
@@ -1890,11 +1987,13 @@ async function cmdGate(ctx, args) {
     const status = !r ? 'missing' : fresh ? r.status : `stale (${short(r.commit)})`;
     return `  ${n.padEnd(14)} ${(cfg.checks[n].required === false ? 'optional' : 'required').padEnd(9)} ${status}${r?.passed != null && fresh ? `  ${r.passed}/${r.failed}/${r.skipped} passed/failed/skipped` : ''}`;
   });
-  emit(ctx, { ok: g.passed, record: path.relative(root, ctx.recordFile(active.version)), gate: g, checks: record.checks }, [
+  emit(ctx, { ok: g.passed, record: path.relative(root, ctx.recordFile(active.version)), manifest: manifestFile, commits: record.commits.length, gate: g, checks: record.checks }, [
     '', `Gate for ${short(head)} (${active.version}): ${g.passed ? 'PASSED' : 'FAILED'}`, ...summary,
     ...(g.failed.length ? [`  failed: ${g.failed.join(', ')}`] : []), ...(g.missing.length ? [`  missing: ${g.missing.join(', ')}`] : []),
     ...(g.dirty ? ['  the working tree has uncommitted changes'] : []),
-    `  record: ${path.relative(root, ctx.recordFile(active.version))}`,
+    `  record: ${path.relative(root, ctx.recordFile(active.version))} (${record.commits.length} commit(s))`,
+    ...(manifestFile ? [`  manifest: ${manifestFile} (redacted)`] : []),
+    `  Next: commit ${cfg.releases.dir}/${manifestFile ? ` and ${manifestFile}` : ''} on its own.`,
   ]);
   return g.passed ? EXIT.OK : EXIT.FAILED;
 }
@@ -1947,7 +2046,28 @@ function cmdRecordDeploy(ctx, args) {
   return EXIT.OK;
 }
 
-export function buildManifest(ctx) {
+/**
+ * Removes what an admin screen does not need and a leak would expose: check logs, who deployed (`by`) and deployment
+ * notes; every remaining string goes through the secret redaction used for logs.
+ */
+export function redactManifest(m) {
+  const scrub = (v) => {
+    if (typeof v === 'string') return redactSecrets(v);
+    if (Array.isArray(v)) return v.map(scrub);
+    if (isObject(v)) return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, scrub(x)]));
+    return v;
+  };
+  const out = scrub(m);
+  for (const e of out.environments || []) e.by = null;
+  for (const r of out.releases || []) {
+    for (const c of Object.values(r.checks || {})) delete c.log;
+    for (const d of r.deployments || []) { delete d.by; delete d.note; }
+  }
+  out.redacted = true;
+  return out;
+}
+
+export function buildManifest(ctx, { redact = true } = {}) {
   const { cfg } = ctx;
   const version = ctx.version();
   const parsed = ctx.changelog();
@@ -1955,12 +2075,7 @@ export function buildManifest(ctx) {
   const current = records.find((r) => r.version === version) || null;
   let items = [];
   if (cfg.roadmap && ctx.exists(cfg.roadmap.file)) items = roadmapItemsJson(validateRoadmap(ctx.roadmap().doc, version).items);
-  const strip = (r) => {
-    const copy = JSON.parse(JSON.stringify(r));
-    for (const c of Object.values(copy.checks || {})) delete c.log;
-    return copy;
-  };
-  return {
+  const m = {
     schemaVersion: SCHEMA_VERSION,
     generator: `wsrel ${WSREL_VERSION}`,
     app: cfg.app,
@@ -1974,22 +2089,45 @@ export function buildManifest(ctx) {
     environments: latestDeployments(records, cfg.environments),
     changelog: parsed.releases.map((r) => ({ version: r.version, unreleased: r.unreleased, date: r.date, yanked: r.yanked, changes: releaseChanges(r) })),
     roadmap: { items, counts: roadmapCounts(items) },
-    releases: records.map(strip),
+    releases: JSON.parse(JSON.stringify(records)),
+    redacted: false,
   };
+  return redact ? redactManifest(m) : m;
 }
 
+const manifestText = (m) => `${JSON.stringify(m, null, 2)}\n`;
+function writeManifest(ctx, file, m) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, manifestText(m));
+}
+
+/** Folders whose files a web server or bundler usually publishes as they are. */
+const PUBLIC_DIR_RE = /(^|\/)(public|static|www|htdocs|wwwroot|dist|build|out|_site)(\/|$)/;
+
 function cmdManifest(ctx, args) {
-  const m = buildManifest(ctx);
-  const text = `${JSON.stringify(m, null, 2)}\n`;
-  const out = args.out || ctx.cfg.manifest.out;
-  if (args.stdout || !out) { ctx.io.out(text); return EXIT.OK; }
+  if (args.redact && args.full) throw usageError('--redact and --full exclude each other');
+  const redact = !args.full;
+  // --out is relative to where wsrel runs and may point anywhere (another app's storage folder, /tmp, …);
+  // manifest.out in the config is relative to the repository root.
+  const file = args.out ? path.resolve(ctx.io.cwd, String(args.out)) : ctx.cfg.manifest.out ? path.resolve(ctx.root, ctx.cfg.manifest.out) : null;
+  const shown = file ? (path.relative(ctx.root, file).startsWith('..') ? file : toPosix(path.relative(ctx.root, file))) : null;
   if (args.check) {
-    const same = ctx.exists(out) && ctx.read(out) === text;
-    emit(ctx, { ok: same, file: out }, [same ? `${out} is up to date` : `${out} is out of date: run wsrel manifest`]);
+    if (!file || args.stdout) {
+      emit(ctx, { ok: true, file: null, checked: false }, ['no manifest.out configured and no --out: nothing to check']);
+      return EXIT.OK;
+    }
+    const want = manifestText(buildManifest(ctx, { redact }));
+    const same = fs.existsSync(file) && fs.readFileSync(file, 'utf8') === want;
+    emit(ctx, { ok: same, file: shown, checked: true, redacted: redact }, [same ? `${shown} is up to date` : `${shown} is out of date: run wsrel manifest${args.full ? ' --full' : ''} (wsrel gate refreshes it too)`]);
     return same ? EXIT.OK : EXIT.FAILED;
   }
-  ctx.write(out, text);
-  emit(ctx, { ok: true, file: out, version: m.version, releases: m.releases.length }, [`wrote ${out} (${m.version}, ${m.releases.length} release record(s), ${m.changelog.length} changelog section(s))`]);
+  const m = buildManifest(ctx, { redact });
+  if (args.stdout || !file) { ctx.io.out(manifestText(m)); return EXIT.OK; }
+  writeManifest(ctx, file, m);
+  emit(ctx, { ok: true, file: shown, version: m.version, releases: m.releases.length, redacted: redact }, [
+    `wrote ${shown} (${m.version}, ${m.releases.length} release record(s), ${m.changelog.length} changelog section(s)${redact ? ', redacted' : ', full: for internal use only'})`,
+    ...(PUBLIC_DIR_RE.test(toPosix(path.relative(ctx.root, file))) ? [`! ${shown} looks like a public folder: release.json is admin-only; serve it from an authenticated API route`] : []),
+  ]);
   return EXIT.OK;
 }
 
@@ -2026,6 +2164,9 @@ function cmdCheck(ctx) {
       }
     } catch (e) { p.push(e.message); }
     add('release record', p);
+  }
+  if (cfg.manifest.out && PUBLIC_DIR_RE.test(toPosix(cfg.manifest.out))) {
+    add('release.json location', [], [`manifest.out ${cfg.manifest.out} looks like a public or static folder: release.json is admin-only; write it where an authenticated API route reads it`]);
   }
   const allowFile = ctx.rel(cfg.secretScan.allowFile);
   if (fs.existsSync(allowFile)) add('secret allow-list', parseAllowList(fs.readFileSync(allowFile, 'utf8')).errors.map((e) => `${cfg.secretScan.allowFile}: ${e}`));
@@ -2117,24 +2258,30 @@ function cmdSeed(ctx, args) {
     commit = sha || headCommit(root);
   }
   const date = rel.date || args.date || (commit ? git(root, ['log', '-1', '--format=%cs', commit], { allowFail: true }) : null) || ctx.today();
-  const { commits, truncated } = commit ? commitsInRange(root, previousReleaseRef(ctx, previous), commit) : { commits: [], truncated: false };
+  let from = null;
+  if (args.from !== undefined) {
+    from = resolveCommit(root, String(args.from));
+    if (!from) throw usageError(`cannot find --from ${args.from}`);
+    if (commit && !isAncestor(root, from, commit)) throw usageError(`--from ${args.from} is not an ancestor of the release commit ${short(commit)}`);
+  } else from = previousReleaseRef(ctx, previous);
   let roadmap = [];
   if (cfg.roadmap && ctx.exists(cfg.roadmap.file)) roadmap = (ctx.roadmap().doc?.items || []).filter((it) => isObject(it) && it.released_in === version).map((it) => it.id);
   const record = newRecord(cfg.app, version);
   Object.assign(record, {
     build: args.build !== undefined ? nextBuildNumber(ctx, args) : null,
     date, commit, previous,
-    changes: changesWithCommits(rel, commits),
+    changes: [],
     roadmap,
-    commits: commits.map((k) => ({ sha: k.sha, subject: k.subject })),
+    commits: [],
     checks: Object.fromEntries(Object.entries(cfg.checks).map(([n, c]) => [n, { status: 'unknown', required: c.required !== false, passed: null, failed: null, skipped: null, note: 'recorded before the release gate existed' }])),
     gate: null,
     deployments: [],
     seeded: true,
   });
-  if (truncated) record.commits_truncated = true;
+  if (commit) fillHistory(ctx, record, rel, from, commit);
+  else record.changes = changesWithCommits(rel, []);
   ctx.writeRecord(record);
-  emit(ctx, { ok: true, record: path.relative(root, ctx.recordFile(version)), version, commit, date, changes: record.changes.length }, [
+  emit(ctx, { ok: true, record: path.relative(root, ctx.recordFile(version)), version, commit, from, date, changes: record.changes.length, commits: record.commits.length }, [
     `wrote ${path.relative(root, ctx.recordFile(version))}: ${record.changes.length} change(s), ${record.commits.length} commit(s), commit ${short(commit)}, ${date}`,
   ]);
   return EXIT.OK;
@@ -2150,17 +2297,18 @@ Usage: wsrel <command> [options]
   changelog check|show [v]       validate the changelog / print parsed sections
   roadmap check|render           validate roadmap.yaml / write the markdown board
   gate [--only a,b] [--skip-optional] [--where ci|local]
-                                 run the checks, record results, exit 1 unless every required check passed
+                                 run the checks, record results and the release's commits, refresh manifest.out;
+                                 exit 1 unless every required check passed
   verify-deploy --env E [--allow-unreleased]
                                  exit 1 unless the gate passed for exactly this commit
   record-deploy --env E --status pending|succeeded|failed|rolled_back [--url U] [--by NAME] [--version V]
-  manifest [--out FILE | --stdout] [--check]
-                                 write release.json for the in-app Releases screens
+  manifest [--out FILE | --stdout] [--check] [--redact | --full]
+                                 write release.json for the admin-only Releases screens (redacted unless --full)
   check                          fast checks without running tests (version files, changelog, roadmap, record)
   tests-touched --base REF [--body TEXT | --body-file F]
                                  fail when source files changed but no tests did (unless [no-tests: reason])
   secret-scan                    run the built-in secret scan on its own
-  seed [--version V] [--commit SHA] [--date D] [--force]
+  seed [--version V] [--commit SHA] [--from REF] [--date D] [--force]
                                  record an existing release in releases/<v>.json (checks "unknown")
 
 Global options: --root DIR, --config FILE, --json, --help, --version
@@ -2177,13 +2325,13 @@ export const COMMANDS = {
   gate: { run: cmdGate, flags: ['only', 'skip-optional', 'where', 'quiet'] },
   'verify-deploy': { run: cmdVerifyDeploy, flags: ['env', 'allow-unreleased'] },
   'record-deploy': { run: cmdRecordDeploy, flags: ['env', 'status', 'url', 'by', 'version', 'commit', 'note'] },
-  manifest: { run: cmdManifest, flags: ['out', 'stdout', 'check'] },
+  manifest: { run: cmdManifest, flags: ['out', 'stdout', 'check', 'redact', 'full'] },
   check: { run: cmdCheck, flags: [] },
   'tests-touched': { run: cmdTestsTouched, flags: ['base', 'body', 'body-file'] },
   'secret-scan': { run: cmdSecretScan, flags: [] },
-  seed: { run: cmdSeed, flags: ['version', 'commit', 'date', 'force', 'build'] },
+  seed: { run: cmdSeed, flags: ['version', 'commit', 'from', 'date', 'force', 'build'] },
 };
-const BOOL_FLAGS = new Set(['json', 'help', 'skip-optional', 'allow-empty', 'allow-unreleased', 'stdout', 'check', 'force', 'quiet', 'version']);
+const BOOL_FLAGS = new Set(['json', 'help', 'skip-optional', 'allow-empty', 'allow-unreleased', 'stdout', 'check', 'force', 'quiet', 'version', 'redact', 'full']);
 
 export function parseArgs(argv, valueFlags = new Set()) {
   const out = { _: [] };
