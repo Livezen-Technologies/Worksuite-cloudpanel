@@ -3,7 +3,7 @@ import { Link, Outlet, useLocation, useNavigate } from 'react-router'
 import {
   AppLauncher, FALLBACK_APPS, JumpSearch, NotificationBell, ShellFrame, ShellRouterProvider, ThemeButton, UserProfileMenu,
   classThemeAdapter, fetchLauncherApps, jumpPages, type IconName, type ShellApp, type ShellLinkProps, type ShellNotification,
-  type ShellSection, type ProfileItem, type ProfileItemKey,
+  type ShellSection, type ShellPlan, type ProfileItem, type ProfileItemKey,
 } from '@worksuite/admin-shell'
 import logo from '@worksuite/admin-shell/assets/logo-light.png'
 import { CommandPalette, type PageLink } from './CommandPalette'
@@ -70,7 +70,7 @@ export function useLauncherApps(): ShellApp[] {
  * icon rail, section menu and phone drawer. Pages render in <main> through the router's <Outlet />. The panel keeps
  * its own Ctrl/⌘K command palette, which also searches servers, containers and apps through the API.
  */
-export function Shell({ sections, badge, homeLabel, home, railLabel, collapseKey, menuHeader, bell, profile, touch = false }: {
+export function Shell({ sections, badge, homeLabel, home, railLabel, collapseKey, menuHeader, bell, profile, settings, plan, touch = false }: {
   sections: NavSection[]
   /** "Admin" for the staff portal, "Console" for the customer panel. */
   badge: 'Admin' | 'Console'
@@ -81,6 +81,10 @@ export function Shell({ sections, badge, homeLabel, home, railLabel, collapseKey
   menuHeader?: ReactNode
   bell?: ReactNode
   profile?: Partial<Record<ProfileItemKey, ProfileItem>>
+  /** The gear at the foot of the rail: the frame's real settings page. */
+  settings: string
+  /** The plan card at the foot of the section menu (customer console only). */
+  plan?: ShellPlan
   touch?: boolean
 }) {
   const [palette, setPalette] = useState(false)
@@ -105,6 +109,8 @@ export function Shell({ sections, badge, homeLabel, home, railLabel, collapseKey
           railLabel={railLabel}
           collapseKey={collapseKey}
           menuHeader={menuHeader}
+          settings={{ href: settings, current: loc.pathname === settings }}
+          plan={plan}
           search={<JumpSearch pages={jumpPages(shellSections)} id="ws-jump" />}
           pageClass="px-4 py-6 sm:px-6 lg:px-8 flex flex-col gap-6 box-border"
           actions={<>

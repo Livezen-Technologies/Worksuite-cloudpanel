@@ -11,6 +11,12 @@ Dates are the dates the work landed on `main`.
 
 ### Added
 
+- **Sidebar footer** (`@worksuite/admin-shell` 0.1.12) — an "App settings" gear at
+  the foot of the rail and phone drawer (Admin → `/admin/settings`, Console →
+  `/app/account`), and in the Console the plan card at the foot of the section
+  menu and drawer, from `GET /app/billing` (plan, app/RAM allowance, renewal,
+  apps in use, "Upgrade plan" → `/app/billing`). It replaces the old plan box
+  at the top of the Console menu.
 - **WorkSuite integration** — CloudPanel now looks and signs in like every
   other WorkSuite app (see `docs/worksuite-integration.md`).
   - The WorkSuite admin layout (`@worksuite/admin-shell` 0.1.11) frames both

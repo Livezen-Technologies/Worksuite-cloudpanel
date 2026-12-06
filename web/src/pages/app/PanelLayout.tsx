@@ -1,7 +1,6 @@
-import { Link } from 'react-router'
 import { Shell, type NavSection } from '../../components/Shell'
 import { useOne } from '../../api/hooks'
-import { Meter } from '../../components/Card'
+import { panelPlan } from '../../lib/panel-plan'
 import { num, type R } from '../../lib/util'
 
 /** The customer panel's rail: one entry per area; "Apps" opens a menu with its two pages. */
@@ -22,22 +21,9 @@ export function usageOf(b: R | undefined, key: 'apps' | 'ram_mb' | 'storage_gb' 
   return { used, limit, pct: limit ? (used / limit) * 100 : 0 }
 }
 
-function PlanBox() {
-  const { item: b } = useOne<R>('/app/billing')
-  const apps = usageOf(b, 'apps'), ram = usageOf(b, 'ram_mb')
-  const plan = typeof b?.plan === 'string' ? b.plan : b?.plan?.name
-  return (
-    <div className="p-3.5 rounded-[10px] bg-head border border-line">
-      <div className="text-xs text-muted">Plan · {plan ?? '—'}</div>
-      <div className="text-[13px] font-semibold mt-1">{apps.used} of {apps.limit || '—'} apps · {(ram.used / 1024).toFixed(1)} / {(ram.limit / 1024).toFixed(0)} GB RAM</div>
-      <div className="mt-2.5"><Meter value={Math.max(apps.pct, ram.pct)} label="Plan usage" /></div>
-      <Link to="/app/billing" className="inline-flex items-center min-h-[44px] text-[13px] font-semibold">Upgrade plan</Link>
-    </div>
-  )
-}
-
 export function PanelLayout() {
+  const { item: b } = useOne<R>('/app/billing')
   return <Shell sections={PANEL_SECTIONS} badge="Console" homeLabel="WorkSuite CloudPanel Console home" home="/app"
-    railLabel="My Cloud" collapseKey="cloudpanel-console-menu-collapsed" touch menuHeader={<PlanBox />}
+    railLabel="My Cloud" collapseKey="cloudpanel-console-menu-collapsed" touch settings="/app/account" plan={panelPlan(b)}
     profile={{ settings: { href: '/app/account' }, billing: { href: '/app/billing' } }} />
 }

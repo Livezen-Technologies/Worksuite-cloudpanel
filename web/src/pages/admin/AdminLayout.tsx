@@ -75,7 +75,7 @@ export function AdminLayout() {
 
   return (
     <Shell sections={sections} badge="Admin" homeLabel="WorkSuite CloudPanel Admin home" home="/admin"
-      railLabel="CloudPanel sections" collapseKey="cloudpanel-admin-menu-collapsed"
+      railLabel="CloudPanel sections" collapseKey="cloudpanel-admin-menu-collapsed" settings="/admin/settings"
       bell={<AlertBell
         alerts={alerts.map((a) => ({
           id: String(a.id), read: false,
