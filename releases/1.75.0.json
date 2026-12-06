@@ -32,137 +32,137 @@
   "checks": {
     "unit": {
       "required": true,
-      "at": "2026-12-06T12:25:28Z",
+      "at": "2026-12-06T12:41:36Z",
       "where": "local",
-      "commit": "95db88252a953567e4f26aab6126f2dff7b14eb4",
-      "status": "passed",
-      "exit_code": 0,
-      "passed": 241,
-      "failed": 0,
+      "commit": "22fa4ce63135cfabdfd262efde84077d1d47e505",
+      "status": "failed",
+      "exit_code": 1,
+      "passed": 239,
+      "failed": 2,
       "skipped": 0,
-      "duration_s": 24.8,
-      "log": "(Use `node --trace-warnings ...` to show where the warning was created)\n(node:96667) ExperimentalWarning: Support for loading ES Module in require() is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n ✓ src/test/tabsOverflow.test.tsx (3 tests) 584ms\n   ✓ Tabs overflow (3)\n     ✓ shows every tab and no More button when they fit 338ms\n(node:96726) ExperimentalWarning: Support for loading ES Module in require() is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n ✓ src/test/mfaRequired.test.tsx (1 test) 290ms\n ✓ src/test/documentTitle.test.tsx (2 tests) 61ms\n(node:96737) ExperimentalWarning: Support for loading ES Module in require() is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n(node:96744) ExperimentalWarning: Support for loading ES Module in require() is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n ✓ src/test/staffCanvas.test.tsx (2 tests) 705ms\n   ✓ Project canvas for staff (2)\n     ✓ reads the staff endpoint, links to the admin app page and has no customer actions 646ms\n ✓ src/test/signInApps.test.tsx (1 test) 630ms\n   ✓ SignInApps (1)\n     ✓ lists the apps with last use and turns one off 623ms\n ✓ src/test/appManageErrors.test.tsx (3 tests) 720ms\n   ✓ AppManage error states (3)\n     ✓ explains a 404 as a wrong-organisation problem instead of loading for ever 514ms\n ✓ src/test/terminal.test.ts (3 tests) 17ms\n ✓ src/test/adminShellSections.test.ts (7 tests) 10ms\n ✓ src/test/client.test.ts (8 tests) 27ms\n ✓ src/test/launcherFeedCredentials.test.ts (1 test) 9ms\n ✓ src/test/impersonation.test.ts (1 test) 13ms\n ✓ src/components/FileEditor.test.tsx (3 tests) 10ms\n ✓ src/test/logView.test.ts (2 tests) 6ms\n ✓ src/test/containerFormat.test.ts (3 tests) 5ms\n\n Test Files  64 passed (64)\n      Tests  241 passed (241)\n   Start at  12:25:28\n   Duration  24.36s (tests 41%, environment 35%, setup 15%, import 8%, transform 1%)\n\nEnvironment  jsdom was created 64 times · 86.05s total, 35% of tracked time\n             create it once per worker with pool: 'vmThreads' (keeps per-file isolation) or isolate: false (shares it across files)\n             learn more: https://vitest.dev/guide/improving-performance#test-environments",
+      "duration_s": 54.9,
+      "log": " ✓ src/test/documentTitle.test.tsx (2 tests) 68ms\n ✓ src/test/adminShellSections.test.ts (7 tests) 24ms\n ✓ src/test/terminal.test.ts (3 tests) 21ms\n ✓ src/components/FileEditor.test.tsx (3 tests) 9ms\n ✓ src/test/impersonation.test.ts (1 test) 11ms\n ✓ src/test/logView.test.ts (2 tests) 11ms\n ✓ src/test/containerFormat.test.ts (3 tests) 10ms\n\n⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯\n\n FAIL  src/test/adminProjectDomains.test.tsx > Admin: project domains > lists domains across customers with a link to the customer and runs validation\nError: Test timed out in 5000ms.\nIf this is a long-running test, pass a timeout value as the last argument or configure it globally with \"testTimeout\".\n ❯ src/test/adminProjectDomains.test.tsx:27:3\n\n\n⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯\n\n FAIL  src/test/sshEnforcement.test.tsx > SSH phase 2: enforcement and certificates > shows the server’s enforcement state and lets an admin apply it again\nError: Test timed out in 5000ms.\nIf this is a long-running test, pass a timeout value as the last argument or configure it globally with \"testTimeout\".\n ❯ src/test/sshEnforcement.test.tsx:49:3\n     47|\n     48| describe('SSH phase 2: enforcement and certificates', () => {\n     49|   it('shows the server’s enforcement state and lets an admin apply it …\n       |   ^\n     50|     wrap(<ServerSshPanel serverId=\"s1\" />)\n     51|     expect(await screen.findByText('Not enforceable')).toBeInTheDocume…\n\n⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯\n\n\n Test Files  2 failed | 62 passed (64)\n      Tests  2 failed | 239 passed (241)\n   Start at  12:41:36\n   Duration  54.35s (tests 37%, environment 37%, setup 16%, import 8%, transform 1%)\n\nEnvironment  jsdom was created 64 times · 205.89s total, 37% of tracked time\n             create it once per worker with pool: 'vmThreads' (keeps per-file isolation) or isolate: false (shares it across files)\n             learn more: https://vitest.dev/guide/improving-performance#test-environments",
       "runners": [
         "vitest"
       ]
     },
     "integration": {
       "required": true,
-      "at": "2026-12-06T12:25:52Z",
+      "at": "2026-12-06T12:42:31Z",
       "where": "local",
-      "commit": "95db88252a953567e4f26aab6126f2dff7b14eb4",
+      "commit": "22fa4ce63135cfabdfd262efde84077d1d47e505",
       "status": "passed",
       "exit_code": 0,
       "passed": 16,
       "failed": 0,
       "skipped": 0,
-      "duration_s": 2.6,
-      "log": "(node:96827) ExperimentalWarning: Support for loading ES Module in require() is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n(node:96841) ExperimentalWarning: Support for loading ES Module in require() is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n(node:96841) ExperimentalWarning: Support for loading ES Module in require() is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n\n RUN  v5.0.5 /tmp/ui030-Worksuite-cloudpanel/web\n\n(node:96890) ExperimentalWarning: Support for loading ES Module in require() is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n(node:96891) ExperimentalWarning: Support for loading ES Module in require() is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n(node:96897) ExperimentalWarning: Support for loading ES Module in require() is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n ✓ src/test/client.test.ts (8 tests) 16ms\n ✓ src/test/apiShapes.test.tsx (3 tests) 421ms\n ✓ src/test/worksuiteShell.test.tsx (5 tests) 823ms\n   ✓ CloudPanel on the shared WorkSuite shell (5)\n     ✓ the customer portal: shared header with the launcher, the portal sections and the page 361ms\n\n Test Files  3 passed (3)\n      Tests  16 passed (16)\n   Start at  12:25:53\n   Duration  1.91s (environment 43%, tests 29%, setup 19%, import 6%, transform 2%)",
+      "duration_s": 4.7,
+      "log": "(node:200509) ExperimentalWarning: Support for loading ES Module in require() is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n(node:200601) ExperimentalWarning: Support for loading ES Module in require() is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n(node:200601) ExperimentalWarning: Support for loading ES Module in require() is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n\n RUN  v5.0.5 /tmp/ui030-Worksuite-cloudpanel/web\n\n(node:200869) ExperimentalWarning: Support for loading ES Module in require() is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n(node:200876) ExperimentalWarning: Support for loading ES Module in require() is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n(node:200870) ExperimentalWarning: Support for loading ES Module in require() is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n ✓ src/test/client.test.ts (8 tests) 27ms\n ✓ src/test/apiShapes.test.tsx (3 tests) 691ms\n ✓ src/test/worksuiteShell.test.tsx (5 tests) 1458ms\n   ✓ CloudPanel on the shared WorkSuite shell (5)\n     ✓ the customer portal: shared header with the launcher, the portal sections and the page 580ms\n     ✓ the admin area: every section on the rail and the longest match lit 325ms\n\n Test Files  3 passed (3)\n      Tests  16 passed (16)\n   Start at  12:42:32\n   Duration  3.48s (environment 48%, tests 28%, setup 17%, import 5%, transform 2%)",
       "runners": [
         "vitest"
       ]
     },
     "e2e": {
       "required": true,
-      "at": "2026-12-06T12:25:55Z",
+      "at": "2026-12-06T12:42:36Z",
       "where": "local",
-      "commit": "95db88252a953567e4f26aab6126f2dff7b14eb4",
+      "commit": "22fa4ce63135cfabdfd262efde84077d1d47e505",
       "status": "passed",
       "exit_code": 0,
-      "passed": 18,
+      "passed": 21,
       "failed": 0,
       "skipped": 0,
-      "duration_s": 17.6,
-      "log": "4) ExperimentalWarning: Support for loading ES Module in require() is an experimental feature and might change at any time\n[WebServer] (Use `node --trace-warnings ...` to show where the warning was created)\n[WebServer] You are using Node.js 22.11.0. Vite requires Node.js version 20.19+ or 22.12+. Please upgrade your Node.js version.\n[WebServer] (node:97414) ExperimentalWarning: Support for loading ES Module in require() is an experimental feature and might change at any time\n[WebServer] (Use `node --trace-warnings ...` to show where the warning was created)\n\nRunning 18 tests using 3 workers\n\n(node:97534) ExperimentalWarning: Support for loading ES Module in require() is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n(node:97528) ExperimentalWarning: Support for loading ES Module in require() is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n(node:97527) ExperimentalWarning: Support for loading ES Module in require() is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n(node:97534) ExperimentalWarning: Support for loading ES Module in require() is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n(node:97528) ExperimentalWarning: Support for loading ES Module in require() is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n(node:97527) ExperimentalWarning: Support for loading ES Module in require() is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n  ✓   2 [desktop] › e2e-ui/shell.spec.ts:39:3 › customer portal (Console) › the shell renders with the billing card from GET /app/billing (427ms)\n  ✓   1 [tablet] › e2e-ui/shell.spec.ts:39:3 › customer portal (Console) › the shell renders with the billing card from GET /app/billing (477ms)\n  ✓   3 [phone] › e2e-ui/shell.spec.ts:39:3 › customer portal (Console) › the shell renders with the billing card from GET /app/billing (465ms)\n  ✓   4 [desktop] › e2e-ui/shell.spec.ts:52:3 › customer portal (Console) › navigation journey: a section page, then Settings at the foot of the rail (415ms)\n  ✓   5 [tablet] › e2e-ui/shell.spec.ts:52:3 › customer portal (Console) › navigation journey: a section page, then Settings at the foot of the rail (472ms)\n  ✓   6 [phone] › e2e-ui/shell.spec.ts:52:3 › customer portal (Console) › navigation journey: a section page, then Settings at the foot of the rail (475ms)\n  ✓   9 [phone] › e2e-ui/shell.spec.ts:60:5 › customer portal (Console) › WCAG 2.2 AA (light) (2.1s)\n  ✓   8 [tablet] › e2e-ui/shell.spec.ts:60:5 › customer portal (Console) › WCAG 2.2 AA (light) (2.7s)\n  ✓   7 [desktop] › e2e-ui/shell.spec.ts:60:5 › customer portal (Console) › WCAG 2.2 AA (light) (3.5s)\n  ✓  10 [phone] › e2e-ui/shell.spec.ts:60:5 › customer portal (Console) › WCAG 2.2 AA (dark) (3.2s)\n  ✓  11 [tablet] › e2e-ui/shell.spec.ts:60:5 › customer portal (Console) › WCAG 2.2 AA (dark) (3.4s)\n  ✓  12 [desktop] › e2e-ui/shell.spec.ts:60:5 › customer portal (Console) › WCAG 2.2 AA (dark) (3.3s)\n  ✓  14 [tablet] › e2e-ui/shell.spec.ts:68:3 › customer portal (Console) › WCAG 2.2 AA (Arabic, RTL) (2.3s)\n  ✓  16 [tablet] › e2e-ui/shell.spec.ts:77:3 › staff console (Admin) › no billing card for staff (1.1s)\n  ✓  15 [desktop] › e2e-ui/shell.spec.ts:68:3 › customer portal (Console) › WCAG 2.2 AA (Arabic, RTL) (3.2s)\n  ✓  13 [phone] › e2e-ui/shell.spec.ts:68:3 › customer portal (Console) › WCAG 2.2 AA (Arabic, RTL) (5.1s)\n  ✓  17 [desktop] › e2e-ui/shell.spec.ts:77:3 › staff console (Admin) › no billing card for staff (1.4s)\n  ✓  18 [phone] › e2e-ui/shell.spec.ts:77:3 › staff console (Admin) › no billing card for staff (1.0s)\n\n  18 passed (14.3s)",
+      "duration_s": 24.1,
+      "log": "at any time\n[WebServer] (Use `node --trace-warnings ...` to show where the warning was created)\n\nRunning 21 tests using 3 workers\n\n(node:203617) ExperimentalWarning: Support for loading ES Module in require() is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n(node:203609) ExperimentalWarning: Support for loading ES Module in require() is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n(node:203610) ExperimentalWarning: Support for loading ES Module in require() is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n(node:203617) ExperimentalWarning: Support for loading ES Module in require() is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n(node:203609) ExperimentalWarning: Support for loading ES Module in require() is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n(node:203610) ExperimentalWarning: Support for loading ES Module in require() is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n  ✓   3 [desktop] › e2e-ui/shell.spec.ts:49:3 › customer portal (Console) › the shell renders with the billing card from GET /app/billing (1.7s)\n  ✓   1 [phone] › e2e-ui/shell.spec.ts:49:3 › customer portal (Console) › the shell renders with the billing card from GET /app/billing (2.0s)\n  ✓   2 [tablet] › e2e-ui/shell.spec.ts:49:3 › customer portal (Console) › the shell renders with the billing card from GET /app/billing (2.2s)\n  ✓   4 [desktop] › e2e-ui/shell.spec.ts:62:3 › customer portal (Console) › navigation journey: a section page, then Settings at the foot of the rail (1.7s)\n  ✓   5 [phone] › e2e-ui/shell.spec.ts:62:3 › customer portal (Console) › navigation journey: a section page, then Settings at the foot of the rail (1.6s)\n  ✓   6 [tablet] › e2e-ui/shell.spec.ts:62:3 › customer portal (Console) › navigation journey: a section page, then Settings at the foot of the rail (1.9s)\n  ✓   7 [desktop] › e2e-ui/shell.spec.ts:69:3 › customer portal (Console) › launcher: the customer sees their apps (SMTP, Domain) and no staff tiles (1.5s)\n  ✓   8 [phone] › e2e-ui/shell.spec.ts:69:3 › customer portal (Console) › launcher: the customer sees their apps (SMTP, Domain) and no staff tiles (1.6s)\n  ✓   9 [tablet] › e2e-ui/shell.spec.ts:69:3 › customer portal (Console) › launcher: the customer sees their apps (SMTP, Domain) and no staff tiles (1.5s)\n  ✓  11 [phone] › e2e-ui/shell.spec.ts:79:5 › customer portal (Console) › WCAG 2.2 AA (light) (3.3s)\n  ✓  10 [desktop] › e2e-ui/shell.spec.ts:79:5 › customer portal (Console) › WCAG 2.2 AA (light) (3.5s)\n  ✓  12 [tablet] › e2e-ui/shell.spec.ts:79:5 › customer portal (Console) › WCAG 2.2 AA (light) (3.4s)\n  ✓  13 [phone] › e2e-ui/shell.spec.ts:79:5 › customer portal (Console) › WCAG 2.2 AA (dark) (1.7s)\n  ✓  14 [desktop] › e2e-ui/shell.spec.ts:79:5 › customer portal (Console) › WCAG 2.2 AA (dark) (1.8s)\n  ✓  15 [tablet] › e2e-ui/shell.spec.ts:79:5 › customer portal (Console) › WCAG 2.2 AA (dark) (1.6s)\n  ✓  16 [phone] › e2e-ui/shell.spec.ts:87:3 › customer portal (Console) › WCAG 2.2 AA (Arabic, RTL) (1.2s)\n  ✓  18 [tablet] › e2e-ui/shell.spec.ts:87:3 › customer portal (Console) › WCAG 2.2 AA (Arabic, RTL) (1.1s)\n  ✓  17 [desktop] › e2e-ui/shell.spec.ts:87:3 › customer portal (Console) › WCAG 2.2 AA (Arabic, RTL) (1.3s)\n  ✓  19 [phone] › e2e-ui/shell.spec.ts:96:3 › staff console (Admin) › no billing card for staff (443ms)\n  ✓  20 [tablet] › e2e-ui/shell.spec.ts:96:3 › staff console (Admin) › no billing card for staff (474ms)\n  ✓  21 [desktop] › e2e-ui/shell.spec.ts:96:3 › staff console (Admin) › no billing card for staff (523ms)\n\n  21 passed (16.8s)",
       "runners": [
         "playwright"
       ]
     },
     "build": {
       "required": true,
-      "at": "2026-12-06T12:26:13Z",
+      "at": "2026-12-06T12:43:00Z",
       "where": "local",
-      "commit": "95db88252a953567e4f26aab6126f2dff7b14eb4",
+      "commit": "22fa4ce63135cfabdfd262efde84077d1d47e505",
       "status": "passed",
       "exit_code": 0,
       "passed": null,
       "failed": null,
       "skipped": null,
-      "duration_s": 6.6,
-      "log": "(node:98801) ExperimentalWarning: Support for loading ES Module in require() is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n\n> docker-manager-web@1.75.0 build\n> tsc --noEmit -p tsconfig.json && vite build\n\n(node:98824) ExperimentalWarning: Support for loading ES Module in require() is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n(node:99610) ExperimentalWarning: Support for loading ES Module in require() is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\nYou are using Node.js 22.11.0. Vite requires Node.js version 20.19+ or 22.12+. Please upgrade your Node.js version.\nvite v8.3.5 building client environment for production...\n(node:99610) ExperimentalWarning: Support for loading ES Module in require() is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\ntransforming...\n✓ 2677 modules transformed.\nrendering chunks...\ncomputing gzip size...\ndist/index.html                        1.36 kB │ gzip:   0.71 kB\ndist/assets/index-Bpziwk7G.css       135.59 kB │ gzip:  24.86 kB\ndist/assets/addon-fit-BIC4LV47.js      1.48 kB │ gzip:   0.64 kB\ndist/assets/xterm-CI8sbSKk.js        287.06 kB │ gzip:  67.82 kB\ndist/assets/index-B-IRgNZN.js      2,244.56 kB │ gzip: 633.05 kB\n\n[plugin builtin:vite-reporter] \n(!) Some chunks are larger than 800 kB after minification. Consider:\n- Using dynamic import() to code-split the application\n- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting\n- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.\n[INEFFECTIVE_DYNAMIC_IMPORT] src/api/client.ts is dynamically imported by src/pages/admin/Mail.tsx but also statically imported by src/App.tsx, src/api/hooks.ts, src/components/AssistantChat.tsx, src/components/CronManager.tsx, src/components/DataTable.tsx, ..., dynamic import will not move module into another chunk.\n\n✓ built in 1.39s"
+      "duration_s": 4.7,
+      "log": "(node:206495) ExperimentalWarning: Support for loading ES Module in require() is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n\n> docker-manager-web@1.75.0 build\n> tsc --noEmit -p tsconfig.json && vite build\n\n(node:206507) ExperimentalWarning: Support for loading ES Module in require() is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n(node:206967) ExperimentalWarning: Support for loading ES Module in require() is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\nYou are using Node.js 22.11.0. Vite requires Node.js version 20.19+ or 22.12+. Please upgrade your Node.js version.\nvite v8.3.5 building client environment for production...\n(node:206967) ExperimentalWarning: Support for loading ES Module in require() is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\ntransforming...\n✓ 2677 modules transformed.\nrendering chunks...\ncomputing gzip size...\ndist/index.html                        1.36 kB │ gzip:   0.71 kB\ndist/assets/index-Bpziwk7G.css       135.59 kB │ gzip:  24.86 kB\ndist/assets/addon-fit-2AaDZUF2.js      1.48 kB │ gzip:   0.64 kB\ndist/assets/xterm-DiRAW_WS.js        287.06 kB │ gzip:  67.82 kB\ndist/assets/index-BeZjnrr5.js      2,245.56 kB │ gzip: 633.44 kB\n\n[plugin builtin:vite-reporter] \n(!) Some chunks are larger than 800 kB after minification. Consider:\n- Using dynamic import() to code-split the application\n- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting\n- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.\n[INEFFECTIVE_DYNAMIC_IMPORT] src/api/client.ts is dynamically imported by src/pages/admin/Mail.tsx but also statically imported by src/App.tsx, src/api/hooks.ts, src/components/AssistantChat.tsx, src/components/CronManager.tsx, src/components/DataTable.tsx, ..., dynamic import will not move module into another chunk.\n\n✓ built in 2.05s"
     },
     "lint": {
       "required": true,
-      "at": "2026-12-06T12:26:19Z",
+      "at": "2026-12-06T12:43:04Z",
       "where": "local",
-      "commit": "95db88252a953567e4f26aab6126f2dff7b14eb4",
+      "commit": "22fa4ce63135cfabdfd262efde84077d1d47e505",
       "status": "passed",
       "exit_code": 0,
       "passed": null,
       "failed": null,
       "skipped": null,
-      "duration_s": 1.7,
-      "log": "(node:99767) ExperimentalWarning: Support for loading ES Module in require() is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n\n> docker-manager-web@1.75.0 lint\n> tsc --noEmit -p tsconfig.json && npm run check:shell\n\n(node:99780) ExperimentalWarning: Support for loading ES Module in require() is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n(node:99860) ExperimentalWarning: Support for loading ES Module in require() is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n\n> docker-manager-web@1.75.0 check:shell\n> node scripts/check-shell.mjs\n\n(node:99872) ExperimentalWarning: Support for loading ES Module in require() is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\ncheck-shell: 234 files on the shared WorkSuite shell"
+      "duration_s": 5.6,
+      "log": "(node:207388) ExperimentalWarning: Support for loading ES Module in require() is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n\n> docker-manager-web@1.75.0 lint\n> tsc --noEmit -p tsconfig.json && npm run check:shell\n\n(node:207445) ExperimentalWarning: Support for loading ES Module in require() is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n(node:207854) ExperimentalWarning: Support for loading ES Module in require() is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n\n> docker-manager-web@1.75.0 check:shell\n> node scripts/check-shell.mjs\n\n(node:207903) ExperimentalWarning: Support for loading ES Module in require() is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\ncheck-shell: 234 files on the shared WorkSuite shell"
     },
     "typecheck": {
       "required": true,
-      "at": "2026-12-06T12:26:21Z",
+      "at": "2026-12-06T12:43:10Z",
       "where": "local",
-      "commit": "95db88252a953567e4f26aab6126f2dff7b14eb4",
+      "commit": "22fa4ce63135cfabdfd262efde84077d1d47e505",
       "status": "passed",
       "exit_code": 0,
       "passed": null,
       "failed": null,
       "skipped": null,
-      "duration_s": 1.5,
-      "log": "(node:99884) ExperimentalWarning: Support for loading ES Module in require() is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n\n> docker-manager-web@1.75.0 typecheck\n> tsc --noEmit -p tsconfig.json\n\n(node:99896) ExperimentalWarning: Support for loading ES Module in require() is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)"
+      "duration_s": 4.4,
+      "log": "(node:207920) ExperimentalWarning: Support for loading ES Module in require() is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n\n> docker-manager-web@1.75.0 typecheck\n> tsc --noEmit -p tsconfig.json\n\n(node:207937) ExperimentalWarning: Support for loading ES Module in require() is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)"
     },
     "standards": {
       "required": true,
-      "at": "2026-12-06T12:26:22Z",
+      "at": "2026-12-06T12:43:14Z",
       "where": "local",
-      "commit": "95db88252a953567e4f26aab6126f2dff7b14eb4",
+      "commit": "22fa4ce63135cfabdfd262efde84077d1d47e505",
       "status": "failed",
       "exit_code": 1,
       "passed": null,
       "failed": null,
       "skipped": null,
-      "duration_s": 0.1,
+      "duration_s": 0.2,
       "log": "web/src/pages/app/PanelLayout.tsx:148  hardcoded-url  https://developer.worksuitecloud.com/\nweb/src/pages/auth/Auth.tsx:152  raw-hex  #0a6cff\nweb/src/pages/auth/Auth.tsx:153  raw-hex  #00daf2\nweb/src/pages/auth/Auth.tsx:154  raw-hex  #0a6cff\nweb/src/pages/auth/Auth.tsx:155  raw-hex  #001842\nweb/src/pages/auth/Auth.tsx:156  raw-hex  #0a6cff\nweb/src/pages/auth/Auth.tsx:157  raw-hex  #00daf2\nweb/src/pages/auth/Auth.tsx:158  raw-hex  #0a6cff\nweb/src/site/content.ts:25  raw-hex  #8B5CF6\nweb/src/site/content.ts:26  raw-hex  #3B82F6\nweb/src/site/content.ts:27  raw-hex  #F59E0B\nweb/src/site/content.ts:28  raw-hex  #336791\nweb/src/site/content.ts:29  raw-hex  #DC2626\nweb/src/site/content.ts:32  raw-hex  #8B5CF6\nweb/src/site/content.ts:33  raw-hex  #336791\nweb/src/site/content.ts:34  raw-hex  #0EA5E9\nweb/src/site/content.ts:36  raw-hex  #F59E0B\nweb/src/site/content.ts:37  raw-hex  #EC4899\nweb/src/site/content.ts:38  raw-hex  #7C3AED\nweb/src/site/content.ts:39  raw-hex  #64748B\nweb/src/site/content.ts:40  raw-hex  #DC2626\nweb/src/site/content.ts:70  raw-hex  #21759B\nweb/src/site/content.ts:71  raw-hex  #334155\nweb/src/site/content.ts:72  raw-hex  #EA4B71\nweb/src/site/content.ts:73  raw-hex  #16A34A\nweb/src/site/content.ts:74  raw-hex  #4F46E5\nweb/src/site/content.ts:75  raw-hex  #0F172A\nweb/src/site/content.ts:76  raw-hex  #4945FF\nweb/src/site/content.ts:77  raw-hex  #22C55E\nweb/src/site/content.ts:78  raw-hex  #F97316\nweb/src/site/content.ts:79  raw-hex  #0082C9\nweb/src/site/content.ts:80  raw-hex  #4B5563\nweb/src/site/content.ts:81  raw-hex  #509EE3\nweb/src/site/pages.tsx:29  raw-hex  #16A34A\nweb/src/site/pages.tsx:68  raw-hex  #b060ff\nweb/src/site/pages.tsx:123  raw-hex  #8B5CF6\nweb/src/site/site.css:31  raw-hex  #fff\nweb/src/site/site.css:32  raw-hex  #0b0b0f\n\n171 standards violation(s). See documentation/standards.md."
     },
     "deps_audit": {
       "required": true,
-      "at": "2026-12-06T12:26:22Z",
+      "at": "2026-12-06T12:43:14Z",
       "where": "local",
-      "commit": "95db88252a953567e4f26aab6126f2dff7b14eb4",
+      "commit": "22fa4ce63135cfabdfd262efde84077d1d47e505",
       "status": "failed",
       "exit_code": 1,
       "passed": null,
       "failed": null,
       "skipped": null,
-      "duration_s": 0.7,
-      "log": "(node:100024) ExperimentalWarning: Support for loading ES Module in require() is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n# npm audit report\n\nreact-router  7.0.0 - 7.18.4\nSeverity: high\nReact Router: Unauthenticated denial of service via unbounded route-manifest path expansion during SSR document rendering - https://github.com/advisories/GHSA-2rq8-3rm6-2w8f\nReact Router: Prototype Pollution via Vendored turbo-stream Deserializer - https://github.com/advisories/GHSA-qhgm-jj2j-75wj\nfix available via `npm audit fix`\nnode_modules/react-router\n\n1 high severity vulnerability\n\nTo address all issues, run:\n  npm audit fix"
+      "duration_s": 1.1,
+      "log": "(node:208197) ExperimentalWarning: Support for loading ES Module in require() is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n# npm audit report\n\nreact-router  7.0.0 - 7.18.4\nSeverity: high\nReact Router: Unauthenticated denial of service via unbounded route-manifest path expansion during SSR document rendering - https://github.com/advisories/GHSA-2rq8-3rm6-2w8f\nReact Router: Prototype Pollution via Vendored turbo-stream Deserializer - https://github.com/advisories/GHSA-qhgm-jj2j-75wj\nfix available via `npm audit fix`\nnode_modules/react-router\n\n1 high severity vulnerability\n\nTo address all issues, run:\n  npm audit fix"
     },
     "secret_scan": {
       "required": true,
-      "at": "2026-12-06T12:26:23Z",
+      "at": "2026-12-06T12:43:16Z",
       "where": "local",
-      "commit": "95db88252a953567e4f26aab6126f2dff7b14eb4",
+      "commit": "22fa4ce63135cfabdfd262efde84077d1d47e505",
       "status": "failed",
       "passed": null,
       "failed": null,
       "skipped": null,
-      "findings": 20,
+      "findings": 23,
       "allowed": 0,
-      "files": 1927,
-      "duration_s": 0.8,
-      "log": ".github/workflows/ci.yml:76: password or secret written into a config file [password-in-config] POSTGRES_PASSWORD=po…\napi/templates/coolify/onetimesecret.yaml:12: password or secret written into a config file [password-in-config] onetimesecret=la…\napi/templates/images.yaml:148: password or secret written into a config file [password-in-config] password=data…rd (25 chars)\napi/tests/Feature/DevopsAiTest.php:94: private key (PEM) [private-key] ----…-- (31 chars)\napi/tests/Feature/DevopsAiTest.php:93: GitHub token [github-token] ghp_…89 (40 chars)\napi/tests/Fixtures/gateway/assertion-vectors.json:22: private key (PEM) [private-key] ----…-- (27 chars)\napi/tests/Fixtures/gateway/assertion-vectors.json:41: JSON Web Token with a real-looking payload [jwt] eyJh…qQ (740 chars)\napi/tests/Fixtures/gateway/assertion-vectors.json:72: JSON Web Token with a real-looking payload [jwt] eyJh…qQ (740 chars)\napi/tests/Fixtures/gateway/assertion-vectors.json:80: JSON Web Token with a real-looking payload [jwt] eyJh…-w (743 chars)\napi/tests/Fixtures/gateway/assertion-vectors.json:96: JSON Web Token with a real-looking payload [jwt] eyJh…mA (725 chars)\napi/tests/Fixtures/gateway/assertion-vectors.json:104: JSON Web Token with a real-looking payload [jwt] eyJh…Cg (739 chars)\napi/tests/Fixtures/gateway/assertion-vectors.json:112: JSON Web Token with a real-looking payload [jwt] eyJh…xQ (756 chars)\napi/tests/Fixtures/gateway/assertion-vectors.json:128: JSON Web Token with a real-looking payload [jwt] eyJh…1A (740 chars)\napi/tests/Fixtures/gateway/assertion-vectors.json:136: JSON Web Token with a real-looking payload [jwt] eyJh…rw (748 chars)\napi/tests/Fixtures/gateway/assertion-vectors.json:144: JSON Web Token with a real-looking payload [jwt] eyJh…PQ (747 chars)\napi/tests/Fixtures/gateway/assertion-vectors.json:175: JSON Web Token with a real-looking payload [jwt] eyJh…qA (750 chars)\napi/tests/Fixtures/gateway/assertion-vectors.json:183: JSON Web Token with a real-looking payload [jwt] eyJh…JQ (754 chars)\napi/tests/Fixtures/gateway/assertion-vectors.json:214: JSON Web Token with a real-looking payload [jwt] eyJh…TA (747 chars)\napi/tests/Fixtures/gateway/assertion-vectors.json:222: JSON Web Token with a real-looking payload [jwt] eyJh…AA (743 chars)\napi/tests/Fixtures/gateway/assertion-vectors.json:230: JSON Web Token with a real-looking payload [jwt] eyJh…qg (743 chars)\n1927 file(s) scanned, 20 finding(s), 0 allowed"
+      "files": 1930,
+      "duration_s": 1.4,
+      "log": ".github/workflows/ci.yml:76: password or secret written into a config file [password-in-config] POSTGRES_PASSWORD=po…\napi/templates/coolify/onetimesecret.yaml:12: password or secret written into a config file [password-in-config] onetimesecret=la…\napi/templates/images.yaml:148: password or secret written into a config file [password-in-config] password=data…rd (25 chars)\napi/tests/Feature/DevopsAiTest.php:94: private key (PEM) [private-key] ----…-- (31 chars)\napi/tests/Feature/DevopsAiTest.php:93: GitHub token [github-token] ghp_…89 (40 chars)\napi/tests/Fixtures/gateway/assertion-vectors.json:22: private key (PEM) [private-key] ----…-- (27 chars)\napi/tests/Fixtures/gateway/assertion-vectors.json:41: JSON Web Token with a real-looking payload [jwt] eyJh…qQ (740 chars)\napi/tests/Fixtures/gateway/assertion-vectors.json:72: JSON Web Token with a real-looking payload [jwt] eyJh…qQ (740 chars)\napi/tests/Fixtures/gateway/assertion-vectors.json:80: JSON Web Token with a real-looking payload [jwt] eyJh…-w (743 chars)\napi/tests/Fixtures/gateway/assertion-vectors.json:96: JSON Web Token with a real-looking payload [jwt] eyJh…mA (725 chars)\napi/tests/Fixtures/gateway/assertion-vectors.json:104: JSON Web Token with a real-looking payload [jwt] eyJh…Cg (739 chars)\napi/tests/Fixtures/gateway/assertion-vectors.json:112: JSON Web Token with a real-looking payload [jwt] eyJh…xQ (756 chars)\napi/tests/Fixtures/gateway/assertion-vectors.json:128: JSON Web Token with a real-looking payload [jwt] eyJh…1A (740 chars)\napi/tests/Fixtures/gateway/assertion-vectors.json:136: JSON Web Token with a real-looking payload [jwt] eyJh…rw (748 chars)\napi/tests/Fixtures/gateway/assertion-vectors.json:144: JSON Web Token with a real-looking payload [jwt] eyJh…PQ (747 chars)\napi/tests/Fixtures/gateway/assertion-vectors.json:175: JSON Web Token with a real-looking payload [jwt] eyJh…qA (750 chars)\napi/tests/Fixtures/gateway/assertion-vectors.json:183: JSON Web Token with a real-looking payload [jwt] eyJh…JQ (754 chars)\napi/tests/Fixtures/gateway/assertion-vectors.json:214: JSON Web Token with a real-looking payload [jwt] eyJh…TA (747 chars)\napi/tests/Fixtures/gateway/assertion-vectors.json:222: JSON Web Token with a real-looking payload [jwt] eyJh…AA (743 chars)\napi/tests/Fixtures/gateway/assertion-vectors.json:230: JSON Web Token with a real-looking payload [jwt] eyJh…qg (743 chars)\nreleases/1.75.0.json:159: password or secret written into a config file [password-in-config] POSTGRES_PASSWORD=po…\\…2: (49 chars)\nreleases/1.75.0.json:159: password or secret written into a config file [password-in-config] onetimesecret=la…\\…8: (35 chars)\nreleases/1.75.0.json:159: password or secret written into a config file [password-in-config] password=da…\n1930 file(s) scanned, 23 finding(s), 0 allowed"
     }
   },
   "gate": {
     "passed": false,
-    "at": "2026-12-06T12:26:24Z",
-    "commit": "95db88252a953567e4f26aab6126f2dff7b14eb4",
+    "at": "2026-12-06T12:43:17Z",
+    "commit": "22fa4ce63135cfabdfd262efde84077d1d47e505",
     "where": "local",
     "dirty": false,
     "required": [
@@ -177,6 +177,7 @@
       "secret_scan"
     ],
     "failed": [
+      "unit",
       "standards",
       "deps_audit",
       "secret_scan"
