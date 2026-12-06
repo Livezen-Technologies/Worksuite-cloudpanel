@@ -11,9 +11,15 @@ Read it first. This file only adds what is specific to this app.
 - **Stack:** Laravel API (`api/`), Go agent (`agent/`), React + Vite web app (`web/`) on `@worksuite/react` 0.3.0
 - **WorkSuite UI version:** 0.3.0 (vendored in `web/vendor/worksuite-ui/`)
 - **Area badge:** Console (`/app`) and Admin (`/admin`)   **Settings page:** `/app/account` (portal), `/admin/settings` (admin)   **Billing card source:** `GET /app/billing` (portal); none (staff)
-- **Sign-in:** not yet OneAuth only (roadmap `SSO-ONEAUTH`): app-owned `/login`, `/register`, password reset, MFA and
-  passkeys, plus OneAuth sign-in. Customer client `cloudpanel-web` (`ONEAUTH_CLIENT_ID` default), staff/admin client
-  TBD (inventory) (`WSC_OIDC_CLIENT_ID`), panel bearer session (server-side token table); emergency admin path: TBD (inventory)
+- **Sign-in:** not yet OneAuth only (roadmap `SSO-ONEAUTH`, in progress; [`docs/sso-oneauth.md`](docs/sso-oneauth.md)):
+  app-owned `/login`, `/register`, password reset, MFA and passkeys, plus OneAuth sign-in. Customer client
+  `cloudpanel-web` (`ONEAUTH_*`; customers keep local sign-in, owner decision pending); staff/admin client `staff-panel`
+  (`WSC_OIDC_*`) behind `WSC_SSO_POLICY` (`local|oneauth_optional|oneauth_preferred|oneauth_required`; prod
+  `oneauth_optional`, DEV target `oneauth_required`) and `APP_LOCAL_2FA`. Browser session: `PANEL_SESSION_COOKIE=on`
+  keeps it only in the httpOnly, Secure, SameSite=Lax `panel_session` cookie (prod default `off`: bearer token in
+  localStorage). Emergency admin path (exactly one): `WSC_SSO_BREAKGLASS` emails keep password + panel 2FA under
+  `oneauth_required`; empty = off (default); set by the owner on the server + `php artisan config:cache`; every use
+  audited as `auth.breakglass_used`
 - **Launcher:** managed in Cloud Admin; this app only displays it. Customers: per-person feed via
   `GET /api/v1/app/worksuite/apps` (WorkSuite Account me/apps with the stored OneAuth token, server-side); staff: the staff feed
 - **Plans and payments (commerce rule):** plans small/standard/pro are Store products in Cloud Admin (module

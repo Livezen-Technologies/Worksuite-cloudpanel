@@ -37,6 +37,9 @@ return Application::configure(basePath: dirname(__DIR__))
             $middleware->trustProxies(at: $trusted);
         }
         $middleware->append(\App\Http\Middleware\SecurityHeaders::class);
+        // SSO-ONEAUTH (BFF): PANEL_SESSION_COOKIE=on reads the httpOnly session cookie (raw, not encrypted). Off: no-op.
+        $middleware->api(prepend: [\App\Http\Middleware\SessionCookieAuth::class]);
+        $middleware->encryptCookies(except: [\App\Support\SessionCookie::NAME, \App\Support\SessionCookie::STAFF, \App\Support\SessionCookie::HINT]);
         $middleware->alias([
             'tenant' => \App\Http\Middleware\SetTenant::class,
             'perm' => \App\Http\Middleware\RequirePermission::class,

@@ -323,7 +323,8 @@ class WscSsoPhaseBTest extends TestCase
         $this->postJson('/api/v1/auth/login', ['email' => $linked->email, 'password' => 'password'])->assertStatus(403)
             ->assertJsonPath('error.message', WscStaffSso::PASSWORD_OFF);
         $this->postJson('/api/v1/auth/login', ['email' => $glass->email, 'password' => 'password'])->assertOk();
-        $this->postJson('/api/v1/auth/login', ['email' => $localOnly->email, 'password' => 'password'])->assertOk();
+        // SSO-ONEAUTH: one emergency path only; platform staff never linked to OneAuth are refused too.
+        $this->postJson('/api/v1/auth/login', ['email' => $localOnly->email, 'password' => 'password'])->assertStatus(403);
         // A wrong password still says only that.
         $this->postJson('/api/v1/auth/login', ['email' => $linked->email, 'password' => 'wrong'])->assertStatus(401);
         // WorkSuite Cloud sign-in still works for the linked user.

@@ -48,10 +48,19 @@ return [
         'accepted_issuers' => env('WSC_OIDC_ACCEPTED_ISSUERS'),
         // local | oneauth_optional (default, today) | oneauth_preferred | oneauth_required
         'policy' => env('WSC_SSO_POLICY', 'oneauth_optional'),
-        // Comma list of emails that keep password sign-in under oneauth_required.
+        // The ONE break-glass path: comma list of emails that keep password sign-in under oneauth_required.
+        // Empty (default) = off. Every use is audited as auth.breakglass_used.
         'breakglass' => env('WSC_SSO_BREAKGLASS', ''),
         // always (default, today) | when_idp_lacks_mfa: skip the panel's own code when the id_token shows MFA.
         'local_2fa' => env('APP_LOCAL_2FA', 'always'),
+    ],
+
+    // SSO-ONEAUTH (BFF, docs/sso-oneauth.md): off (default, today: the SPA keeps a bearer token) | on (the session
+    // token lives only in the httpOnly, Secure, SameSite=Lax `panel_session` cookie). Needs php artisan config:cache.
+    'panel_session' => [
+        'mode' => env('PANEL_SESSION_COOKIE', 'off'),
+        // Secure flag on the cookies; false only for a plain-http local stack.
+        'secure' => (bool) env('PANEL_SESSION_COOKIE_SECURE', true),
     ],
 
 

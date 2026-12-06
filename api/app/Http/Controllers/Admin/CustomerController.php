@@ -378,7 +378,14 @@ class CustomerController extends Controller
             'staff' => $staff->name ?: $staff->email, 'reason' => $d['reason'], 'time' => now()->toDayDateTimeString().' UTC', 'minutes' => '60',
         ]);
 
-        return $this->data(['token' => $token->plainTextToken, 'user' => ['name' => $target->name, 'email' => $target->email], 'organization' => $org->name, 'expires_at' => $meta['expires_at']]);
+        $body = ['user' => ['name' => $target->name, 'email' => $target->email], 'organization' => $org->name, 'expires_at' => $meta['expires_at']];
+        $C = \App\Support\SessionCookie::class;
+        if ($C::enabled() && is_string($own = $request->cookies->get($C::NAME)) && $own !== '') {
+            // SSO-ONEAUTH (BFF): the staff session waits in an httpOnly cookie, never in the page.
+            return $C::respond($body, $token->plainTextToken, 200, 60)->withCookie($C::make($C::STAFF, $own, 60));
+        }
+
+        return $this->data(['token' => $token->plainTextToken] + $body);
     }
 
     private function staffOnly(Request $request): void
