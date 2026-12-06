@@ -15,7 +15,7 @@
     "@heroicons/react": "^2.2.0",
     "@simplewebauthn/browser": "13.2.2",
     "@tanstack/react-query": "^5.105.0",
-    "@worksuite/admin-shell": "file:vendor/worksuite-admin-shell-0.1.11.tgz",
+    "@worksuite/admin-shell": "file:vendor/worksuite-admin-shell-0.1.12.tgz",
     "@worksuite/auth-ui": "file:vendor/worksuite-ui/worksuite-auth-ui-0.1.0.tgz",
     "@worksuite/design-tokens": "file:vendor/worksuite-ui/worksuite-design-tokens-0.1.0.tgz",
     "@worksuite/icons": "file:vendor/worksuite-ui/worksuite-icons-0.1.0.tgz",
