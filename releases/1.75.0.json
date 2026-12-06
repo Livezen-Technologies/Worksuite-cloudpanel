@@ -1,0 +1,221 @@
+{
+  "schemaVersion": 1,
+  "app": "worksuite-cloudpanel",
+  "version": "1.75.0",
+  "build": 1,
+  "date": "2026-12-06",
+  "commit": "95db88252a953567e4f26aab6126f2dff7b14eb4",
+  "previous": "1.74.0",
+  "changes": [
+    {
+      "type": "security",
+      "summary": "**Launcher for customers from WorkSuite Account `me/apps`**, not the anonymous staff feed: new `GET /api/v1/app/worksuite/apps` calls `https://account.worksuitecloud.com/api/v1/me/apps` server-side with the session's OneAuth access token (the one already kept, encrypted, for directory look-ups) and maps `{mine, available}` to the launcher's registry. Staff keep the staff feed. When `me/apps` answers `no_token`, `refused`, 401, 502 or nothing, the launcher shows the kit's \"Applications could not be loaded\" state: no hard-coded tiles, never the staff feed.",
+      "prs": [],
+      "commits": []
+    },
+    {
+      "type": "changed",
+      "summary": "**WorkSuite UI 0.3.0** (vendored release tarballs, tag commit `3a11de3`): the customer portal's plan box is now the shell's billing card (`AppShell billing`), fed by the existing `GET /app/billing` (plan, subscription badge, RAM and renewal line, app-slot usage, Manage plan → `/app/billing`); the staff console shows none. Settings is pinned to the foot of the portal's rail (`/app/account`). `check-shell` now also requires the `@worksuite/react` AppShell.",
+      "prs": [],
+      "commits": []
+    },
+    {
+      "type": "added",
+      "summary": "WorkSuite release standard: `release.config.json`, `tools/wsrel/wsrel.mjs`, `roadmap.yaml` → `docs/roadmap.md`, `releases/`, `scripts/check-standards.mjs`, `INTRODUCTION.md`, and a test gate with Playwright + axe end-to-end tests (mocked APIs; light, dark and RTL; phone, tablet and desktop).",
+      "prs": [],
+      "commits": []
+    }
+  ],
+  "roadmap": [
+    "CP-UI-030"
+  ],
+  "commits": [
+    {
+      "sha": "902f4eb7bb504f8bf6743f614d745fd1a71dd245",
+      "subject": "Launcher: no hard-coded tiles (unavailable state); INTRODUCTION from the updated template, rules pointer, SSO-ONEAUTH and COMMERCE-STORE-FINANCE roadmap items"
+    },
+    {
+      "sha": "f36f2a34600196145558bae638ef8aabdea4dbb1",
+      "subject": "Launcher fallback: the five customer tiles with their confirmed URLs"
+    },
+    {
+      "sha": "54423a425e2850f327002006d136555824dca765",
+      "subject": "wsrel 1.1.0 (worksuite-devstack packages/wsrel, unchanged)"
+    },
+    {
+      "sha": "407765fdc2852d127789bffeb59170161c5be45c",
+      "subject": "Launcher: fall back to the catalog's customer apps when me/apps answers no_token, refused or fails"
+    },
+    {
+      "sha": "22fa4ce63135cfabdfd262efde84077d1d47e505",
+      "subject": "Launcher: customers read WorkSuite Account me/apps through the app server, not the staff feed"
+    },
+    {
+      "sha": "9f8648fa4960ae5320f3894cd0f7cdd4467ee53d",
+      "subject": "Gate record for 1.75.0 (local, Linux) and WorkSuite UI 0.3.0 screenshots"
+    },
+    {
+      "sha": "95db88252a953567e4f26aab6126f2dff7b14eb4",
+      "subject": "Gate: drop the optional visual check (no baselines yet)"
+    },
+    {
+      "sha": "d7cef36028b696511435f17d9a6c57b28bc34c4e",
+      "subject": "WorkSuite UI 0.3.0: billing card, Settings at the rail foot, wsrel and test gate (1.75.0)"
+    }
+  ],
+  "checks": {
+    "unit": {
+      "required": true,
+      "at": "2026-12-06T15:23:19Z",
+      "where": "local",
+      "commit": "902f4eb7bb504f8bf6743f614d745fd1a71dd245",
+      "status": "passed",
+      "exit_code": 0,
+      "passed": 241,
+      "failed": 0,
+      "skipped": 0,
+      "duration_s": 56.1,
+      "log": "     ✓ shows the overall state, components, daily bars and incidents 525ms\n ✓ src/test/recoveryCodes.test.tsx (3 tests) 782ms\n   ✓ recovery codes (3)\n     ✓ switches the sign-in step to a recovery code field 668ms\n ✓ src/test/containerFormat.test.ts (3 tests) 13ms\nstderr | src/test/serverCategories.test.tsx > Servers grouped by category > shows sections in the fixed order, counting a server with no category as Hosting\nHeadless UI has polyfilled `Element.prototype.getAnimations` for your tests.\nPlease install a proper polyfill e.g. `jsdom-testing-mocks`, to silence these warnings.\n\nExample usage:\n```js\nimport { mockAnimationsApi } from 'jsdom-testing-mocks'\nmockAnimationsApi()\n```\n\n ✓ src/test/serverCategories.test.tsx (1 test) 1204ms\n   ✓ Servers grouped by category (1)\n     ✓ shows sections in the fixed order, counting a server with no category as Hosting 1198ms\n ✓ src/test/signInApps.test.tsx (1 test) 477ms\n   ✓ SignInApps (1)\n     ✓ lists the apps with last use and turns one off 471ms\n ✓ src/components/FileEditor.test.tsx (3 tests) 20ms\n ✓ src/test/impersonation.test.ts (1 test) 23ms\n ✓ src/test/errorStates.test.tsx (2 tests) 514ms\n   ✓ error states (2)\n     ✓ shows a styled 404 with a way home 379ms\n ✓ src/test/launcherFeedCredentials.test.ts (1 test) 16ms\n ✓ src/test/logView.test.ts (2 tests) 9ms\n ✓ src/test/documentTitle.test.tsx (2 tests) 47ms\n ✓ src/test/modalFocus.test.tsx (1 test) 156ms\n ✓ src/test/mfaRequired.test.tsx (1 test) 197ms\n\n Test Files  64 passed (64)\n      Tests  241 passed (241)\n   Start at  15:23:19\n   Duration  55.32s (tests 43%, environment 33%, setup 15%, import 6%, transform 3%)\n\nEnvironment  jsdom was created 64 times · 119.76s total, 33% of tracked time\n             create it once per worker with pool: 'vmThreads' (keeps per-file isolation) or isolate: false (shares it across files)\n             learn more: https://vitest.dev/guide/improving-performance#test-environments",
+      "runners": [
+        "vitest"
+      ]
+    },
+    "integration": {
+      "required": true,
+      "at": "2026-12-06T15:24:15Z",
+      "where": "local",
+      "commit": "902f4eb7bb504f8bf6743f614d745fd1a71dd245",
+      "status": "passed",
+      "exit_code": 0,
+      "passed": 16,
+      "failed": 0,
+      "skipped": 0,
+      "duration_s": 4.9,
+      "log": "\n RUN  v5.0.5 /home/ubuntu/gates/Worksuite-cloudpanel/web\n\n ✓ src/test/client.test.ts (8 tests) 39ms\n ✓ src/test/apiShapes.test.tsx (3 tests) 808ms\n   ✓ pages use the implemented API field names (3)\n     ✓ Overview: KPIs, status cards, deployments and top consumers 358ms\n ✓ src/test/worksuiteShell.test.tsx (5 tests) 1704ms\n   ✓ CloudPanel on the shared WorkSuite shell (5)\n     ✓ the customer portal: shared header with the launcher, the portal sections and the page 727ms\n     ✓ the admin area: every section on the rail and the longest match lit 344ms\n     ✓ the admin area: the Attention Center under Dashboard, menus in labelled sections, rail dividers 326ms\n\n Test Files  3 passed (3)\n      Tests  16 passed (16)\n   Start at  15:24:16\n   Duration  3.92s (environment 44%, tests 29%, setup 19%, import 6%, transform 2%)",
+      "runners": [
+        "vitest"
+      ]
+    },
+    "e2e": {
+      "required": true,
+      "at": "2026-12-06T15:24:20Z",
+      "where": "local",
+      "commit": "902f4eb7bb504f8bf6743f614d745fd1a71dd245",
+      "status": "passed",
+      "exit_code": 0,
+      "passed": 30,
+      "failed": 0,
+      "skipped": 0,
+      "duration_s": 23.1,
+      "log": " customer portal (Console) › the shell renders with the billing card from GET /app/billing (900ms)\n  ✓   2 [phone] › e2e-ui/shell.spec.ts:49:3 › customer portal (Console) › the shell renders with the billing card from GET /app/billing (944ms)\n  ✓   3 [tablet] › e2e-ui/shell.spec.ts:49:3 › customer portal (Console) › the shell renders with the billing card from GET /app/billing (896ms)\n  ✓   4 [desktop] › e2e-ui/shell.spec.ts:62:3 › customer portal (Console) › navigation journey: a section page, then Settings at the foot of the rail (882ms)\n  ✓   6 [tablet] › e2e-ui/shell.spec.ts:62:3 › customer portal (Console) › navigation journey: a section page, then Settings at the foot of the rail (992ms)\n  ✓   5 [phone] › e2e-ui/shell.spec.ts:62:3 › customer portal (Console) › navigation journey: a section page, then Settings at the foot of the rail (1.0s)\n  ✓   7 [desktop] › e2e-ui/shell.spec.ts:69:3 › customer portal (Console) › launcher: the customer sees their apps (SMTP, Domain) and no staff tiles (894ms)\n  ✓   9 [phone] › e2e-ui/shell.spec.ts:69:3 › customer portal (Console) › launcher: the customer sees their apps (SMTP, Domain) and no staff tiles (909ms)\n  ✓   8 [tablet] › e2e-ui/shell.spec.ts:69:3 › customer portal (Console) › launcher: the customer sees their apps (SMTP, Domain) and no staff tiles (936ms)\n  ✓  10 [desktop] › e2e-ui/shell.spec.ts:79:5 › customer portal (Console) › launcher unavailable (no_token): no hard-coded tiles, never the staff feed (762ms)\n  ✓  12 [tablet] › e2e-ui/shell.spec.ts:79:5 › customer portal (Console) › launcher unavailable (no_token): no hard-coded tiles, never the staff feed (819ms)\n  ✓  11 [phone] › e2e-ui/shell.spec.ts:79:5 › customer portal (Console) › launcher unavailable (no_token): no hard-coded tiles, never the staff feed (900ms)\n  ✓  13 [desktop] › e2e-ui/shell.spec.ts:79:5 › customer portal (Console) › launcher unavailable (refused): no hard-coded tiles, never the staff feed (1.0s)\n  ✓  14 [tablet] › e2e-ui/shell.spec.ts:79:5 › customer portal (Console) › launcher unavailable (refused): no hard-coded tiles, never the staff feed (866ms)\n  ✓  15 [phone] › e2e-ui/shell.spec.ts:79:5 › customer portal (Console) › launcher unavailable (refused): no hard-coded tiles, never the staff feed (894ms)\n  ✓  16 [desktop] › e2e-ui/shell.spec.ts:79:5 › customer portal (Console) › launcher unavailable (502): no hard-coded tiles, never the staff feed (865ms)\n  ✓  17 [tablet] › e2e-ui/shell.spec.ts:79:5 › customer portal (Console) › launcher unavailable (502): no hard-coded tiles, never the staff feed (790ms)\n  ✓  18 [phone] › e2e-ui/shell.spec.ts:79:5 › customer portal (Console) › launcher unavailable (502): no hard-coded tiles, never the staff feed (766ms)\n  ✓  20 [tablet] › e2e-ui/shell.spec.ts:91:5 › customer portal (Console) › WCAG 2.2 AA (light) (1.9s)\n  ✓  19 [desktop] › e2e-ui/shell.spec.ts:91:5 › customer portal (Console) › WCAG 2.2 AA (light) (2.3s)\n  ✓  21 [phone] › e2e-ui/shell.spec.ts:91:5 › customer portal (Console) › WCAG 2.2 AA (light) (2.1s)\n  ✓  22 [tablet] › e2e-ui/shell.spec.ts:91:5 › customer portal (Console) › WCAG 2.2 AA (dark) (2.0s)\n  ✓  24 [phone] › e2e-ui/shell.spec.ts:91:5 › customer portal (Console) › WCAG 2.2 AA (dark) (1.8s)\n  ✓  23 [desktop] › e2e-ui/shell.spec.ts:91:5 › customer portal (Console) › WCAG 2.2 AA (dark) (2.2s)\n  ✓  25 [tablet] › e2e-ui/shell.spec.ts:99:3 › customer portal (Console) › WCAG 2.2 AA (Arabic, RTL) (2.1s)\n  ✓  26 [phone] › e2e-ui/shell.spec.ts:99:3 › customer portal (Console) › WCAG 2.2 AA (Arabic, RTL) (2.1s)\n  ✓  27 [desktop] › e2e-ui/shell.spec.ts:99:3 › customer portal (Console) › WCAG 2.2 AA (Arabic, RTL) (2.4s)\n  ✓  28 [tablet] › e2e-ui/shell.spec.ts:108:3 › staff console (Admin) › no billing card for staff (975ms)\n  ✓  29 [phone] › e2e-ui/shell.spec.ts:108:3 › staff console (Admin) › no billing card for staff (963ms)\n  ✓  30 [desktop] › e2e-ui/shell.spec.ts:108:3 › staff console (Admin) › no billing card for staff (866ms)\n\n  30 passed (16.9s)",
+      "runners": [
+        "playwright"
+      ]
+    },
+    "build": {
+      "required": true,
+      "at": "2026-12-06T15:24:43Z",
+      "where": "local",
+      "commit": "902f4eb7bb504f8bf6743f614d745fd1a71dd245",
+      "status": "passed",
+      "exit_code": 0,
+      "passed": null,
+      "failed": null,
+      "skipped": null,
+      "duration_s": 5.4,
+      "log": "\n> docker-manager-web@1.75.0 build\n> tsc --noEmit -p tsconfig.json && vite build\n\nvite v8.3.5 building client environment for production...\ntransforming...\n✓ 2677 modules transformed.\nrendering chunks...\ncomputing gzip size...\ndist/index.html                        1.36 kB │ gzip:   0.71 kB\ndist/assets/index-Bpziwk7G.css       135.59 kB │ gzip:  24.86 kB\ndist/assets/addon-fit-C29J-tes.js      1.48 kB │ gzip:   0.64 kB\ndist/assets/xterm-CqRPMjco.js        287.06 kB │ gzip:  67.82 kB\ndist/assets/index-BxzzFq-f.js      2,245.69 kB │ gzip: 633.48 kB\n\n[plugin builtin:vite-reporter] \n(!) Some chunks are larger than 800 kB after minification. Consider:\n- Using dynamic import() to code-split the application\n- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting\n- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.\n[INEFFECTIVE_DYNAMIC_IMPORT] src/api/client.ts is dynamically imported by src/pages/admin/Mail.tsx but also statically imported by src/App.tsx, src/api/hooks.ts, src/components/AssistantChat.tsx, src/components/CronManager.tsx, src/components/DataTable.tsx, ..., dynamic import will not move module into another chunk.\n\n✓ built in 1.72s"
+    },
+    "lint": {
+      "required": true,
+      "at": "2026-12-06T15:24:48Z",
+      "where": "local",
+      "commit": "902f4eb7bb504f8bf6743f614d745fd1a71dd245",
+      "status": "passed",
+      "exit_code": 0,
+      "passed": null,
+      "failed": null,
+      "skipped": null,
+      "duration_s": 2.9,
+      "log": "\n> docker-manager-web@1.75.0 lint\n> tsc --noEmit -p tsconfig.json && npm run check:shell\n\n\n> docker-manager-web@1.75.0 check:shell\n> node scripts/check-shell.mjs\n\ncheck-shell: 234 files on the shared WorkSuite shell"
+    },
+    "typecheck": {
+      "required": true,
+      "at": "2026-12-06T15:24:51Z",
+      "where": "local",
+      "commit": "902f4eb7bb504f8bf6743f614d745fd1a71dd245",
+      "status": "passed",
+      "exit_code": 0,
+      "passed": null,
+      "failed": null,
+      "skipped": null,
+      "duration_s": 2.6,
+      "log": "\n> docker-manager-web@1.75.0 typecheck\n> tsc --noEmit -p tsconfig.json"
+    },
+    "standards": {
+      "required": true,
+      "at": "2026-12-06T15:24:54Z",
+      "where": "local",
+      "commit": "902f4eb7bb504f8bf6743f614d745fd1a71dd245",
+      "status": "failed",
+      "exit_code": 1,
+      "passed": null,
+      "failed": null,
+      "skipped": null,
+      "duration_s": 0.1,
+      "log": "web/src/pages/app/PanelLayout.tsx:148  hardcoded-url  https://developer.worksuitecloud.com/\nweb/src/pages/auth/Auth.tsx:152  raw-hex  #0a6cff\nweb/src/pages/auth/Auth.tsx:153  raw-hex  #00daf2\nweb/src/pages/auth/Auth.tsx:154  raw-hex  #0a6cff\nweb/src/pages/auth/Auth.tsx:155  raw-hex  #001842\nweb/src/pages/auth/Auth.tsx:156  raw-hex  #0a6cff\nweb/src/pages/auth/Auth.tsx:157  raw-hex  #00daf2\nweb/src/pages/auth/Auth.tsx:158  raw-hex  #0a6cff\nweb/src/site/content.ts:25  raw-hex  #8B5CF6\nweb/src/site/content.ts:26  raw-hex  #3B82F6\nweb/src/site/content.ts:27  raw-hex  #F59E0B\nweb/src/site/content.ts:28  raw-hex  #336791\nweb/src/site/content.ts:29  raw-hex  #DC2626\nweb/src/site/content.ts:32  raw-hex  #8B5CF6\nweb/src/site/content.ts:33  raw-hex  #336791\nweb/src/site/content.ts:34  raw-hex  #0EA5E9\nweb/src/site/content.ts:36  raw-hex  #F59E0B\nweb/src/site/content.ts:37  raw-hex  #EC4899\nweb/src/site/content.ts:38  raw-hex  #7C3AED\nweb/src/site/content.ts:39  raw-hex  #64748B\nweb/src/site/content.ts:40  raw-hex  #DC2626\nweb/src/site/content.ts:70  raw-hex  #21759B\nweb/src/site/content.ts:71  raw-hex  #334155\nweb/src/site/content.ts:72  raw-hex  #EA4B71\nweb/src/site/content.ts:73  raw-hex  #16A34A\nweb/src/site/content.ts:74  raw-hex  #4F46E5\nweb/src/site/content.ts:75  raw-hex  #0F172A\nweb/src/site/content.ts:76  raw-hex  #4945FF\nweb/src/site/content.ts:77  raw-hex  #22C55E\nweb/src/site/content.ts:78  raw-hex  #F97316\nweb/src/site/content.ts:79  raw-hex  #0082C9\nweb/src/site/content.ts:80  raw-hex  #4B5563\nweb/src/site/content.ts:81  raw-hex  #509EE3\nweb/src/site/pages.tsx:29  raw-hex  #16A34A\nweb/src/site/pages.tsx:68  raw-hex  #b060ff\nweb/src/site/pages.tsx:123  raw-hex  #8B5CF6\nweb/src/site/site.css:31  raw-hex  #fff\nweb/src/site/site.css:32  raw-hex  #0b0b0f\n\n171 standards violation(s). See documentation/standards.md."
+    },
+    "deps_audit": {
+      "required": true,
+      "at": "2026-12-06T15:24:54Z",
+      "where": "local",
+      "commit": "902f4eb7bb504f8bf6743f614d745fd1a71dd245",
+      "status": "failed",
+      "exit_code": 1,
+      "passed": null,
+      "failed": null,
+      "skipped": null,
+      "duration_s": 0.8,
+      "log": "# npm audit report\n\nreact-router  7.0.0 - 7.18.4\nSeverity: high\nReact Router: Unauthenticated denial of service via unbounded route-manifest path expansion during SSR document rendering - https://github.com/advisories/GHSA-2rq8-3rm6-2w8f\nReact Router: Prototype Pollution via Vendored turbo-stream Deserializer - https://github.com/advisories/GHSA-qhgm-jj2j-75wj\nfix available via `npm audit fix`\nnode_modules/react-router\n\n1 high severity vulnerability\n\nTo address all issues, run:\n  npm audit fix"
+    },
+    "secret_scan": {
+      "required": true,
+      "at": "2026-12-06T15:24:55Z",
+      "where": "local",
+      "commit": "902f4eb7bb504f8bf6743f614d745fd1a71dd245",
+      "status": "failed",
+      "passed": null,
+      "failed": null,
+      "skipped": null,
+      "findings": 29,
+      "allowed": 0,
+      "files": 1930,
+      "duration_s": 1.1,
+      "log": ".github/workflows/ci.yml:76: password or secret written into a config file [password-in-config] POSTGRES_PASSWORD=po…\napi/templates/coolify/onetimesecret.yaml:12: password or secret written into a config file [password-in-config] onetimesecret=la…\napi/templates/images.yaml:148: password or secret written into a config file [password-in-config] password=data…rd (25 chars)\napi/tests/Feature/DevopsAiTest.php:94: private key (PEM) [private-key] ----…-- (31 chars)\napi/tests/Feature/DevopsAiTest.php:93: GitHub token [github-token] ghp_…89 (40 chars)\napi/tests/Fixtures/gateway/assertion-vectors.json:22: private key (PEM) [private-key] ----…-- (27 chars)\napi/tests/Fixtures/gateway/assertion-vectors.json:41: JSON Web Token with a real-looking payload [jwt] eyJh…qQ (740 chars)\napi/tests/Fixtures/gateway/assertion-vectors.json:72: JSON Web Token with a real-looking payload [jwt] eyJh…qQ (740 chars)\napi/tests/Fixtures/gateway/assertion-vectors.json:80: JSON Web Token with a real-looking payload [jwt] eyJh…-w (743 chars)\napi/tests/Fixtures/gateway/assertion-vectors.json:96: JSON Web Token with a real-looking payload [jwt] eyJh…mA (725 chars)\napi/tests/Fixtures/gateway/assertion-vectors.json:104: JSON Web Token with a real-looking payload [jwt] eyJh…Cg (739 chars)\napi/tests/Fixtures/gateway/assertion-vectors.json:112: JSON Web Token with a real-looking payload [jwt] eyJh…xQ (756 chars)\napi/tests/Fixtures/gateway/assertion-vectors.json:128: JSON Web Token with a real-looking payload [jwt] eyJh…1A (740 chars)\napi/tests/Fixtures/gateway/assertion-vectors.json:136: JSON Web Token with a real-looking payload [jwt] eyJh…rw (748 chars)\napi/tests/Fixtures/gateway/assertion-vectors.json:144: JSON Web Token with a real-looking payload [jwt] eyJh…PQ (747 chars)\napi/tests/Fixtures/gateway/assertion-vectors.json:175: JSON Web Token with a real-looking payload [jwt] eyJh…qA (750 chars)\napi/tests/Fixtures/gateway/assertion-vectors.json:183: JSON Web Token with a real-looking payload [jwt] eyJh…JQ (754 chars)\napi/tests/Fixtures/gateway/assertion-vectors.json:214: JSON Web Token with a real-looking payload [jwt] eyJh…TA (747 chars)\napi/tests/Fixtures/gateway/assertion-vectors.json:222: JSON Web Token with a real-looking payload [jwt] eyJh…AA (743 chars)\napi/tests/Fixtures/gateway/assertion-vectors.json:230: JSON Web Token with a real-looking payload [jwt] eyJh…qg (743 chars)\nreleases/1.75.0.json:189: password or secret written into a config file [password-in-config] POSTGRES_PASSWORD=po…\\…2: (49 chars)\nreleases/1.75.0.json:189: password or secret written into a config file [password-in-config] onetimesecret=la…\\…8: (35 chars)\nreleases/1.75.0.json:189: password or secret written into a config file [password-in-config] password=da…\nreleases/1.75.0.json:189: password or secret written into a config file [password-in-config] POSTGRES_PASSWORD=po…\nreleases/1.75.0.json:189: password or secret written into a config file [password-in-config] onetimesecret=la…\nreleases/1.75.0.json:189: password or secret written into a config file [password-in-config] password=da…\\…9: (30 chars)\nreleases/1.75.0.json:189: password or secret written into a config file [password-in-config] POSTGRES_PASSWORD=po…\\…9: (30 chars)\nreleases/1.75.0.json:189: password or secret written into a config file [password-in-config] onetimesecret=la…\\…9: (30 chars)\nreleases/1.75.0.json:189: password or secret written into a config file [password-in-config] password=da…\n1930 file(s) scanned, 29 finding(s), 0 allowed"
+    }
+  },
+  "gate": {
+    "passed": false,
+    "at": "2026-12-06T15:24:56Z",
+    "commit": "902f4eb7bb504f8bf6743f614d745fd1a71dd245",
+    "where": "local",
+    "dirty": false,
+    "required": [
+      "unit",
+      "integration",
+      "e2e",
+      "build",
+      "lint",
+      "typecheck",
+      "standards",
+      "deps_audit",
+      "secret_scan"
+    ],
+    "failed": [
+      "standards",
+      "deps_audit",
+      "secret_scan"
+    ],
+    "missing": []
+  },
+  "deployments": []
+}

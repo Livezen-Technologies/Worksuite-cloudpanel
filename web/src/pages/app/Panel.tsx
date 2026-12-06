@@ -80,7 +80,7 @@ export function UserDomains() {
         {active && (
           <div className="mt-5">
             <div className="text-sm font-semibold mb-2">Add these records at your DNS provider for <span className="font-mono">{active.domain ?? active.hostname}</span></div>
-            <div className="overflow-x-auto border border-line rounded-lg">
+            <div className="overflow-x-auto border border-line rounded-lg" tabIndex={0} role="region" aria-label="DNS records to add">
               <table className="tbl min-w-[560px]">
                 <thead><tr className="text-left text-xs text-muted bg-head"><th className="p-2.5">Type</th><th className="p-2.5">Name</th><th className="p-2.5">Value</th><th className="p-2.5">Status</th><th className="p-2.5"><span className="sr-only">Copy</span></th></tr></thead>
                 <tbody>
@@ -103,7 +103,7 @@ export function UserDomains() {
         )}
       </Card>
       <Card title="Your domains" pad={false}>
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Your domains">
           <table className="tbl min-w-[640px]">
             <thead><tr className="text-left text-xs text-muted bg-head"><th className="py-2.5 px-5">Domain</th><th className="p-2.5">App</th><th className="p-2.5">DNS</th><th className="p-2.5">HTTPS</th><th className="p-2.5">Renews</th><th className="p-2.5"><span className="sr-only">Actions</span></th></tr></thead>
             <tbody>

@@ -953,6 +953,9 @@ Route::middleware(['auth:sanctum,gateway', 'tenant', 'admin.network', 'throttle:
         Route::post('oauth/consent', [\App\Http\Controllers\McpOAuthController::class, 'consent'])->middleware('throttle:20,1')->name('oauth.consent');
         // UAI: the MCP server. Checks the token's mcp ability and the app.manage grant itself.
         Route::post('mcp', [\App\Http\Controllers\McpController::class, 'handle'])->middleware('throttle:120,1')->name('mcp');
+        // The launcher's per-person feed (WorkSuite UI registry shape): WorkSuite Account me/apps with the session's
+        // OneAuth token, server-side. Customers never read the anonymous staff feed.
+        Route::get('worksuite/apps', [Customer\WorkSuiteAppsController::class, 'index'])->middleware('throttle:60,1')->name('worksuite.apps');
         Route::middleware('perm:app.manage')->group(function () {
             // The customer's own incidents and uptime, scoped by the tenant
             // global scope rather than by a filter.

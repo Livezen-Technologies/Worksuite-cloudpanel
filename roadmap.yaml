@@ -1,0 +1,24 @@
+# WorkSuite CloudPanel roadmap. docs/roadmap.md is generated from this file (node tools/wsrel/wsrel.mjs roadmap render).
+items:
+  - id: CP-UI-030
+    title: "WorkSuite UI 0.3.0: billing card, Settings at the rail foot, wsrel release standard and test gate"
+    area: Platform
+    priority: P1
+    target: 1.75.0
+    status: released
+    released_in: 1.75.0
+    links: []
+  - id: SSO-ONEAUTH
+    title: "One login: customers, staff and admins through OneAuth only; link password-only users first, then switch the local login off (one documented emergency admin path)"
+    area: Platform
+    priority: P1
+    target: unscheduled
+    status: planned
+    links: []
+  - id: COMMERCE-STORE-FINANCE
+    title: "Plans, packages and licences listed in the WorkSuite Store (Cloud Admin); every payment through WorkSuite Finance; no app-owned checkout or gateway keys"
+    area: Platform
+    priority: P1
+    target: unscheduled
+    status: planned
+    links: []

@@ -1,0 +1,906 @@
+{
+  "schemaVersion": 1,
+  "app": "worksuite-cloudpanel",
+  "version": "1.74.0",
+  "build": null,
+  "date": "2026-12-05",
+  "commit": "0e92e5d5947b397d2fb8e248a8b8c909fbc3b21f",
+  "previous": "1.73.0",
+  "changes": [
+    {
+      "type": "added",
+      "summary": "**WorkSuite Finance cut-over (centralization C9)**, behind `FINANCE_BILLING=off|shadow|on` (default `off`, which is today's behaviour exactly). Runbook: `docs/finance-cutover.md`.\n  - **Finance client**: OneAuth client_credentials (`worksuite-cloudpanel`, scopes `wsc_billing.service`, `.service_read`, `.usage`, `.events`; token cached, renewed on 401) or a gateway `wsk_…` key.\n  - **Profile links**: each organisation's `cloudpanel` product link read from Finance (`GET /v1/service/profiles`) and from every event; `finance:links-sync` nightly; staff see verified / unverified / none per customer.\n  - **Signed events**: `POST /api/v1/webhooks/finance` (X-WS-Signature HMAC, 5-minute tolerance, secret rotation), pull fallback every 5 minutes with ack, stored once per event id (`finance_events`), retried, dead letters with a staff retry. `on`: `order.paid` / `subscription.*` set the plan, status and period; `past_due` and `restricted` (no new apps or resizes up); `suspended` uses the CUS-2 suspension switch (now `CustomerSuspension`, shared with staff); `reactivated` lifts only a Finance suspension; `cancelled` ends at the period end. `shadow`: recorded, not applied. Test-mode events never apply when `on`.\n  - **Plans through Finance** (`on`): plan change = a Finance service order (quote → place, bank transfer; 202 with the invoice to pay) or a package change of the Finance subscription; cancel at period end in Finance.\n  - **Usage feed**: every `app_hours.<size>` / `replica_hours.<size>` row posted to `POST /v1/usage/records` with a stable id (`cp-usage-<id>`, shadow `cp-shadow-usage-<id>`), batches of 500, waiting / late / rejected handling; `app_hours.` (empty size) mappable with `FINANCE_USAGE_EMPTY_SIZE`. Shadow posts only to a Finance that reports test mode and halts itself on a live answer.\n  - **Stripe off** (`on`): payment driver `finance` (no card, no collection), Stripe/PayPal webhooks answer 410, CloudPanel's invoice and dunning runs skip, its billing writes answer 409 `billing_moved`.\n  - **Freeze**: `finance:cutover freeze` (or Finance → Cut-over) blocks every CloudPanel billing write (409 `billing_frozen`) and pauses the invoice and dunning runs, without a restart.\n  - **Archive (O9)**: `finance:cutover archive` renders every CloudPanel invoice to PDF and exports the totals (`manifest.json`, `imported-totals.csv`) for Finance's importer, read-only.\n  - **Shadow report**: `finance:cutover shadow-report --month=` compares CloudPanel's invoice with Finance's rated usage and plan fee per customer, before tax, plus metered hours.\n  - `finance:cutover status | verify | links | pull | retry | usage`, and the staff page Admin → Finance → **Finance cut-over**; the customer Billing page shows a WorkSuite Finance notice once `on`.\n  - Migration `2026_12_15_090000_finance_cutover` (additive): `finance_state`, `finance_account_links`, `finance_events`, `finance_usage_sends`, and `subscriptions.finance_subscription_id` / `finance_order_id` / `finance_order_plan`.",
+      "prs": [],
+      "commits": []
+    }
+  ],
+  "roadmap": [],
+  "commits": [
+    {
+      "sha": "0e92e5d5947b397d2fb8e248a8b8c909fbc3b21f",
+      "subject": "1.74.0: WorkSuite Finance cut-over (centralization C9), behind FINANCE_BILLING (default off)"
+    },
+    {
+      "sha": "e6577c90323c35dd06aa5d9308b0a57b8579856e",
+      "subject": "Merge pull request #180 from Livezen-Technologies/claude/bold-maxwell-871mti"
+    },
+    {
+      "sha": "5f05544d0fdc3a6a173cdcf8029b956e19c9f316",
+      "subject": "Merge origin/main into claude/bold-maxwell-871mti; Store as 1.73.0"
+    },
+    {
+      "sha": "ce6ff88e629697a6de99d49fe410f91df1b37845",
+      "subject": "Merge pull request #161 from Livezen-Technologies/customers-slice-b"
+    },
+    {
+      "sha": "4fe4bd479ebe812e0c53503b9960094c8031f1ee",
+      "subject": "1.72.0: dynamic customer groups and group discounts on invoices (#161)"
+    },
+    {
+      "sha": "3a04f66696f81834ccbd9bb27d74a684efed83a3",
+      "subject": "Merge remote-tracking branch 'origin/main' into customers-slice-b"
+    },
+    {
+      "sha": "20037bd684eaff3af2e602895ada2210e40dd6ad",
+      "subject": "Merge pull request #289 from Livezen-Technologies/feat/invite-wizard-directory-lookup"
+    },
+    {
+      "sha": "11b1fc6f53a96830cb3ed36190c3db9711f7f980",
+      "subject": "IAM plan: D39–D44 accepted (owner 2026-12-03)"
+    },
+    {
+      "sha": "7fd5dbda6f85465a102078edc1a4d417983ff0c1",
+      "subject": "1.71.0: invite wizard looks people up in the OneAuth directory (D17, D25)"
+    },
+    {
+      "sha": "2c80263a745677f64ae440b98bea038fbcc1a0e5",
+      "subject": "Merge pull request #287 from Livezen-Technologies/feat/ssh-phase3-agent"
+    },
+    {
+      "sha": "7ca7ae7c6788e38cbb67507f0d1fa8867f15631a",
+      "subject": "Merge remote-tracking branch 'origin/main' into feat/ssh-phase3-agent"
+    },
+    {
+      "sha": "f149927471e245aa14e9c332a27730808e489ab6",
+      "subject": "SSH plan: D27–D32 accepted (owner 2026-12-03)"
+    },
+    {
+      "sha": "ac54566571b4c3a4cbb2ac8c4c858d4bdf44fb25",
+      "subject": "Merge pull request #286 from Livezen-Technologies/ui/capacity-placement-polish"
+    },
+    {
+      "sha": "4e1a4e2e2b8907f499b061c4422f2cad375e5c63",
+      "subject": "RbacTest: ten system roles now (server_manager)"
+    },
+    {
+      "sha": "5372a47046a1afd45d5603f340139fcac7310bc8",
+      "subject": "SSH agent: gofmt, and the rollback test's fake sshd passes once the drop-in is gone (compiled, vetted and tested on panel-01)"
+    },
+    {
+      "sha": "6eb6a55c5c9f51dfe26e0023f95ed91ff21e2397",
+      "subject": "SSH spec v2: enforcement web test carries the viewer scope"
+    },
+    {
+      "sha": "f7db512939e6f8c1c7dbf70793d3b8648f20054b",
+      "subject": "Capacity & placement card: grouped fields, units in the inputs, even usage tiles (1.69.2)"
+    },
+    {
+      "sha": "3d74b52652a5cf7a2c26d9673c59105e2f5710b4",
+      "subject": "SSH spec v2: renumber the new owner decisions to D27–D32"
+    },
+    {
+      "sha": "ec9c2dd2e6b0f835d43edd0a059412ef1ac12668",
+      "subject": "SSH spec v2: align existing tests with live_sessions null, the CSV source column and the emergency throttle"
+    },
+    {
+      "sha": "dff6e12618ad8546ef98faddf7671e618003033e",
+      "subject": "SSH spec v2: PLAN §11 audit, tests, 1.70.0"
+    },
+    {
+      "sha": "f8484ba3359ddf5d4fcc7df8b82134d8bb36111b",
+      "subject": "WIP: SSH spec v2 agent handlers (ssh.configure/grant/revoke, dead-man, JSONL log + outbox) and the v2 SSH tab"
+    },
+    {
+      "sha": "bb9c987bc120e136f39e702f5aa9c5dfb312d834",
+      "subject": "Merge pull request #285 from Livezen-Technologies/fix/iam-finding8"
+    },
+    {
+      "sha": "47be92f7ea4269e8e9e9d5de7e4390a67f9113db",
+      "subject": "Finding 8: two older tests relied on a pending invitee acting or counting"
+    },
+    {
+      "sha": "0a9a37d19b72a96ff0c2bd9ac5414558b83f9df2",
+      "subject": "WIP: SSH spec v2 panel side (server managers, limits, truthful status, emergency root, agent event ingest)"
+    },
+    {
+      "sha": "a021214f484bd3ad44cc364847be0667fcb655c8",
+      "subject": "IAM finding 8 (D21): a pending invitation is not a membership (1.69.1)"
+    },
+    {
+      "sha": "122daaa4ca5a9b283f81829a83a0bd3e37a4b9b0",
+      "subject": "Merge pull request #284 from Livezen-Technologies/feat/iam-phase2-rest"
+    },
+    {
+      "sha": "c1fe5e065f1fbadb31216f37f59b1ea9f967e34f",
+      "subject": "Merge origin/main (1.68.0, SSH phase 2) into feat/iam-phase2-rest; owner accepted D16–D22"
+    },
+    {
+      "sha": "815884dfc21df88c4c4ba9310cbbba7c2173dc57",
+      "subject": "Merge pull request #283 from Livezen-Technologies/feat/ssh-phase2"
+    },
+    {
+      "sha": "9fafed28368bd24d0bc611414bbf49d99e0bbbb6",
+      "subject": "Changelog: link 1.69.0 entries to #284"
+    },
+    {
+      "sha": "bca501bc59298a5fa546e2d85b16f568c2f5efc1",
+      "subject": "IAM phase 2, the rest: invite wizard, invitation statuses, bulk actions, role revisions (1.69.0)"
+    },
+    {
+      "sha": "2e849317deb9f86358ac6d4c36969dd9675e1e86",
+      "subject": "Changelog: link PR #283"
+    },
+    {
+      "sha": "0a176405c22332ca1b9575e292787a2f7030c035",
+      "subject": "SSH phase 2 slice 1 (1.68.0): web UI, PLAN §10, changelog"
+    },
+    {
+      "sha": "eb0e831c6838890a6002a5ac7df76c3ab11acd67",
+      "subject": "Merge origin/main (1.67.0) into feat/ssh-phase2"
+    },
+    {
+      "sha": "0a8a88afd22f82248dc8e37453539e634802281f",
+      "subject": "Merge pull request #282 from Livezen-Technologies/feat/iam-phase2"
+    },
+    {
+      "sha": "e5f5282a4943fda9ffd7d9fc1a0b4a15a237b853",
+      "subject": "WIP SSH phase 2 slice 1: user CA, certificates, node enforcement (backend)"
+    },
+    {
+      "sha": "19a1dff17554ac7baa183dfe3ec91e5f7480a34e",
+      "subject": "Changelog: link PR #282"
+    },
+    {
+      "sha": "99a13dee3576fc8e34ba3c314dff4bd7c139c062",
+      "subject": "IAM phase 2 (1.67.0): per-person Allow/Deny overrides and Effective Permissions"
+    },
+    {
+      "sha": "99835bbf8c4f087b65ce4befa5b2bb6188142c81",
+      "subject": "Merge pull request #281 from Livezen-Technologies/feat/agent-exit-codes"
+    },
+    {
+      "sha": "a9a5415c4c7d28f8d5ad8da81c5521fb7c5d5704",
+      "subject": "Merge main (1.65.3 nav sections) into agent exit codes; keep 1.66.0"
+    },
+    {
+      "sha": "a0c747e7907b51fd4e93cdb5d7ab44f29185df05",
+      "subject": "Changelog: link #281"
+    },
+    {
+      "sha": "994daf10cf4d3993567b593624188e255e595f2a",
+      "subject": "1.66.0: report and use container exit codes and restart policy for stopped-container alerts"
+    },
+    {
+      "sha": "2deef55ef6b1736581fa65f0d508fa8198260b51",
+      "subject": "Merge pull request #280 from Livezen-Technologies/feat/nav-sections"
+    },
+    {
+      "sha": "ac415aa40a1e7217bbb382bec4b54d6903484fdf",
+      "subject": "1.65.3: Attention Center in the Dashboard menu, menus in labelled sections"
+    },
+    {
+      "sha": "5e4d5c236f32a5b9bf470c4c7ac42eb19a50c8e6",
+      "subject": "Merge pull request #279 from Livezen-Technologies/ui/tabs-overflow-more"
+    },
+    {
+      "sha": "c7af5f6f8e1b0d92efc76e79e156752e7bb0aea7",
+      "subject": "Merge main (1.65.1) into ui/tabs-overflow-more"
+    },
+    {
+      "sha": "c56f6463d30ba97f564c742614cbde13375e246c",
+      "subject": "Merge pull request #278 from Livezen-Technologies/fix/attention-case-number-pg"
+    },
+    {
+      "sha": "a701d95a5d2d944b5dc087d3b9d9133bf95e3e5e",
+      "subject": "1.65.2: tab rows end with a More menu instead of scrolling"
+    },
+    {
+      "sha": "81964bb9075582d1ed822a129b02a133e15cd894",
+      "subject": "1.65.1: attention:sync no longer fails on PostgreSQL"
+    },
+    {
+      "sha": "7fb25d8a2bd7e5888263834e7e1881a018a38113",
+      "subject": "Merge pull request #277 from Livezen-Technologies/feat/iam-users-roles"
+    },
+    {
+      "sha": "f6c7157e7a55e22e853e4455a3187917a39ecfa3",
+      "subject": "IAM PLAN: owner accepted D1–D10 (2026-12-02)"
+    },
+    {
+      "sha": "ecd7e933635dc8b23ac815b05861c86d33eec840",
+      "subject": "1.65.0: IAM phase 1 (Users & Teams, Role Manager, permission matrix, user details, escalation guards)"
+    },
+    {
+      "sha": "8fe253e3a4342a2ec50925a12d2a102f722aab15",
+      "subject": "Merge remote-tracking branch 'origin/main' into feat/iam-users-roles"
+    },
+    {
+      "sha": "c42c2d7341d211fe6d2ff3f4e84b15b121d22ae0",
+      "subject": "IAM phase 1: Users & Teams overview, Role Manager, permission matrix, user details, escalation guards"
+    },
+    {
+      "sha": "db2f7e54be42bd0c7d2c04c223deeb9b139e31d9",
+      "subject": "Merge pull request #276 from Livezen-Technologies/fix/attention-sla-4h"
+    },
+    {
+      "sha": "07fa96654c8089babb3670253702cd6d221ed391",
+      "subject": "1.64.1: Attention cases are due 4 hours after they open, at every priority"
+    },
+    {
+      "sha": "73b731711316d655372479bb1e16f317b14be957",
+      "subject": "Merge pull request #275 from Livezen-Technologies/feat/attention-approvals"
+    },
+    {
+      "sha": "2049fe1da237fdd2d216411e905fef31b42ce522",
+      "subject": "PLAN: owner accepted D1–D12 (2026-12-02)"
+    },
+    {
+      "sha": "75777a66c617b656cd302e00dfadaaa00958a3ad",
+      "subject": "1.64.0: Attention Center, Approval Center, super administrator SSH access, and no more alerts for containers that stop on purpose"
+    },
+    {
+      "sha": "ea7d00b856440b1d6126bd011e269ce3fcb81b40",
+      "subject": "Merge pull request #274 from Livezen-Technologies/fix/launcher-feed-credentials"
+    },
+    {
+      "sha": "f0d3b80b5eb9868464cd0cfce363b376685bb525",
+      "subject": "1.63.2: fetch the public launcher feed without credentials"
+    },
+    {
+      "sha": "3eefeee5d579e86f05aabfbb001aeb9fbfac6d8a",
+      "subject": "Merge pull request #273 from Livezen-Technologies/ui/full-width"
+    },
+    {
+      "sha": "5673764b6ccec11a5358218aa634356311a3927a",
+      "subject": "1.63.1: every page uses the full width (AppShell fluid)"
+    },
+    {
+      "sha": "a4ac6d4ac2eca4fcc07190dac0532b519ff3aec2",
+      "subject": "Merge pull request #272 from Livezen-Technologies/feat/ssh-access"
+    },
+    {
+      "sha": "24fdcb3d42fbc404877b66ab2a1ed3ac48454a6f",
+      "subject": "SSH Access Management phase 1: access model, approvals, expiry, UI (1.63.0)"
+    },
+    {
+      "sha": "19401d2826c214e6711b3fe434187e62fc70bafe",
+      "subject": "Merge pull request #269 from Livezen-Technologies/claude/affectionate-ramanujan-uox43h"
+    },
+    {
+      "sha": "ae0f0860834ccb028571f86f0af013f4e81b3e04",
+      "subject": "Merge origin/main into claude/affectionate-ramanujan-uox43h"
+    },
+    {
+      "sha": "28592f21560c9efe5fa4d49e9c2c1027697ce37e",
+      "subject": "Merge pull request #262 from Livezen-Technologies/docs/devops-agent-plan"
+    },
+    {
+      "sha": "ac767b5d9553ba7d9b3fb9c8bc294ecd2b62a627",
+      "subject": "Merge origin/main into docs/devops-agent-plan"
+    },
+    {
+      "sha": "b23cd0fe0aea865deb75b4b7a2ca06b5e80f8196",
+      "subject": "1.62.1: the console look of the WorkSuite shell (Worksuite-UI 7dcfea6)"
+    },
+    {
+      "sha": "82f874e81a1f7e5d8eba825b778df24f0bbd0cb1",
+      "subject": "Fix apim:gateway-link on PostgreSQL when the service user is an e-mail"
+    },
+    {
+      "sha": "0dc9a1d0549d766b8434c148072e628ff71ae1e1",
+      "subject": "Changelog: link #269"
+    },
+    {
+      "sha": "63da8b4f86edcaf66b39ec4589cbcaec228ab05a",
+      "subject": "1.62.0: the shared WorkSuite shell, OneAuth sign-in behind a flag, API Manager registration"
+    },
+    {
+      "sha": "041dc0cae22700925689f0de75fa385b48c43a8c",
+      "subject": "Merge pull request #267 from Livezen-Technologies/profile-menu"
+    },
+    {
+      "sha": "a08f2798883d06c3cc6cd01ec2618d683064b4b9",
+      "subject": "Re-pin admin-shell 0.1.9 from its final head (tone, compact, attention, row badges)"
+    },
+    {
+      "sha": "361165ca3743b43f80fbbe7556f8a2aa75f6ec38",
+      "subject": "Lockfile: integrity of the re-packed admin-shell 0.1.9"
+    },
+    {
+      "sha": "5765d6ae1d9f94faebce3037f174cdcb82af26d0",
+      "subject": "Re-pin admin-shell 0.1.9 from its final head (89cf227: translatable strings, extra slot)"
+    },
+    {
+      "sha": "eff49c9f69896cb4539d7cdbf20b7e7c3fa85285",
+      "subject": "Profile menu: the shared UserProfileMenu (admin-shell 0.1.9) in /admin and the portal"
+    },
+    {
+      "sha": "7c91dbb8ba9da984956f68c2b20818307079d66e",
+      "subject": "Merge pull request #266 from Livezen-Technologies/shell-0.1.7"
+    },
+    {
+      "sha": "5737e768f7fda569208e747be9930ffcc5c3ec75",
+      "subject": "Pin admin-shell 0.1.8: rail polish (one icon style, fixed icon box, tighter pitch, focus ring), launcher icons"
+    },
+    {
+      "sha": "ff0c86201a34e4eca78eb8bb153cfa986a801248",
+      "subject": "1.60.0: admin on admin-shell 0.1.7, shared launcher list and sections"
+    },
+    {
+      "sha": "14f5c485a59794142dd34cf7a491b866dc49c0cc",
+      "subject": "Merge pull request #265 from Livezen-Technologies/devops/phase1c-agent"
+    },
+    {
+      "sha": "71e8465f7aaeafbcbffca37a15e7fa8965eb8f49",
+      "subject": "Merge pull request #264 from Livezen-Technologies/devops/phase1b-mcp"
+    },
+    {
+      "sha": "7e086b94f0f8f83d51ac4c4fad11a7c50509a1ea",
+      "subject": "Merge pull request #263 from Livezen-Technologies/devops/phase1a-checks"
+    },
+    {
+      "sha": "e888f343e024e0cd93dbe9b98a3a6c5487c138b6",
+      "subject": "AI DevOps phase 1c: agent DevOps reads and signed agent releases (1.59.0)"
+    },
+    {
+      "sha": "fd2e7d0ac8c1830ceeaf419517efa58dc76e7d97",
+      "subject": "AI DevOps phase 1b: read-only staff MCP, incident analysis, redaction, AI budget (1.58.0)"
+    },
+    {
+      "sha": "3e6c55dcfc4d986a2b399ea1d2bd767830beebec",
+      "subject": "AI DevOps phase 1a: read-only checks and incidents (1.57.0)"
+    },
+    {
+      "sha": "89cedd825c608f32820663437dd10602ba03af2c",
+      "subject": "Docs: record the owner's DevOps decisions (D9 open) and the 1.56.0 fixes"
+    },
+    {
+      "sha": "3fc6eb32d11afd92f8b374b4d9ce0c6b511718a0",
+      "subject": "Docs: AI DevOps agent audit and implementation plan (Phase 0)"
+    },
+    {
+      "sha": "133c7447b99d066d45bd06c1dc1d7b6662f64e63",
+      "subject": "Merge pull request #261 from Livezen-Technologies/proxied-custom-domains"
+    },
+    {
+      "sha": "f212b548d78f28c0d5cf940740a4ba5b7f613fb1",
+      "subject": "Changelog: PR #261"
+    },
+    {
+      "sha": "c1cf3cfd5301dfc6729aca9d8da33b35330156af",
+      "subject": "Test: project DNS re-check goes through the grace before 'DNS broke again'"
+    },
+    {
+      "sha": "f93edb5b80398f390cf0dc1156239de4e1410603",
+      "subject": "Panel 1.56.0: proxied custom domains verify, live domains get a DNS grace, Make primary moves the worker's APP_URL"
+    },
+    {
+      "sha": "b9bd87e475255fc64a69ea0f8df63d366d8857bc",
+      "subject": "Merge pull request #260 from Livezen-Technologies/claude/f3-login-kit"
+    },
+    {
+      "sha": "382f596d6e5d735a620ca9546a1fc609c75936ab",
+      "subject": "Merge main into claude/f3-login-kit (1.55.0 above layout round 2's 1.54.0; both CSS imports kept)"
+    },
+    {
+      "sha": "4921e6732c764a7b986e09bfd051b607cfb3ce7b",
+      "subject": "Web 1.54.0: sign-in pages on the unified WorkSuite auth kit (F3)"
+    },
+    {
+      "sha": "e175d94bd3d8adee2188110dbfc71ce9d8e46461",
+      "subject": "Merge pull request #259 from Livezen-Technologies/claude/admin-shell-layout"
+    },
+    {
+      "sha": "e6a836df03758bcd5cd42709236040ddb7e5b2fb",
+      "subject": "CloudPanel admin: admin-shell v0.1.5"
+    },
+    {
+      "sha": "8e45a3cb72432d332c9eefa18fbfae5bd02e67ca",
+      "subject": "1.54.0: admin on the shared WorkSuite admin layout (@worksuite/admin-shell v0.1.3)"
+    },
+    {
+      "sha": "886668666f89185bd9b42e6db7badf3f3b9dff1e",
+      "subject": "Merge pull request #258 from Livezen-Technologies/claude/unblock-ip-allowlist"
+    },
+    {
+      "sha": "054a670cf0c10d374085c01e4fec789f12b34d8d",
+      "subject": "Merge main into claude/unblock-ip-allowlist: Security tab API becomes 1.53.0"
+    },
+    {
+      "sha": "3a89905f68369c059bd73f6a9a78f9d06edc37af",
+      "subject": "Merge pull request #257 from Livezen-Technologies/claude/sso-launcher-login"
+    },
+    {
+      "sha": "ce9fff05412b433392dc28592e8873d74e3f6759",
+      "subject": "Merge main into claude/sso-launcher-login (renumber to 1.52.0)"
+    },
+    {
+      "sha": "6aa2d00a84af8d9ae4f8b5105b71196d319dd712",
+      "subject": "Merge pull request #256 from Livezen-Technologies/claude/apim-gateway-step2"
+    },
+    {
+      "sha": "c90728d6f43fd01b14954af8cba4098d90129695",
+      "subject": "Merge main into claude/apim-gateway-step2"
+    },
+    {
+      "sha": "689354b6c2aabba0fddce4fe5be81d802cfc9287",
+      "subject": "Enterprise Security tab: unblock, allow-list and block IPs for Cloud Admin (1.51.0)"
+    },
+    {
+      "sha": "b816731035a319480e320ce885580239c09bdf2f",
+      "subject": "Changelog: link #257"
+    },
+    {
+      "sha": "661e5ee1939d3b352daff517cdf2c739593b1657",
+      "subject": "Launcher sign-in: browser start route GET /api/v1/auth/wsc/start (1.51.0)"
+    },
+    {
+      "sha": "3110c3a79ca9f4c35620786351507a0c4187b116",
+      "subject": "Merge pull request #255 from Livezen-Technologies/claude/sso-phase-b"
+    },
+    {
+      "sha": "53bb875de3b81467e701a529578056a033ddffe1",
+      "subject": "API Management STEP 2: trust the WS-API-Gateway assertion behind a flag (1.51.0)"
+    },
+    {
+      "sha": "308f46517dafd7aeb079d2fe0b25abd681c3d072",
+      "subject": "Changelog: link #255"
+    },
+    {
+      "sha": "d4afe06de12e4cebb5874e7d60781be27f0d584a",
+      "subject": "SSO Phase B: CloudPanel ready to move to the auth issuer (1.50.0)"
+    },
+    {
+      "sha": "f692dbd3d33836fe42d535dbbbcf3d9c2d56ac96",
+      "subject": "Merge pull request #253 from Livezen-Technologies/claude/vpn-no-wg-quick"
+    },
+    {
+      "sha": "4d2c81b6fc0c9835ee8d17455b155466d1e057c9",
+      "subject": "VPN agent: bring interfaces up with ip and wg, not wg-quick (blocked by AppArmor under NoNewPrivileges on Ubuntu 26.04) (1.49.1)"
+    },
+    {
+      "sha": "bde18fce8724050849db239f6dd7f8b13ace0d27",
+      "subject": "Merge pull request #254 from Livezen-Technologies/fix/edge-scanner-block-cert-churn"
+    },
+    {
+      "sha": "bd414ecbffcbf3b3f27cf6312fa669d80ace4187",
+      "subject": "Changelog: link #254"
+    },
+    {
+      "sha": "149b055217ddb09577010f291d1505a20604a8b3",
+      "subject": "Edges: block scanner paths at Traefik; certificates: stop per-sync row churn across edges (1.49.0)"
+    },
+    {
+      "sha": "3215c56bbdd69a7c67d559387e384f4c8159789b",
+      "subject": "Merge pull request #252 from Livezen-Technologies/claude/vpn-gateway-deploy"
+    },
+    {
+      "sha": "1722b827105ad1c8fa5a841a9642457b35e12555",
+      "subject": "VPN phase 2: deploy VPN networks to their gateway through the agent (1.48.0)"
+    },
+    {
+      "sha": "4a9ac2b419397037b07b265a53920a0b349e2d29",
+      "subject": "Merge pull request #251 from Livezen-Technologies/claude/vpn-networks"
+    },
+    {
+      "sha": "205e6e9e4e2080a0f2ac905d0969e032526846ae",
+      "subject": "VPN phase 1: VPN networks — records, API and Create VPN network wizard (1.47.0)"
+    },
+    {
+      "sha": "96609333bd7912c8c4fe96a7d74af7d4197ff62f",
+      "subject": "Merge pull request #250 from Livezen-Technologies/fix/enterprise-edge-dns01-delegation"
+    },
+    {
+      "sha": "babf6047a863df7a281b8efd96b350962c9d90bd",
+      "subject": "DomainTest: records carry purpose and status; changelog"
+    },
+    {
+      "sha": "97216f40eb2a09a722e1b391cd61c187bc9a1cd2",
+      "subject": "Project DNS test: records under each connected domain"
+    },
+    {
+      "sha": "618d0308f6c577caaa20b96a11de248ceebc7565",
+      "subject": "recordsWithStatus: newest check wins within the same second"
+    },
+    {
+      "sha": "0705c4c2d2c7909c9bd292ae3b44741c956db140",
+      "subject": "recordsWithStatus: pass the domain into the closure"
+    },
+    {
+      "sha": "758fcd7920d71ca016df1d7665a08cd8c787e94b",
+      "subject": "DNS lists: every record with purpose and verified/missing status, delegation CNAME included"
+    },
+    {
+      "sha": "aa8d5442b40728fa52eab42d0896167a27ddee93",
+      "subject": "Enterprise edge domains: DNS-01 by CNAME delegation for customer-owned names"
+    },
+    {
+      "sha": "a7620f99d6cb4e627f5737ee39cdd100d46ee3ac",
+      "subject": "Merge pull request #249 from Livezen-Technologies/claude/volume-owner-inference"
+    },
+    {
+      "sha": "7f9dea2fe0b271413eaf17eba5d07fc75e905a9b",
+      "subject": "Volumes: infer owner, project and apps from Docker names when no mount record links them (1.46.1)"
+    },
+    {
+      "sha": "81d39222671b481d5756ac5e5da4510df9651090",
+      "subject": "Merge pull request #248 from Livezen-Technologies/claude/database-wizard"
+    },
+    {
+      "sha": "4368ce5a38948f0de5f935108ed13293cdbaa866",
+      "subject": "Databases wizard and list actions; owner/project/application on Volumes and Networks (1.46.0)"
+    },
+    {
+      "sha": "d24be6ae65488c61a2a1a4b0f07629b2abbaf0ce",
+      "subject": "Merge pull request #247 from Livezen-Technologies/claude/server-categories"
+    },
+    {
+      "sha": "283b8a44ce01a34661fca0e90f1dfec7378a024d",
+      "subject": "Servers: category (Servers, DNS, Hosting, Database, Backup, Storage, Cache) with Group by Category (1.45.0)"
+    },
+    {
+      "sha": "c77fbacf9154346c0831b9ed7b9539146626bfa9",
+      "subject": "Merge pull request #246 from Livezen-Technologies/claude/logs-picker-filters"
+    },
+    {
+      "sha": "99d4ab3a6a18b38d800f9f92ae409ef2323e3350",
+      "subject": "Logs & Terminal: filter the container picker by project and application (1.44.0)"
+    },
+    {
+      "sha": "7665520760b3355791f970be42f7c6f259b4fdca",
+      "subject": "Merge pull request #245 from Livezen-Technologies/claude/enterprise-edge-a-records"
+    },
+    {
+      "sha": "0864f54c698a10972bb2ea27927853f1e5566342",
+      "subject": "Enterprise domains list the edge servers' A records, not a CNAME to the ingress"
+    },
+    {
+      "sha": "cef0617308d0db234ce70d0c7fa5dffaed76db9a",
+      "subject": "Merge pull request #244 from Livezen-Technologies/feat/ratelimit-exemptions"
+    },
+    {
+      "sha": "6c3c6ba56495524e0ab8688cec9e98800f06e819",
+      "subject": "Firewall exemption tests: save settings the way the app does; count the exemption router"
+    },
+    {
+      "sha": "a40b14f638ee528b06ce4e16674712c4df9d8247",
+      "subject": "Firewall: rate-limit exemptions for admin/MCP IPs and paths"
+    },
+    {
+      "sha": "6ad6467df93551d003a50d097141e10d4eb6a918",
+      "subject": "Merge pull request #243 from Livezen-Technologies/fix/updates-tab-discovery"
+    },
+    {
+      "sha": "e62df8346cf0390f63927b934f5f1f43142cb84f",
+      "subject": "CHANGELOG: link #243"
+    },
+    {
+      "sha": "d6bd83ad6ea338e7fae69ccd28848daa467349ec",
+      "subject": "Enterprise Updates tab: find new images on the deployment's own node (1.42.0)"
+    },
+    {
+      "sha": "7328f2cf5217333ebe4033d68c8a01b4e181dc98",
+      "subject": "Merge pull request #242 from Livezen-Technologies/fix/enterprise-run-email"
+    },
+    {
+      "sha": "34f493c32cb469056a79187b5e5efdcffb469ebb",
+      "subject": "1.41.1: Enterprise run summary email - ?id= link, clear subjects, failure boxes, step table"
+    },
+    {
+      "sha": "c86bd915d9f38d3ec833128ec90e20e37199eb30",
+      "subject": "Merge pull request #241 from Livezen-Technologies/claude/licence-generate-awaiting-setup"
+    },
+    {
+      "sha": "1cfd308bf95b7fb05a6da600b8afab264c334fea",
+      "subject": "1.41.0: licence for awaiting_setup once bootstrapped; adopt bootstrapped installs as active"
+    },
+    {
+      "sha": "0b1792e8af3144ac0183777971c1761557f3b3a8",
+      "subject": "Merge pull request #240 from Livezen-Technologies/claude/enterprise-packages"
+    },
+    {
+      "sha": "77ec8adf490afb426b4084c82e799782e198eb64",
+      "subject": "Merge main; packages become 1.40.0"
+    },
+    {
+      "sha": "199a3cf05f7fb58b47e9d3210644cc7acad8b877",
+      "subject": "Merge pull request #239 from Livezen-Technologies/claude/enterprise-run-summary-email"
+    },
+    {
+      "sha": "59d97e41235ca3608bc0fc80b7e18d9786d3f4f9",
+      "subject": "CloudPanel 1.39.0: enterprise server packages (explicit limits from Cloud)"
+    },
+    {
+      "sha": "59655c6b95a138abfa2b3613956205e58020cc31",
+      "subject": "Enterprise: one summary email per run instead of per container/backup job (1.39.0)"
+    },
+    {
+      "sha": "b43fda844e4a61497430c0784d92721af4abbd40",
+      "subject": "Merge pull request #238 from Livezen-Technologies/claude/stable-container-ids"
+    },
+    {
+      "sha": "cda57e7b317090ba409640da5fceb728c5965ef6",
+      "subject": "1.38.2: stable container row ids across Docker recreates; databases self-heal a stale container_id"
+    },
+    {
+      "sha": "b8e0f98d53ba3bf21cdd9cc33d2948caefae9ae2",
+      "subject": "Merge pull request #237 from Livezen-Technologies/claude/edge-tls-resync-fix"
+    },
+    {
+      "sha": "310326d34ed733075fc4fa7468e010aa4cad9c24",
+      "subject": "Edge TLS: send the create-only node key once per serial (1.38.1)"
+    },
+    {
+      "sha": "fb91846faf9d5bca95a13c5f84dd9c8a5a783e95",
+      "subject": "Merge pull request #236 from Livezen-Technologies/claude/edge-backend-tls"
+    },
+    {
+      "sha": "0be76232b39f3a179d6db1d47fb091df3bbf12c2",
+      "subject": "Verified HTTPS on the edge to app-node hop (XNODE-3b, 1.38.0)"
+    },
+    {
+      "sha": "4e10d2d711ee8e5fcfd6865a02aa6585fb24dd41",
+      "subject": "Merge pull request #235 from Livezen-Technologies/claude/edge-public-routing-watchdog"
+    },
+    {
+      "sha": "a5c69bdaec0dd8e7140825183fd0490a1675d333",
+      "subject": "Edge routing over public IPs (no mesh) + Cloudflare edge watchdog (1.37.0)"
+    },
+    {
+      "sha": "f9d2538a341cb9cdc05f91c8d0f2d2e27ee781d4",
+      "subject": "Merge pull request #233 from Livezen-Technologies/claude/update-rollback-restore-data"
+    },
+    {
+      "sha": "f8922036563bfd9ae39aae4ee902015c83adb699",
+      "subject": "Merge remote-tracking branch 'origin/main' into claude/update-rollback-restore-data"
+    },
+    {
+      "sha": "4670ed618f9432a226f831250a6789854cd788b7",
+      "subject": "Merge pull request #234 from Livezen-Technologies/claude/ingress-cross-node-routing"
+    },
+    {
+      "sha": "e424ab386dd666224592ca6a8801503d351fc167",
+      "subject": "Ingress: route apps on other nodes over the mesh; enterprise edge ingress nodes"
+    },
+    {
+      "sha": "ac5855bf7098ccf4deb1192ca868c7bccfe480d5",
+      "subject": "Enterprise Updates 1.35.0: restore the pre-update data on an automatic rollback"
+    },
+    {
+      "sha": "a7e663c25d499c34599406ebb7337d6b7c50fb09",
+      "subject": "Merge pull request #232 from Livezen-Technologies/claude/enterprise-update-scheduled"
+    },
+    {
+      "sha": "43d9587033aa3f4af444b6da358bbbc9fb510daa",
+      "subject": "Enterprise Updates 1.34.0: announce auto updates notice_hours ahead (deployment.update_scheduled)"
+    },
+    {
+      "sha": "0d5e34e690c74d3e163d3b1c797403c6dc928596",
+      "subject": "Merge pull request #231 from Livezen-Technologies/feat/enterprise-updates"
+    },
+    {
+      "sha": "94f2230a216f493bcd9eda74ac13f8929938a60c",
+      "subject": "Enterprise Updates: backup first, redeploy on a newer tag, health, auto-rollback, restore"
+    },
+    {
+      "sha": "6c4a3bdcb2b857cb54fc23f01e39258ffd663102",
+      "subject": "Merge pull request #230 from Livezen-Technologies/fix/licence-activate-env"
+    },
+    {
+      "sha": "284a6a6c4d227025395046b8c96056b11d4b27f2",
+      "subject": "Enterprise licence-activate: pass the key as WORKSUITE_LICENSE_KEY, not --key - (CI4 drops a bare '-' value, so the server saw no key)"
+    },
+    {
+      "sha": "baf48cd7e3204ec9a395d4491de83ce6237d89b2",
+      "subject": "Merge pull request #229 from Livezen-Technologies/enterprise-licence-activate"
+    },
+    {
+      "sha": "18e8a4986b99656f86453f0f9b9760af3cb0abd5",
+      "subject": "Enterprise: POST licence-activate (key on stdin) and keep license:refresh results on the step"
+    },
+    {
+      "sha": "e57b8a9499018f272cfb0f9c8ae8f1f31f5eef58",
+      "subject": "Merge pull request #228 from Livezen-Technologies/fix/enterprise-exec-root"
+    },
+    {
+      "sha": "adc484825ddff2591b31a37a8e61a850b5f32918",
+      "subject": "Enterprise 1.33.1: run bootstrap/status/licence execs as root, persist failure diagnostics"
+    },
+    {
+      "sha": "311c3adda809507554fe976dcd47129122c736f5",
+      "subject": "Merge pull request #227 from Livezen-Technologies/claude/maintenance-page-v2"
+    },
+    {
+      "sha": "20db4281f6495a5038dfacdaba5427dac89c82e0",
+      "subject": "Maintenance page v2 (C01/C03 design), scheduled maintenance windows + notice endpoint (1.33.0)"
+    },
+    {
+      "sha": "dcd774dccfaad935611a0bc56187028fb437e862",
+      "subject": "Merge pull request #226 from Livezen-Technologies/claude/maintenance-page"
+    },
+    {
+      "sha": "76a4e5d50eeafb59580aab28ea80b69631da7310",
+      "subject": "Branded 503 maintenance page for locked apps, maintenance_until (1.32.0)"
+    },
+    {
+      "sha": "02a3ce1a90c885d20e01de341badfba5ff773b83",
+      "subject": "Merge pull request #225 from Livezen-Technologies/fix/enterprise-volume-size"
+    },
+    {
+      "sha": "ea67c9a5773c8b67a2a4f7a9b5541f553a14d949",
+      "subject": "Enterprise: read volume sizes from volumes.size_gb (size_mb does not exist)"
+    },
+    {
+      "sha": "909b029a5fa94539470a14e5332d72439d5b444b",
+      "subject": "Merge pull request #224 from Livezen-Technologies/claude/enterprise-part-f"
+    },
+    {
+      "sha": "4c2b354ce5716c337db829cf69a5f3dd480c1a25",
+      "subject": "Enterprise part F: deployment tabs (DNS, firewall, security, settings, backups, monitor, resources, scale) delegated to the project features (1.31.0)"
+    },
+    {
+      "sha": "ed3eca02c7a31ba7b8678d1562163fbddbc9e028",
+      "subject": "Merge pull request #223 from Livezen-Technologies/claude/enterprise-part-e"
+    },
+    {
+      "sha": "06796c8f8ef8ce388539337c3b1bd0b76b4dccb0",
+      "subject": "Enterprise part E: versions, nodes, resize, metrics, domains, licence refresh, step retry; cap_add; agent inventory fix (1.30.0)"
+    },
+    {
+      "sha": "f6730e1949979a546623916111ba760e42ebd184",
+      "subject": "Merge pull request #222 from Livezen-Technologies/claude/enterprise-provisioning"
+    },
+    {
+      "sha": "f84ce0a3d8c09dd6ae219ac1f960899e7ad4e6af",
+      "subject": "Changelog: link #222"
+    },
+    {
+      "sha": "5f664ffb1b305b58aa893158397e131c506bb2b5",
+      "subject": "Enterprise provisioning API for Cloud Admin (1.29.0)"
+    },
+    {
+      "sha": "5bd5387cf7524bb99a1293b6fdc22f8bf12fde2d",
+      "subject": "Merge pull request #220 from Livezen-Technologies/claude/email-branding"
+    },
+    {
+      "sha": "b867e816e56fc8b4f8af89345cbeee939f87e716",
+      "subject": "Merge pull request #221 from Livezen-Technologies/claude/build-release-args"
+    },
+    {
+      "sha": "a9d6b9013c775bd4bfcba8f43de88d483fe8bef9",
+      "subject": "Catalogue builds: keep cloning the branch (the agent cannot clone a commit)"
+    },
+    {
+      "sha": "420eed6f9ce1779acb6e6370c3997e9f279f3dff",
+      "subject": "Catalogue builds: pass WS_COMMIT and WS_BUILD and pin the build to that commit"
+    },
+    {
+      "sha": "8b5bbffd3e0ba4dfcc62652a32ff7790e9ee1308",
+      "subject": "Email layout test: tone dot, Outlook button, brand name"
+    },
+    {
+      "sha": "60e696d0acae147317ea3f0e0f00cb2f63118e33",
+      "subject": "Panel emails: WorkSuite Cloud branding, premium layout, bulletproof button, dark-mode-safe colours"
+    },
+    {
+      "sha": "b26904c4181612ba89819d0da6f9f8d00c671628",
+      "subject": "Merge pull request #219 from Livezen-Technologies/claude/wsc-staff-provision"
+    },
+    {
+      "sha": "543c47bfc3cc857ab055087ed2b0436b50850d52",
+      "subject": "Staff SSO part 2: admin account sync, provisioning endpoint, auto sign-in (1.28.0)"
+    },
+    {
+      "sha": "3b00acb4586ce77ed38327d5523838f3297762c2",
+      "subject": "Merge pull request #218 from Livezen-Technologies/claude/staff-sso-launcher"
+    },
+    {
+      "sha": "2fd44829c9db0ea790e1aab7f2e0ace88020eb24",
+      "subject": "CHANGELOG: link #218"
+    },
+    {
+      "sha": "a6e53dd8db6477730bae4945704dcfdc2edc6fbe",
+      "subject": "Staff SSO: Sign in with WorkSuite Cloud + shared 9-dot launcher (1.27.0)"
+    },
+    {
+      "sha": "8678d864f978891b0641cf74f877412128806db0",
+      "subject": "Merge pull request #217 from Livezen-Technologies/claude/app-launcher"
+    }
+  ],
+  "checks": {
+    "unit": {
+      "status": "unknown",
+      "required": true,
+      "passed": null,
+      "failed": null,
+      "skipped": null,
+      "note": "recorded before the release gate existed"
+    },
+    "integration": {
+      "status": "unknown",
+      "required": true,
+      "passed": null,
+      "failed": null,
+      "skipped": null,
+      "note": "recorded before the release gate existed"
+    },
+    "e2e": {
+      "status": "unknown",
+      "required": true,
+      "passed": null,
+      "failed": null,
+      "skipped": null,
+      "note": "recorded before the release gate existed"
+    },
+    "build": {
+      "status": "unknown",
+      "required": true,
+      "passed": null,
+      "failed": null,
+      "skipped": null,
+      "note": "recorded before the release gate existed"
+    },
+    "lint": {
+      "status": "unknown",
+      "required": true,
+      "passed": null,
+      "failed": null,
+      "skipped": null,
+      "note": "recorded before the release gate existed"
+    },
+    "typecheck": {
+      "status": "unknown",
+      "required": true,
+      "passed": null,
+      "failed": null,
+      "skipped": null,
+      "note": "recorded before the release gate existed"
+    },
+    "standards": {
+      "status": "unknown",
+      "required": true,
+      "passed": null,
+      "failed": null,
+      "skipped": null,
+      "note": "recorded before the release gate existed"
+    },
+    "deps_audit": {
+      "status": "unknown",
+      "required": true,
+      "passed": null,
+      "failed": null,
+      "skipped": null,
+      "note": "recorded before the release gate existed"
+    },
+    "secret_scan": {
+      "status": "unknown",
+      "required": true,
+      "passed": null,
+      "failed": null,
+      "skipped": null,
+      "note": "recorded before the release gate existed"
+    },
+    "visual": {
+      "status": "unknown",
+      "required": false,
+      "passed": null,
+      "failed": null,
+      "skipped": null,
+      "note": "recorded before the release gate existed"
+    }
+  },
+  "gate": null,
+  "deployments": [],
+  "seeded": true,
+  "commits_truncated": true
+}
