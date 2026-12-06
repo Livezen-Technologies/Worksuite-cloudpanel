@@ -38,6 +38,11 @@ export interface LocalSessionOptions {
   notifications?: () => Promise<WorkSuiteNotification[]>
   links?: WorkSuiteLinks
   launcherFeed?: string
+  /**
+   * Customer sessions: the panel's own route that reads WorkSuite Account me/apps server-side (the OneAuth token stays
+   * on the server), with the headers the panel API needs. Customers never read the anonymous staff feed.
+   */
+  customerFeed?: { url: string; headers: () => Record<string, string>; isCustomer: () => boolean }
 }
 
 export const DEFAULT_LAUNCHER_FEED = 'https://account.worksuitecloud.com/launcher/v1/apps'
@@ -83,7 +88,18 @@ export function createLocalSessionClient(opts: LocalSessionOptions): LocalSessio
   // The launcher feed is public and answers `Access-Control-Allow-Origin: *`; browsers refuse a
   // credentialed request against `*`, so it is fetched without cookies ("Applications could not be loaded").
   const http = createHttp({ fetcher: (input, init) => fetch(input, { ...init, credentials: 'omit' }) })
-  const registry = createRegistryClient(async () => feed, http, { cacheKey: 'ws.registry.v1-feed', onLaunch: (id) => void base.preferences.touchRecentApp(id) })
+  const onLaunch = (id: string) => void base.preferences.touchRecentApp(id)
+  const staffRegistry = createRegistryClient(async () => feed, http, { cacheKey: 'ws.registry.v1-feed', onLaunch })
+  const cf = opts.customerFeed
+  const customerHttp = createHttp({ fetcher: (input, init) => fetch(input, { ...init, headers: { ...(init?.headers as Record<string, string> | undefined), ...cf?.headers() } }) })
+  const customerRegistry = cf ? createRegistryClient(async () => cf.url, customerHttp, { cacheKey: 'ws.registry.me-apps', onLaunch }) : staffRegistry
+  const pick = () => (cf?.isCustomer() ? customerRegistry : staffRegistry)
+  const registry: typeof staffRegistry = {
+    list: (o) => pick().list(o),
+    cached: () => pick().cached(),
+    setVisibility: (id, hidden) => pick().setVisibility(id, hidden),
+    recordLaunch: (id) => pick().recordLaunch(id),
+  }
 
   let read = new Set<string>()
   const list = async () => ((await opts.notifications?.()) ?? []).map((n) => (read.has(n.id) ? { ...n, read: true } : n))

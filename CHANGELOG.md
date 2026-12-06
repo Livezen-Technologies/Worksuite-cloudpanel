@@ -11,6 +11,13 @@ Dates are the dates the work landed on `main`.
 
 ## [1.75.0] — 2026-12-06
 
+### Security
+
+- **Launcher for customers from WorkSuite Account `me/apps`**, not the anonymous staff feed: new
+  `GET /api/v1/app/worksuite/apps` calls `https://account.worksuitecloud.com/api/v1/me/apps` server-side with the
+  session's OneAuth access token (the one already kept, encrypted, for directory look-ups) and maps `{mine, available}`
+  to the launcher's registry. Staff keep the staff feed. Sessions without a kept OneAuth token get an empty launcher.
+
 ### Changed
 
 - **WorkSuite UI 0.3.0** (vendored release tarballs, tag commit `3a11de3`): the customer portal's plan box is now the

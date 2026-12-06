@@ -14,12 +14,22 @@ const BILLING = {
   usage: { apps: 3, ram_mb: 2048, storage_gb: 10, bandwidth_gb: 20 }, usage_pct: {}, invoices: [],
 }
 
+/** What GET /api/v1/app/worksuite/apps answers after mapping WorkSuite Account me/apps (mocked here). */
+const CUSTOMER_APPS = { status: 'ok', apps: [
+  { id: 'smtp', name: 'SMTP', url: 'https://smtp.worksuitecloud.com/', access: 'open' },
+  { id: 'domain', name: 'Domain', url: 'https://domain.worksuitecloud.com/', access: 'subscribe' },
+] }
+/** The anonymous staff feed: a customer session must never show these. */
+const STAFF_FEED = { apps: [{ id: 'staff-console', name: 'Staff Console', url: 'https://staff.worksuitecloud.com/', group: 'Administration' }] }
+
 /** Every API call is mocked: /me signs the session in, /app/billing feeds the billing card, the rest is empty. */
 async function mockApi(page: Page, me: object) {
+  await page.route('https://account.worksuitecloud.com/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(STAFF_FEED), headers: { 'Access-Control-Allow-Origin': '*' } }))
   await page.addInitScript(() => { try { localStorage.setItem('dmp.token', 'e2e-token') } catch { /* none */ } })
   await page.route('**/api/v1/**', (route) => {
     const url = new URL(route.request().url())
     const p = url.pathname.replace(/^.*\/api\/v1/, '')
+    if (p === '/app/worksuite/apps') return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(CUSTOMER_APPS) })
     const data = p === '/me' ? me : p === '/app/billing' ? BILLING : []
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data, meta: { total: 0 } }) })
   })
@@ -54,6 +64,15 @@ test.describe('customer portal (Console)', () => {
     if (isPhone(page)) await page.getByRole('button', { name: 'Toggle sidebar' }).first().click()
     await page.getByRole('link', { name: 'Settings' }).filter({ visible: true }).first().click()
     await expect(page).toHaveURL(/\/app\/account$/)
+  })
+
+  test('launcher: the customer sees their apps (SMTP, Domain) and no staff tiles', async ({ page }) => {
+    await page.goto('/app/domains')
+    await expect(page.getByText('Console', { exact: true }).first()).toBeVisible()
+    await page.getByRole('button', { name: 'WorkSuite apps' }).click()
+    await expect(page.getByText('SMTP', { exact: true }).filter({ visible: true }).first()).toBeVisible()
+    await expect(page.getByText('Domain', { exact: true }).filter({ visible: true }).first()).toBeVisible()
+    await expect(page.getByText('Staff Console')).toHaveCount(0)
   })
 
   for (const scheme of ['light', 'dark'] as const) {
