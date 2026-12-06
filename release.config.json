@@ -67,11 +67,6 @@
     "secret_scan": {
       "builtin": true,
       "required": true
-    },
-    "visual": {
-      "cmd": "cd web && npx playwright test --grep @visual",
-      "required": false,
-      "why": "No visual baselines yet; they must be rendered in mcr.microsoft.com/playwright:v1.63.0-noble."
     }
   },
   "environments": [
