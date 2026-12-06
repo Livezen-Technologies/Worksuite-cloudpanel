@@ -8,6 +8,12 @@
   "previous": "1.74.0",
   "changes": [
     {
+      "type": "security",
+      "summary": "**Launcher for customers from WorkSuite Account `me/apps`**, not the anonymous staff feed: new `GET /api/v1/app/worksuite/apps` calls `https://account.worksuitecloud.com/api/v1/me/apps` server-side with the session's OneAuth access token (the one already kept, encrypted, for directory look-ups) and maps `{mine, available}` to the launcher's registry. Staff keep the staff feed. When `me/apps` answers `no_token`, `refused`, 401, 502 or nothing, customers get the catalog's customer apps (SMTP, Mail, Domain, IoT, AI Studio), never the staff feed.",
+      "prs": [],
+      "commits": []
+    },
+    {
       "type": "changed",
       "summary": "**WorkSuite UI 0.3.0** (vendored release tarballs, tag commit `3a11de3`): the customer portal's plan box is now the shell's billing card (`AppShell billing`), fed by the existing `GET /app/billing` (plan, subscription badge, RAM and renewal line, app-slot usage, Manage plan → `/app/billing`); the staff console shows none. Settings is pinned to the foot of the portal's rail (`/app/account`). `check-shell` now also requires the `@worksuite/react` AppShell.",
       "prs": [],
@@ -25,144 +31,168 @@
   ],
   "commits": [
     {
-      "sha": "0081664b89e2a5ddb938e3ab2f9fd1e25bd6e2a0",
-      "subject": "Merge pull request #292 from Livezen-Technologies/feat/c9-finance-cutover"
+      "sha": "f36f2a34600196145558bae638ef8aabdea4dbb1",
+      "subject": "Launcher fallback: the five customer tiles with their confirmed URLs"
+    },
+    {
+      "sha": "54423a425e2850f327002006d136555824dca765",
+      "subject": "wsrel 1.1.0 (worksuite-devstack packages/wsrel, unchanged)"
+    },
+    {
+      "sha": "407765fdc2852d127789bffeb59170161c5be45c",
+      "subject": "Launcher: fall back to the catalog's customer apps when me/apps answers no_token, refused or fails"
+    },
+    {
+      "sha": "22fa4ce63135cfabdfd262efde84077d1d47e505",
+      "subject": "Launcher: customers read WorkSuite Account me/apps through the app server, not the staff feed"
+    },
+    {
+      "sha": "9f8648fa4960ae5320f3894cd0f7cdd4467ee53d",
+      "subject": "Gate record for 1.75.0 (local, Linux) and WorkSuite UI 0.3.0 screenshots"
+    },
+    {
+      "sha": "95db88252a953567e4f26aab6126f2dff7b14eb4",
+      "subject": "Gate: drop the optional visual check (no baselines yet)"
+    },
+    {
+      "sha": "d7cef36028b696511435f17d9a6c57b28bc34c4e",
+      "subject": "WorkSuite UI 0.3.0: billing card, Settings at the rail foot, wsrel and test gate (1.75.0)"
     }
   ],
   "checks": {
     "unit": {
       "required": true,
-      "at": "2026-12-06T12:41:36Z",
+      "at": "2026-12-06T15:14:16Z",
       "where": "local",
-      "commit": "22fa4ce63135cfabdfd262efde84077d1d47e505",
-      "status": "failed",
-      "exit_code": 1,
-      "passed": 239,
-      "failed": 2,
+      "commit": "f36f2a34600196145558bae638ef8aabdea4dbb1",
+      "status": "passed",
+      "exit_code": 0,
+      "passed": 245,
+      "failed": 0,
       "skipped": 0,
-      "duration_s": 54.9,
-      "log": " ✓ src/test/documentTitle.test.tsx (2 tests) 68ms\n ✓ src/test/adminShellSections.test.ts (7 tests) 24ms\n ✓ src/test/terminal.test.ts (3 tests) 21ms\n ✓ src/components/FileEditor.test.tsx (3 tests) 9ms\n ✓ src/test/impersonation.test.ts (1 test) 11ms\n ✓ src/test/logView.test.ts (2 tests) 11ms\n ✓ src/test/containerFormat.test.ts (3 tests) 10ms\n\n⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯\n\n FAIL  src/test/adminProjectDomains.test.tsx > Admin: project domains > lists domains across customers with a link to the customer and runs validation\nError: Test timed out in 5000ms.\nIf this is a long-running test, pass a timeout value as the last argument or configure it globally with \"testTimeout\".\n ❯ src/test/adminProjectDomains.test.tsx:27:3\n\n\n⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯\n\n FAIL  src/test/sshEnforcement.test.tsx > SSH phase 2: enforcement and certificates > shows the server’s enforcement state and lets an admin apply it again\nError: Test timed out in 5000ms.\nIf this is a long-running test, pass a timeout value as the last argument or configure it globally with \"testTimeout\".\n ❯ src/test/sshEnforcement.test.tsx:49:3\n     47|\n     48| describe('SSH phase 2: enforcement and certificates', () => {\n     49|   it('shows the server’s enforcement state and lets an admin apply it …\n       |   ^\n     50|     wrap(<ServerSshPanel serverId=\"s1\" />)\n     51|     expect(await screen.findByText('Not enforceable')).toBeInTheDocume…\n\n⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯\n\n\n Test Files  2 failed | 62 passed (64)\n      Tests  2 failed | 239 passed (241)\n   Start at  12:41:36\n   Duration  54.35s (tests 37%, environment 37%, setup 16%, import 8%, transform 1%)\n\nEnvironment  jsdom was created 64 times · 205.89s total, 37% of tracked time\n             create it once per worker with pool: 'vmThreads' (keeps per-file isolation) or isolate: false (shares it across files)\n             learn more: https://vitest.dev/guide/improving-performance#test-environments",
+      "duration_s": 53.6,
+      "log": "   ✓ AppManage error states (3)\n     ✓ explains a 404 as a wrong-organisation problem instead of loading for ever 457ms\n ✓ src/test/backupsBilling.test.tsx (6 tests) 787ms\n   ✓ backup download (3)\n     ✓ shows restore-test status on customer backups 530ms\n ✓ src/test/oauthConsent.test.tsx (1 test) 638ms\n   ✓ MCP client consent (1)\n     ✓ shows who is asking (from the server) and approves with changes allowed 624ms\n ✓ src/test/signInApps.test.tsx (1 test) 507ms\n   ✓ SignInApps (1)\n     ✓ lists the apps with last use and turns one off 502ms\n ✓ src/test/errorStates.test.tsx (2 tests) 598ms\n   ✓ error states (2)\n     ✓ shows a styled 404 with a way home 475ms\n ✓ src/test/mfaRequired.test.tsx (1 test) 407ms\n   ✓ MfaRequired (1)\n     ✓ explains the rule and links to the account security settings 398ms\n ✓ src/test/statusPage.test.tsx (2 tests) 611ms\n   ✓ public status page (2)\n     ✓ shows the overall state, components, daily bars and incidents 572ms\n ✓ src/test/modalFocus.test.tsx (1 test) 282ms\n ✓ src/test/documentTitle.test.tsx (2 tests) 87ms\n ✓ src/test/client.test.ts (8 tests) 57ms\n ✓ src/test/launcherFeedCredentials.test.ts (1 test) 22ms\n ✓ src/test/terminal.test.ts (3 tests) 14ms\n ✓ src/components/FileEditor.test.tsx (3 tests) 15ms\n ✓ src/test/impersonation.test.ts (1 test) 19ms\n ✓ src/test/adminShellSections.test.ts (7 tests) 22ms\n ✓ src/test/customerLauncherFallback.test.ts (4 tests) 10ms\n ✓ src/test/logView.test.ts (2 tests) 8ms\n ✓ src/test/containerFormat.test.ts (3 tests) 12ms\n\n Test Files  65 passed (65)\n      Tests  245 passed (245)\n   Start at  15:14:17\n   Duration  52.88s (tests 43%, environment 35%, setup 15%, import 6%, transform 1%)\n\nEnvironment  jsdom was created 65 times · 119.59s total, 35% of tracked time\n             create it once per worker with pool: 'vmThreads' (keeps per-file isolation) or isolate: false (shares it across files)\n             learn more: https://vitest.dev/guide/improving-performance#test-environments",
       "runners": [
         "vitest"
       ]
     },
     "integration": {
       "required": true,
-      "at": "2026-12-06T12:42:31Z",
+      "at": "2026-12-06T15:15:10Z",
       "where": "local",
-      "commit": "22fa4ce63135cfabdfd262efde84077d1d47e505",
+      "commit": "f36f2a34600196145558bae638ef8aabdea4dbb1",
       "status": "passed",
       "exit_code": 0,
       "passed": 16,
       "failed": 0,
       "skipped": 0,
-      "duration_s": 4.7,
-      "log": "(node:200509) ExperimentalWarning: Support for loading ES Module in require() is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n(node:200601) ExperimentalWarning: Support for loading ES Module in require() is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n(node:200601) ExperimentalWarning: Support for loading ES Module in require() is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n\n RUN  v5.0.5 /tmp/ui030-Worksuite-cloudpanel/web\n\n(node:200869) ExperimentalWarning: Support for loading ES Module in require() is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n(node:200876) ExperimentalWarning: Support for loading ES Module in require() is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n(node:200870) ExperimentalWarning: Support for loading ES Module in require() is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n ✓ src/test/client.test.ts (8 tests) 27ms\n ✓ src/test/apiShapes.test.tsx (3 tests) 691ms\n ✓ src/test/worksuiteShell.test.tsx (5 tests) 1458ms\n   ✓ CloudPanel on the shared WorkSuite shell (5)\n     ✓ the customer portal: shared header with the launcher, the portal sections and the page 580ms\n     ✓ the admin area: every section on the rail and the longest match lit 325ms\n\n Test Files  3 passed (3)\n      Tests  16 passed (16)\n   Start at  12:42:32\n   Duration  3.48s (environment 48%, tests 28%, setup 17%, import 5%, transform 2%)",
+      "duration_s": 4.1,
+      "log": "\n RUN  v5.0.5 /home/ubuntu/gates/Worksuite-cloudpanel/web\n\n ✓ src/test/client.test.ts (8 tests) 26ms\n ✓ src/test/apiShapes.test.tsx (3 tests) 671ms\n ✓ src/test/worksuiteShell.test.tsx (5 tests) 1372ms\n   ✓ CloudPanel on the shared WorkSuite shell (5)\n     ✓ the customer portal: shared header with the launcher, the portal sections and the page 577ms\n\n Test Files  3 passed (3)\n      Tests  16 passed (16)\n   Start at  15:15:11\n   Duration  3.15s (environment 43%, tests 30%, setup 19%, import 5%, transform 3%)",
       "runners": [
         "vitest"
       ]
     },
     "e2e": {
       "required": true,
-      "at": "2026-12-06T12:42:36Z",
+      "at": "2026-12-06T15:15:14Z",
       "where": "local",
-      "commit": "22fa4ce63135cfabdfd262efde84077d1d47e505",
+      "commit": "f36f2a34600196145558bae638ef8aabdea4dbb1",
       "status": "passed",
       "exit_code": 0,
-      "passed": 21,
+      "passed": 24,
       "failed": 0,
       "skipped": 0,
-      "duration_s": 24.1,
-      "log": "at any time\n[WebServer] (Use `node --trace-warnings ...` to show where the warning was created)\n\nRunning 21 tests using 3 workers\n\n(node:203617) ExperimentalWarning: Support for loading ES Module in require() is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n(node:203609) ExperimentalWarning: Support for loading ES Module in require() is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n(node:203610) ExperimentalWarning: Support for loading ES Module in require() is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n(node:203617) ExperimentalWarning: Support for loading ES Module in require() is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n(node:203609) ExperimentalWarning: Support for loading ES Module in require() is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n(node:203610) ExperimentalWarning: Support for loading ES Module in require() is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n  ✓   3 [desktop] › e2e-ui/shell.spec.ts:49:3 › customer portal (Console) › the shell renders with the billing card from GET /app/billing (1.7s)\n  ✓   1 [phone] › e2e-ui/shell.spec.ts:49:3 › customer portal (Console) › the shell renders with the billing card from GET /app/billing (2.0s)\n  ✓   2 [tablet] › e2e-ui/shell.spec.ts:49:3 › customer portal (Console) › the shell renders with the billing card from GET /app/billing (2.2s)\n  ✓   4 [desktop] › e2e-ui/shell.spec.ts:62:3 › customer portal (Console) › navigation journey: a section page, then Settings at the foot of the rail (1.7s)\n  ✓   5 [phone] › e2e-ui/shell.spec.ts:62:3 › customer portal (Console) › navigation journey: a section page, then Settings at the foot of the rail (1.6s)\n  ✓   6 [tablet] › e2e-ui/shell.spec.ts:62:3 › customer portal (Console) › navigation journey: a section page, then Settings at the foot of the rail (1.9s)\n  ✓   7 [desktop] › e2e-ui/shell.spec.ts:69:3 › customer portal (Console) › launcher: the customer sees their apps (SMTP, Domain) and no staff tiles (1.5s)\n  ✓   8 [phone] › e2e-ui/shell.spec.ts:69:3 › customer portal (Console) › launcher: the customer sees their apps (SMTP, Domain) and no staff tiles (1.6s)\n  ✓   9 [tablet] › e2e-ui/shell.spec.ts:69:3 › customer portal (Console) › launcher: the customer sees their apps (SMTP, Domain) and no staff tiles (1.5s)\n  ✓  11 [phone] › e2e-ui/shell.spec.ts:79:5 › customer portal (Console) › WCAG 2.2 AA (light) (3.3s)\n  ✓  10 [desktop] › e2e-ui/shell.spec.ts:79:5 › customer portal (Console) › WCAG 2.2 AA (light) (3.5s)\n  ✓  12 [tablet] › e2e-ui/shell.spec.ts:79:5 › customer portal (Console) › WCAG 2.2 AA (light) (3.4s)\n  ✓  13 [phone] › e2e-ui/shell.spec.ts:79:5 › customer portal (Console) › WCAG 2.2 AA (dark) (1.7s)\n  ✓  14 [desktop] › e2e-ui/shell.spec.ts:79:5 › customer portal (Console) › WCAG 2.2 AA (dark) (1.8s)\n  ✓  15 [tablet] › e2e-ui/shell.spec.ts:79:5 › customer portal (Console) › WCAG 2.2 AA (dark) (1.6s)\n  ✓  16 [phone] › e2e-ui/shell.spec.ts:87:3 › customer portal (Console) › WCAG 2.2 AA (Arabic, RTL) (1.2s)\n  ✓  18 [tablet] › e2e-ui/shell.spec.ts:87:3 › customer portal (Console) › WCAG 2.2 AA (Arabic, RTL) (1.1s)\n  ✓  17 [desktop] › e2e-ui/shell.spec.ts:87:3 › customer portal (Console) › WCAG 2.2 AA (Arabic, RTL) (1.3s)\n  ✓  19 [phone] › e2e-ui/shell.spec.ts:96:3 › staff console (Admin) › no billing card for staff (443ms)\n  ✓  20 [tablet] › e2e-ui/shell.spec.ts:96:3 › staff console (Admin) › no billing card for staff (474ms)\n  ✓  21 [desktop] › e2e-ui/shell.spec.ts:96:3 › staff console (Admin) › no billing card for staff (523ms)\n\n  21 passed (16.8s)",
+      "duration_s": 18.3,
+      "log": "6 kB │ gzip:  67.82 kB\ndist/assets/index-DNMfgx4A.js      2,246.50 kB │ gzip: 633.77 kB\n\n[plugin builtin:vite-reporter] \n(!) Some chunks are larger than 800 kB after minification. Consider:\n- Using dynamic import() to code-split the application\n- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting\n- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.\n[INEFFECTIVE_DYNAMIC_IMPORT] src/api/client.ts is dynamically imported by src/pages/admin/Mail.tsx but also statically imported by src/App.tsx, src/api/hooks.ts, src/components/AssistantChat.tsx, src/components/CronManager.tsx, src/components/DataTable.tsx, ..., dynamic import will not move module into another chunk.\n\n✓ built in 1.54s\n\nRunning 24 tests using 3 workers\n\n  ✓   1 [desktop] › e2e-ui/shell.spec.ts:49:3 › customer portal (Console) › the shell renders with the billing card from GET /app/billing (883ms)\n  ✓   2 [phone] › e2e-ui/shell.spec.ts:49:3 › customer portal (Console) › the shell renders with the billing card from GET /app/billing (880ms)\n  ✓   3 [tablet] › e2e-ui/shell.spec.ts:49:3 › customer portal (Console) › the shell renders with the billing card from GET /app/billing (935ms)\n  ✓   4 [desktop] › e2e-ui/shell.spec.ts:62:3 › customer portal (Console) › navigation journey: a section page, then Settings at the foot of the rail (745ms)\n  ✓   5 [phone] › e2e-ui/shell.spec.ts:62:3 › customer portal (Console) › navigation journey: a section page, then Settings at the foot of the rail (848ms)\n  ✓   6 [tablet] › e2e-ui/shell.spec.ts:62:3 › customer portal (Console) › navigation journey: a section page, then Settings at the foot of the rail (810ms)\n  ✓   7 [desktop] › e2e-ui/shell.spec.ts:69:3 › customer portal (Console) › launcher: the customer sees their apps (SMTP, Domain) and no staff tiles (788ms)\n  ✓   8 [phone] › e2e-ui/shell.spec.ts:69:3 › customer portal (Console) › launcher: the customer sees their apps (SMTP, Domain) and no staff tiles (745ms)\n  ✓   9 [tablet] › e2e-ui/shell.spec.ts:69:3 › customer portal (Console) › launcher: the customer sees their apps (SMTP, Domain) and no staff tiles (763ms)\n  ✓  10 [desktop] › e2e-ui/shell.spec.ts:78:3 › customer portal (Console) › launcher fallback: no_token from me/apps shows the catalog customer apps, never the staff feed (756ms)\n  ✓  11 [phone] › e2e-ui/shell.spec.ts:78:3 › customer portal (Console) › launcher fallback: no_token from me/apps shows the catalog customer apps, never the staff feed (771ms)\n  ✓  12 [tablet] › e2e-ui/shell.spec.ts:78:3 › customer portal (Console) › launcher fallback: no_token from me/apps shows the catalog customer apps, never the staff feed (756ms)\n  ✓  14 [phone] › e2e-ui/shell.spec.ts:89:5 › customer portal (Console) › WCAG 2.2 AA (light) (1.7s)\n  ✓  15 [tablet] › e2e-ui/shell.spec.ts:89:5 › customer portal (Console) › WCAG 2.2 AA (light) (1.8s)\n  ✓  13 [desktop] › e2e-ui/shell.spec.ts:89:5 › customer portal (Console) › WCAG 2.2 AA (light) (2.0s)\n  ✓  16 [phone] › e2e-ui/shell.spec.ts:89:5 › customer portal (Console) › WCAG 2.2 AA (dark) (1.8s)\n  ✓  17 [tablet] › e2e-ui/shell.spec.ts:89:5 › customer portal (Console) › WCAG 2.2 AA (dark) (2.0s)\n  ✓  18 [desktop] › e2e-ui/shell.spec.ts:89:5 › customer portal (Console) › WCAG 2.2 AA (dark) (2.1s)\n  ✓  19 [phone] › e2e-ui/shell.spec.ts:97:3 › customer portal (Console) › WCAG 2.2 AA (Arabic, RTL) (1.8s)\n  ✓  20 [tablet] › e2e-ui/shell.spec.ts:97:3 › customer portal (Console) › WCAG 2.2 AA (Arabic, RTL) (1.8s)\n  ✓  22 [phone] › e2e-ui/shell.spec.ts:106:3 › staff console (Admin) › no billing card for staff (760ms)\n  ✓  21 [desktop] › e2e-ui/shell.spec.ts:97:3 › customer portal (Console) › WCAG 2.2 AA (Arabic, RTL) (2.1s)\n  ✓  23 [tablet] › e2e-ui/shell.spec.ts:106:3 › staff console (Admin) › no billing card for staff (753ms)\n  ✓  24 [desktop] › e2e-ui/shell.spec.ts:106:3 › staff console (Admin) › no billing card for staff (727ms)\n\n  24 passed (12.4s)",
       "runners": [
         "playwright"
       ]
     },
     "build": {
       "required": true,
-      "at": "2026-12-06T12:43:00Z",
+      "at": "2026-12-06T15:15:32Z",
       "where": "local",
-      "commit": "22fa4ce63135cfabdfd262efde84077d1d47e505",
+      "commit": "f36f2a34600196145558bae638ef8aabdea4dbb1",
       "status": "passed",
       "exit_code": 0,
       "passed": null,
       "failed": null,
       "skipped": null,
-      "duration_s": 4.7,
-      "log": "(node:206495) ExperimentalWarning: Support for loading ES Module in require() is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n\n> docker-manager-web@1.75.0 build\n> tsc --noEmit -p tsconfig.json && vite build\n\n(node:206507) ExperimentalWarning: Support for loading ES Module in require() is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n(node:206967) ExperimentalWarning: Support for loading ES Module in require() is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\nYou are using Node.js 22.11.0. Vite requires Node.js version 20.19+ or 22.12+. Please upgrade your Node.js version.\nvite v8.3.5 building client environment for production...\n(node:206967) ExperimentalWarning: Support for loading ES Module in require() is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\ntransforming...\n✓ 2677 modules transformed.\nrendering chunks...\ncomputing gzip size...\ndist/index.html                        1.36 kB │ gzip:   0.71 kB\ndist/assets/index-Bpziwk7G.css       135.59 kB │ gzip:  24.86 kB\ndist/assets/addon-fit-2AaDZUF2.js      1.48 kB │ gzip:   0.64 kB\ndist/assets/xterm-DiRAW_WS.js        287.06 kB │ gzip:  67.82 kB\ndist/assets/index-BeZjnrr5.js      2,245.56 kB │ gzip: 633.44 kB\n\n[plugin builtin:vite-reporter] \n(!) Some chunks are larger than 800 kB after minification. Consider:\n- Using dynamic import() to code-split the application\n- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting\n- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.\n[INEFFECTIVE_DYNAMIC_IMPORT] src/api/client.ts is dynamically imported by src/pages/admin/Mail.tsx but also statically imported by src/App.tsx, src/api/hooks.ts, src/components/AssistantChat.tsx, src/components/CronManager.tsx, src/components/DataTable.tsx, ..., dynamic import will not move module into another chunk.\n\n✓ built in 2.05s"
+      "duration_s": 4.6,
+      "log": "\n> docker-manager-web@1.75.0 build\n> tsc --noEmit -p tsconfig.json && vite build\n\nvite v8.3.5 building client environment for production...\ntransforming...\n✓ 2678 modules transformed.\nrendering chunks...\ncomputing gzip size...\ndist/index.html                        1.36 kB │ gzip:   0.71 kB\ndist/assets/index-Bpziwk7G.css       135.59 kB │ gzip:  24.86 kB\ndist/assets/addon-fit-C36rUei4.js      1.48 kB │ gzip:   0.64 kB\ndist/assets/xterm-BksIK7_S.js        287.06 kB │ gzip:  67.82 kB\ndist/assets/index-DNMfgx4A.js      2,246.50 kB │ gzip: 633.77 kB\n\n[plugin builtin:vite-reporter] \n(!) Some chunks are larger than 800 kB after minification. Consider:\n- Using dynamic import() to code-split the application\n- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting\n- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.\n[INEFFECTIVE_DYNAMIC_IMPORT] src/api/client.ts is dynamically imported by src/pages/admin/Mail.tsx but also statically imported by src/App.tsx, src/api/hooks.ts, src/components/AssistantChat.tsx, src/components/CronManager.tsx, src/components/DataTable.tsx, ..., dynamic import will not move module into another chunk.\n\n✓ built in 1.43s"
     },
     "lint": {
       "required": true,
-      "at": "2026-12-06T12:43:04Z",
+      "at": "2026-12-06T15:15:37Z",
       "where": "local",
-      "commit": "22fa4ce63135cfabdfd262efde84077d1d47e505",
+      "commit": "f36f2a34600196145558bae638ef8aabdea4dbb1",
       "status": "passed",
       "exit_code": 0,
       "passed": null,
       "failed": null,
       "skipped": null,
-      "duration_s": 5.6,
-      "log": "(node:207388) ExperimentalWarning: Support for loading ES Module in require() is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n\n> docker-manager-web@1.75.0 lint\n> tsc --noEmit -p tsconfig.json && npm run check:shell\n\n(node:207445) ExperimentalWarning: Support for loading ES Module in require() is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n(node:207854) ExperimentalWarning: Support for loading ES Module in require() is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n\n> docker-manager-web@1.75.0 check:shell\n> node scripts/check-shell.mjs\n\n(node:207903) ExperimentalWarning: Support for loading ES Module in require() is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\ncheck-shell: 234 files on the shared WorkSuite shell"
+      "duration_s": 2.9,
+      "log": "\n> docker-manager-web@1.75.0 lint\n> tsc --noEmit -p tsconfig.json && npm run check:shell\n\n\n> docker-manager-web@1.75.0 check:shell\n> node scripts/check-shell.mjs\n\ncheck-shell: 236 files on the shared WorkSuite shell"
     },
     "typecheck": {
       "required": true,
-      "at": "2026-12-06T12:43:10Z",
+      "at": "2026-12-06T15:15:40Z",
       "where": "local",
-      "commit": "22fa4ce63135cfabdfd262efde84077d1d47e505",
+      "commit": "f36f2a34600196145558bae638ef8aabdea4dbb1",
       "status": "passed",
       "exit_code": 0,
       "passed": null,
       "failed": null,
       "skipped": null,
-      "duration_s": 4.4,
-      "log": "(node:207920) ExperimentalWarning: Support for loading ES Module in require() is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n\n> docker-manager-web@1.75.0 typecheck\n> tsc --noEmit -p tsconfig.json\n\n(node:207937) ExperimentalWarning: Support for loading ES Module in require() is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)"
+      "duration_s": 2.7,
+      "log": "\n> docker-manager-web@1.75.0 typecheck\n> tsc --noEmit -p tsconfig.json"
     },
     "standards": {
       "required": true,
-      "at": "2026-12-06T12:43:14Z",
+      "at": "2026-12-06T15:15:42Z",
       "where": "local",
-      "commit": "22fa4ce63135cfabdfd262efde84077d1d47e505",
+      "commit": "f36f2a34600196145558bae638ef8aabdea4dbb1",
       "status": "failed",
       "exit_code": 1,
       "passed": null,
       "failed": null,
       "skipped": null,
-      "duration_s": 0.2,
+      "duration_s": 0.1,
       "log": "web/src/pages/app/PanelLayout.tsx:148  hardcoded-url  https://developer.worksuitecloud.com/\nweb/src/pages/auth/Auth.tsx:152  raw-hex  #0a6cff\nweb/src/pages/auth/Auth.tsx:153  raw-hex  #00daf2\nweb/src/pages/auth/Auth.tsx:154  raw-hex  #0a6cff\nweb/src/pages/auth/Auth.tsx:155  raw-hex  #001842\nweb/src/pages/auth/Auth.tsx:156  raw-hex  #0a6cff\nweb/src/pages/auth/Auth.tsx:157  raw-hex  #00daf2\nweb/src/pages/auth/Auth.tsx:158  raw-hex  #0a6cff\nweb/src/site/content.ts:25  raw-hex  #8B5CF6\nweb/src/site/content.ts:26  raw-hex  #3B82F6\nweb/src/site/content.ts:27  raw-hex  #F59E0B\nweb/src/site/content.ts:28  raw-hex  #336791\nweb/src/site/content.ts:29  raw-hex  #DC2626\nweb/src/site/content.ts:32  raw-hex  #8B5CF6\nweb/src/site/content.ts:33  raw-hex  #336791\nweb/src/site/content.ts:34  raw-hex  #0EA5E9\nweb/src/site/content.ts:36  raw-hex  #F59E0B\nweb/src/site/content.ts:37  raw-hex  #EC4899\nweb/src/site/content.ts:38  raw-hex  #7C3AED\nweb/src/site/content.ts:39  raw-hex  #64748B\nweb/src/site/content.ts:40  raw-hex  #DC2626\nweb/src/site/content.ts:70  raw-hex  #21759B\nweb/src/site/content.ts:71  raw-hex  #334155\nweb/src/site/content.ts:72  raw-hex  #EA4B71\nweb/src/site/content.ts:73  raw-hex  #16A34A\nweb/src/site/content.ts:74  raw-hex  #4F46E5\nweb/src/site/content.ts:75  raw-hex  #0F172A\nweb/src/site/content.ts:76  raw-hex  #4945FF\nweb/src/site/content.ts:77  raw-hex  #22C55E\nweb/src/site/content.ts:78  raw-hex  #F97316\nweb/src/site/content.ts:79  raw-hex  #0082C9\nweb/src/site/content.ts:80  raw-hex  #4B5563\nweb/src/site/content.ts:81  raw-hex  #509EE3\nweb/src/site/pages.tsx:29  raw-hex  #16A34A\nweb/src/site/pages.tsx:68  raw-hex  #b060ff\nweb/src/site/pages.tsx:123  raw-hex  #8B5CF6\nweb/src/site/site.css:31  raw-hex  #fff\nweb/src/site/site.css:32  raw-hex  #0b0b0f\n\n171 standards violation(s). See documentation/standards.md."
     },
     "deps_audit": {
       "required": true,
-      "at": "2026-12-06T12:43:14Z",
+      "at": "2026-12-06T15:15:42Z",
       "where": "local",
-      "commit": "22fa4ce63135cfabdfd262efde84077d1d47e505",
+      "commit": "f36f2a34600196145558bae638ef8aabdea4dbb1",
       "status": "failed",
       "exit_code": 1,
       "passed": null,
       "failed": null,
       "skipped": null,
-      "duration_s": 1.1,
-      "log": "(node:208197) ExperimentalWarning: Support for loading ES Module in require() is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n# npm audit report\n\nreact-router  7.0.0 - 7.18.4\nSeverity: high\nReact Router: Unauthenticated denial of service via unbounded route-manifest path expansion during SSR document rendering - https://github.com/advisories/GHSA-2rq8-3rm6-2w8f\nReact Router: Prototype Pollution via Vendored turbo-stream Deserializer - https://github.com/advisories/GHSA-qhgm-jj2j-75wj\nfix available via `npm audit fix`\nnode_modules/react-router\n\n1 high severity vulnerability\n\nTo address all issues, run:\n  npm audit fix"
+      "duration_s": 0.7,
+      "log": "# npm audit report\n\nreact-router  7.0.0 - 7.18.4\nSeverity: high\nReact Router: Unauthenticated denial of service via unbounded route-manifest path expansion during SSR document rendering - https://github.com/advisories/GHSA-2rq8-3rm6-2w8f\nReact Router: Prototype Pollution via Vendored turbo-stream Deserializer - https://github.com/advisories/GHSA-qhgm-jj2j-75wj\nfix available via `npm audit fix`\nnode_modules/react-router\n\n1 high severity vulnerability\n\nTo address all issues, run:\n  npm audit fix"
     },
     "secret_scan": {
       "required": true,
-      "at": "2026-12-06T12:43:16Z",
+      "at": "2026-12-06T15:15:43Z",
       "where": "local",
-      "commit": "22fa4ce63135cfabdfd262efde84077d1d47e505",
+      "commit": "f36f2a34600196145558bae638ef8aabdea4dbb1",
       "status": "failed",
       "passed": null,
       "failed": null,
       "skipped": null,
-      "findings": 23,
+      "findings": 26,
       "allowed": 0,
-      "files": 1930,
-      "duration_s": 1.4,
-      "log": ".github/workflows/ci.yml:76: password or secret written into a config file [password-in-config] POSTGRES_PASSWORD=po…\napi/templates/coolify/onetimesecret.yaml:12: password or secret written into a config file [password-in-config] onetimesecret=la…\napi/templates/images.yaml:148: password or secret written into a config file [password-in-config] password=data…rd (25 chars)\napi/tests/Feature/DevopsAiTest.php:94: private key (PEM) [private-key] ----…-- (31 chars)\napi/tests/Feature/DevopsAiTest.php:93: GitHub token [github-token] ghp_…89 (40 chars)\napi/tests/Fixtures/gateway/assertion-vectors.json:22: private key (PEM) [private-key] ----…-- (27 chars)\napi/tests/Fixtures/gateway/assertion-vectors.json:41: JSON Web Token with a real-looking payload [jwt] eyJh…qQ (740 chars)\napi/tests/Fixtures/gateway/assertion-vectors.json:72: JSON Web Token with a real-looking payload [jwt] eyJh…qQ (740 chars)\napi/tests/Fixtures/gateway/assertion-vectors.json:80: JSON Web Token with a real-looking payload [jwt] eyJh…-w (743 chars)\napi/tests/Fixtures/gateway/assertion-vectors.json:96: JSON Web Token with a real-looking payload [jwt] eyJh…mA (725 chars)\napi/tests/Fixtures/gateway/assertion-vectors.json:104: JSON Web Token with a real-looking payload [jwt] eyJh…Cg (739 chars)\napi/tests/Fixtures/gateway/assertion-vectors.json:112: JSON Web Token with a real-looking payload [jwt] eyJh…xQ (756 chars)\napi/tests/Fixtures/gateway/assertion-vectors.json:128: JSON Web Token with a real-looking payload [jwt] eyJh…1A (740 chars)\napi/tests/Fixtures/gateway/assertion-vectors.json:136: JSON Web Token with a real-looking payload [jwt] eyJh…rw (748 chars)\napi/tests/Fixtures/gateway/assertion-vectors.json:144: JSON Web Token with a real-looking payload [jwt] eyJh…PQ (747 chars)\napi/tests/Fixtures/gateway/assertion-vectors.json:175: JSON Web Token with a real-looking payload [jwt] eyJh…qA (750 chars)\napi/tests/Fixtures/gateway/assertion-vectors.json:183: JSON Web Token with a real-looking payload [jwt] eyJh…JQ (754 chars)\napi/tests/Fixtures/gateway/assertion-vectors.json:214: JSON Web Token with a real-looking payload [jwt] eyJh…TA (747 chars)\napi/tests/Fixtures/gateway/assertion-vectors.json:222: JSON Web Token with a real-looking payload [jwt] eyJh…AA (743 chars)\napi/tests/Fixtures/gateway/assertion-vectors.json:230: JSON Web Token with a real-looking payload [jwt] eyJh…qg (743 chars)\nreleases/1.75.0.json:159: password or secret written into a config file [password-in-config] POSTGRES_PASSWORD=po…\\…2: (49 chars)\nreleases/1.75.0.json:159: password or secret written into a config file [password-in-config] onetimesecret=la…\\…8: (35 chars)\nreleases/1.75.0.json:159: password or secret written into a config file [password-in-config] password=da…\n1930 file(s) scanned, 23 finding(s), 0 allowed"
+      "files": 1932,
+      "duration_s": 1,
+      "log": ".github/workflows/ci.yml:76: password or secret written into a config file [password-in-config] POSTGRES_PASSWORD=po…\napi/templates/coolify/onetimesecret.yaml:12: password or secret written into a config file [password-in-config] onetimesecret=la…\napi/templates/images.yaml:148: password or secret written into a config file [password-in-config] password=data…rd (25 chars)\napi/tests/Feature/DevopsAiTest.php:94: private key (PEM) [private-key] ----…-- (31 chars)\napi/tests/Feature/DevopsAiTest.php:93: GitHub token [github-token] ghp_…89 (40 chars)\napi/tests/Fixtures/gateway/assertion-vectors.json:22: private key (PEM) [private-key] ----…-- (27 chars)\napi/tests/Fixtures/gateway/assertion-vectors.json:41: JSON Web Token with a real-looking payload [jwt] eyJh…qQ (740 chars)\napi/tests/Fixtures/gateway/assertion-vectors.json:72: JSON Web Token with a real-looking payload [jwt] eyJh…qQ (740 chars)\napi/tests/Fixtures/gateway/assertion-vectors.json:80: JSON Web Token with a real-looking payload [jwt] eyJh…-w (743 chars)\napi/tests/Fixtures/gateway/assertion-vectors.json:96: JSON Web Token with a real-looking payload [jwt] eyJh…mA (725 chars)\napi/tests/Fixtures/gateway/assertion-vectors.json:104: JSON Web Token with a real-looking payload [jwt] eyJh…Cg (739 chars)\napi/tests/Fixtures/gateway/assertion-vectors.json:112: JSON Web Token with a real-looking payload [jwt] eyJh…xQ (756 chars)\napi/tests/Fixtures/gateway/assertion-vectors.json:128: JSON Web Token with a real-looking payload [jwt] eyJh…1A (740 chars)\napi/tests/Fixtures/gateway/assertion-vectors.json:136: JSON Web Token with a real-looking payload [jwt] eyJh…rw (748 chars)\napi/tests/Fixtures/gateway/assertion-vectors.json:144: JSON Web Token with a real-looking payload [jwt] eyJh…PQ (747 chars)\napi/tests/Fixtures/gateway/assertion-vectors.json:175: JSON Web Token with a real-looking payload [jwt] eyJh…qA (750 chars)\napi/tests/Fixtures/gateway/assertion-vectors.json:183: JSON Web Token with a real-looking payload [jwt] eyJh…JQ (754 chars)\napi/tests/Fixtures/gateway/assertion-vectors.json:214: JSON Web Token with a real-looking payload [jwt] eyJh…TA (747 chars)\napi/tests/Fixtures/gateway/assertion-vectors.json:222: JSON Web Token with a real-looking payload [jwt] eyJh…AA (743 chars)\napi/tests/Fixtures/gateway/assertion-vectors.json:230: JSON Web Token with a real-looking payload [jwt] eyJh…qg (743 chars)\nreleases/1.75.0.json:159: password or secret written into a config file [password-in-config] POSTGRES_PASSWORD=po…\\…2: (49 chars)\nreleases/1.75.0.json:159: password or secret written into a config file [password-in-config] onetimesecret=la…\\…8: (35 chars)\nreleases/1.75.0.json:159: password or secret written into a config file [password-in-config] password=da…\nreleases/1.75.0.json:159: password or secret written into a config file [password-in-config] POSTGRES_PASSWORD=po…\nreleases/1.75.0.json:159: password or secret written into a config file [password-in-config] onetimesecret=la…\nreleases/1.75.0.json:159: password or secret written into a config file [password-in-config] password=da…\\…30 (9 chars)\n1932 file(s) scanned, 26 finding(s), 0 allowed"
     }
   },
   "gate": {
     "passed": false,
-    "at": "2026-12-06T12:43:17Z",
-    "commit": "22fa4ce63135cfabdfd262efde84077d1d47e505",
+    "at": "2026-12-06T15:15:44Z",
+    "commit": "f36f2a34600196145558bae638ef8aabdea4dbb1",
     "where": "local",
     "dirty": false,
     "required": [
@@ -177,7 +207,6 @@
       "secret_scan"
     ],
     "failed": [
-      "unit",
       "standards",
       "deps_audit",
       "secret_scan"
