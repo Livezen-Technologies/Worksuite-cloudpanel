@@ -1,0 +1,80 @@
+{
+  "app": "worksuite-cloudpanel",
+  "name": "WorkSuite CloudPanel",
+  "repository": "https://github.com/Livezen-Technologies/Worksuite-cloudpanel",
+  "versionSource": {
+    "file": "VERSION"
+  },
+  "alsoVersionFiles": [
+    "web/package.json#version"
+  ],
+  "changelog": {
+    "file": "CHANGELOG.md",
+    "style": "keepachangelog",
+    "groups": {
+      "Tests": "added",
+      "Decisions for the owner (not changed)": null,
+      "Not included (owner decision)": null,
+      "Note": null,
+      "Decision recorded": null,
+      "Known limitations": null
+    }
+  },
+  "roadmap": {
+    "file": "roadmap.yaml",
+    "render": "docs/roadmap.md"
+  },
+  "build": {
+    "numberFrom": "counter",
+    "offset": 0
+  },
+  "checks": {
+    "unit": {
+      "cmd": "cd web && npm test",
+      "required": true,
+      "description": "Vitest + Testing Library: pages, the WorkSuite shell (billing card, Settings at the rail foot) and components."
+    },
+    "integration": {
+      "cmd": "cd web && npx vitest run src/test/client.test.ts src/test/apiShapes.test.tsx src/test/worksuiteShell.test.tsx",
+      "required": true,
+      "description": "API client and response shapes against fakes, and the shell fed by a faked GET /app/billing."
+    },
+    "e2e": {
+      "cmd": "cd web && npm run build && npx playwright test",
+      "required": true,
+      "description": "Playwright with mocked APIs: shell, billing card, staff console without it, navigation journey, axe WCAG 2.2 AA in light, dark and RTL on phone 412x915, tablet 834 and desktop 1440."
+    },
+    "build": {
+      "cmd": "cd web && npm run build",
+      "required": true
+    },
+    "lint": {
+      "cmd": "cd web && npm run lint",
+      "required": true
+    },
+    "typecheck": {
+      "cmd": "cd web && npm run typecheck",
+      "required": true
+    },
+    "standards": {
+      "cmd": "node scripts/check-standards.mjs web/src",
+      "required": true
+    },
+    "deps_audit": {
+      "cmd": "cd web && npm audit --omit=dev --audit-level=high",
+      "required": true
+    },
+    "secret_scan": {
+      "builtin": true,
+      "required": true
+    },
+    "visual": {
+      "cmd": "cd web && npx playwright test --grep @visual",
+      "required": false,
+      "why": "No visual baselines yet; they must be rendered in mcr.microsoft.com/playwright:v1.63.0-noble."
+    }
+  },
+  "environments": [
+    "production"
+  ]
+}

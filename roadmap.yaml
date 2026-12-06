@@ -1,0 +1,17 @@
+# WorkSuite CloudPanel roadmap. docs/roadmap.md is generated from this file (node tools/wsrel/wsrel.mjs roadmap render).
+items:
+  - id: CP-UI-030
+    title: "WorkSuite UI 0.3.0: billing card, Settings at the rail foot, wsrel release standard and test gate"
+    area: Platform
+    priority: P1
+    target: 1.75.0
+    status: released
+    released_in: 1.75.0
+    links: []
+  - id: CP-ONEAUTH
+    title: "Move sign-in, registration, MFA and password pages to OneAuth (app-owned login today)"
+    area: Platform
+    priority: P1
+    target: 2.0.0
+    status: planned
+    links: []

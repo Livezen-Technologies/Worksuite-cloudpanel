@@ -1,10 +1,11 @@
-# Vendored WorkSuite UI
+# Vendored WorkSuite UI 0.3.0
 
-These tarballs are `pnpm pack` of every package in
-[Livezen-Technologies/Worksuite-UI](https://github.com/Livezen-Technologies/Worksuite-UI) at commit `7dcfea6` (PR #10)
-(all 0.1.0). They are vendored because the `@worksuite/*` packages are not on a registry yet; `package.json`
-points `@worksuite/react` here and `overrides` points its dependencies at the sibling tarballs.
+These are the release tarballs of [Livezen-Technologies/Worksuite-UI](https://github.com/Livezen-Technologies/Worksuite-UI)
+**v0.3.0** (tag commit `3a11de3`), copied unchanged from
+https://github.com/Livezen-Technologies/Worksuite-UI/releases/tag/v0.3.0 (checksums in `SHA256SUMS`).
+They are vendored because the `@worksuite/*` packages are not on a registry yet: `package.json` points
+`@worksuite/react` here and `overrides` points its dependencies at the sibling tarballs.
 
-To update: in Worksuite-UI run `pnpm install && pnpm build`, then for each `packages/*` and `adapters/react`
-run `pnpm pack --pack-destination <this folder>`, update the commit above, and `npm install`.
-When the packages are published, replace the `file:` specs with versions and delete this folder.
+To update: download the next release's tarballs and `SHA256SUMS` into this folder, delete the old ones, update the
+`file:` specs in `package.json` and run `npm install`. When the packages are published, replace the `file:` specs
+with versions and delete this folder.

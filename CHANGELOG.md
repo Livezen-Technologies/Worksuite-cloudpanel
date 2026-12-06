@@ -9,6 +9,21 @@ Dates are the dates the work landed on `main`.
 
 ## [Unreleased]
 
+## [1.75.0] — 2026-12-06
+
+### Changed
+
+- **WorkSuite UI 0.3.0** (vendored release tarballs, tag commit `3a11de3`): the customer portal's plan box is now the
+  shell's billing card (`AppShell billing`), fed by the existing `GET /app/billing` (plan, subscription badge, RAM and
+  renewal line, app-slot usage, Manage plan → `/app/billing`); the staff console shows none. Settings is pinned to the
+  foot of the portal's rail (`/app/account`). `check-shell` now also requires the `@worksuite/react` AppShell.
+
+### Added
+
+- WorkSuite release standard: `release.config.json`, `tools/wsrel/wsrel.mjs`, `roadmap.yaml` → `docs/roadmap.md`,
+  `releases/`, `scripts/check-standards.mjs`, `INTRODUCTION.md`, and a test gate with Playwright + axe end-to-end tests
+  (mocked APIs; light, dark and RTL; phone, tablet and desktop).
+
 ## [1.74.0] — 2026-12-05
 
 ### Added
@@ -603,7 +618,7 @@ Dates are the dates the work landed on `main`.
   - Deployments switched before this fix can be listed with `php artisan enterprise:app-url-drift`.
     `--fix` aligns each worker with the web app and redeploys it.
 
-## [1.55.0] — unreleased
+## [1.55.0] — 2026-12-01
 
 ### Changed
 - **Sign-in pages on the unified WorkSuite auth kit** (F3 in worksuite-cloud `docs/UNIFIED-AUTH-AUDIT.md`; owner,
@@ -2219,5 +2234,6 @@ portal and customer panel.
 - Approvals for destructive and production actions, a verifiable audit log,
   recorded terminal sessions, passkeys and TOTP.
 
-[Unreleased]: https://github.com/Livezen-Technologies/Worksuite-cloudpanel/compare/fb6dab8...HEAD
+[Unreleased]: https://github.com/Livezen-Technologies/Worksuite-cloudpanel/compare/1.75.0...HEAD
+[1.75.0]: https://github.com/Livezen-Technologies/Worksuite-cloudpanel/compare/fb6dab8...1.75.0
 [1.0.0]: https://github.com/Livezen-Technologies/Worksuite-cloudpanel/releases/tag/v1.0.0
