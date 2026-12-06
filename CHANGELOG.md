@@ -17,7 +17,7 @@ Dates are the dates the work landed on `main`.
   `GET /api/v1/app/worksuite/apps` calls `https://account.worksuitecloud.com/api/v1/me/apps` server-side with the
   session's OneAuth access token (the one already kept, encrypted, for directory look-ups) and maps `{mine, available}`
   to the launcher's registry. Staff keep the staff feed. When `me/apps` answers `no_token`, `refused`, 401, 502 or nothing, customers get the catalog's customer apps
-  (SMTP, Domain, Mail), never the staff feed.
+  (SMTP, Mail, Domain, IoT, AI Studio), never the staff feed.
 
 ### Changed
 

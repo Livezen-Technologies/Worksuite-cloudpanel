@@ -81,7 +81,7 @@ test.describe('customer portal (Console)', () => {
     await page.goto('/app/domains')
     await expect(page.getByText('Console', { exact: true }).first()).toBeVisible()
     await page.getByRole('button', { name: 'WorkSuite apps' }).click()
-    for (const n of ['SMTP', 'Domain', 'Mail']) await expect(page.getByText(n, { exact: true }).filter({ visible: true }).first()).toBeVisible()
+    for (const n of ['SMTP', 'Mail', 'Domain', 'IoT', 'AI Studio']) await expect(page.getByText(n, { exact: true }).filter({ visible: true }).first()).toBeVisible()
     await expect(page.getByText('Staff Console')).toHaveCount(0)
   })
 
