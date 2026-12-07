@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { api, buildUrl, tokenStore } from '../api/client'
+import { api, authHeaders, buildUrl } from '../api/client'
 import { useOne } from '../api/hooks'
 import { Badge, type Tone } from './Badge'
 import { useToast } from './Toasts'
@@ -9,9 +9,8 @@ import type { R } from '../lib/util'
 const TONE: Record<string, Tone> = { done: 'g', pending: 'y', failed: 'r', refused: 'r', rejected: 'n' }
 /** Reads the assistant's server-sent events: text pieces, tool actions, then done or error. */
 export async function streamAssistant(message: string, on: { text: (t: string) => void; action: (a: R) => void }): Promise<R> {
-  const token = tokenStore.get()
   const res = await fetch(buildUrl('/app/ai/assistant/stream'), {
-    method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream', ...authHeaders() },
     body: JSON.stringify({ message }),
   })
   if (!res.ok || !res.body) {

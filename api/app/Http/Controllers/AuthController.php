@@ -36,7 +36,7 @@ class AuthController extends Controller
         app(\App\Services\EmailTemplateService::class)->notify('welcome', $user);
         app(AccountRecoveryController::class)->sendVerification($user);
 
-        return $this->data(['token' => $this->issue($user), 'user' => $user], 201);
+        return \App\Support\SessionCookie::respond(['user' => $user], $this->issue($user), 201);
     }
 
     public function login(Request $request)
@@ -255,9 +255,14 @@ class AuthController extends Controller
                 'ip' => $ip, 'location' => 'Unknown', 'device' => \Illuminate\Support\Str::limit((string) request()->userAgent(), 120) ?: 'Unknown', 'time' => now()->toDayDateTimeString().' UTC',
             ]);
         }
+        // SSO-ONEAUTH: the one emergency path (WSC_SSO_BREAKGLASS under oneauth_required) is audited on every use.
+        if ($wsc === null && app(\App\Services\Auth\WscStaffSso::class)->usesBreakGlass($user)) {
+            $meta['breakglass'] = true;
+            $this->audit->log('auth.breakglass_used', 'users', $user->id, ['method' => $method], $user->current_organization_id, $user->id, $user->email);
+        }
         $this->audit->log('auth.login', 'users', $user->id, ['method' => $method] + $meta, $user->current_organization_id, $user->id, $user->email);
 
-        return $this->data(['token' => $this->issue($user, $wsc, $oneauth), 'user' => $user]);
+        return \App\Support\SessionCookie::respond(['user' => $user], $this->issue($user, $wsc, $oneauth));
     }
 
     public function logout(Request $request)
@@ -266,8 +271,29 @@ class AuthController extends Controller
             $this->audit->log('customer.impersonate_end', 'organizations', $request->user()->current_organization_id, ['as' => $request->user()->email, 'by' => $staff->email], $request->user()->current_organization_id, $staff->id, $staff->email);
         }
         $request->user()->currentAccessToken()?->delete();
+        if (\App\Support\SessionCookie::enabled() && $request->cookies->has(\App\Support\SessionCookie::NAME)) {
+            return $this->endCookieSession($request, $staff);
+        }
 
         return response()->noContent();
+    }
+
+    /**
+     * SSO-ONEAUTH (BFF): signs the cookie session out. Ending a support session (CUS-3) puts the staff member's own
+     * session back from the httpOnly `panel_staff_session` cookie, when it is still theirs and still valid.
+     */
+    private function endCookieSession(Request $request, ?User $staff)
+    {
+        $C = \App\Support\SessionCookie::class;
+        $held = (string) $request->cookies->get($C::STAFF, '');
+        $back = $held !== '' && $staff ? \Laravel\Sanctum\PersonalAccessToken::findToken($held) : null;
+        $ok = $back && $back->tokenable_id === $staff->id && (! $back->expires_at || $back->expires_at->isFuture());
+        $res = $ok ? $this->data(['restored' => true]) : response()->noContent();
+        if ($ok) {
+            return $res->withCookie($C::make($C::NAME, $held, 43200))->withCookie($C::forget($C::STAFF));
+        }
+
+        return $res->withCookie($C::forget($C::NAME))->withCookie($C::forget($C::STAFF))->withCookie($C::forget($C::HINT));
     }
 
     public function me(Request $request, Rbac $rbac)

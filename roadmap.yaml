@@ -13,8 +13,8 @@ items:
     area: Platform
     priority: P1
     target: unscheduled
-    status: planned
-    links: []
+    status: in_progress
+    links: [docs/sso-oneauth.md]
   - id: COMMERCE-STORE-FINANCE
     title: "Plans, packages and licences listed in the WorkSuite Store (Cloud Admin); every payment through WorkSuite Finance; no app-owned checkout or gateway keys"
     area: Platform

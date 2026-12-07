@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
-import { api, apiBase, errorMessage, request, tokenStore } from '../../api/client'
+import { api, apiBase, authHeaders, errorMessage, request } from '../../api/client'
 import { TERMINAL, useList, useServerName } from '../../api/hooks'
 import type { Job } from '../../api/types'
 import { Badge } from '../../components/Badge'
@@ -122,8 +122,7 @@ function postFiles(url: string, form: FormData, onProgress: (pct: number) => voi
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest()
     xhr.open('POST', url)
-    const token = tokenStore.get()
-    if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`)
+    for (const [k, v] of Object.entries(authHeaders())) xhr.setRequestHeader(k, v)
     xhr.setRequestHeader('Accept', 'application/json')
     xhr.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(Math.round((e.loaded / e.total) * 100)) }
     xhr.onerror = () => reject(new Error('The upload could not reach the panel.'))
