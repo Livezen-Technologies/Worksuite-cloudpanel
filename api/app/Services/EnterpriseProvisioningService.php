@@ -336,6 +336,13 @@ class EnterpriseProvisioningService implements HandlesCommandResults
         }
         $this->tenant->as($dep->organization_id, function () use ($dep) {
             if ($dep->status === 'awaiting_setup') {
+                // 1.75.1: keep checking the address while the customer has not run the wizard. A deployment reaches
+                // awaiting_setup as soon as its containers run, often with TLS still issuing; returning here left the
+                // "Address and TLS" step at "TLS issuing" for good once the certificate was out.
+                $this->checkDomain($dep, $dep->hostname, 'domain');
+                if ($dep->custom_domain) {
+                    $this->checkDomain($dep, $dep->custom_domain, 'custom_domain');
+                }
                 // 1.41.0: an install set up outside the wizard (data migrated in) never finishes it, so ask the app
                 // itself (`enterprise:status`) on the usual cadence; onCommandFinished adopts it once bootstrapped.
                 if ($dep->app_application_id && $this->statusDue($dep)) {

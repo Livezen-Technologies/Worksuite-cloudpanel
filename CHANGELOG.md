@@ -9,6 +9,13 @@ Dates are the dates the work landed on `main`.
 
 ## [Unreleased]
 
+### Fixed
+- **Enterprise: "Address and TLS" froze at "TLS issuing" on deployments waiting for their set-up wizard.** A deployment
+  reaches `awaiting_setup` as soon as its containers run, often while the certificate is still being issued; from then
+  on the sync only asked the app for its status and never looked at the address again, so the step (and the 75%
+  progress bar in Cloud) stayed at "DNS verified, TLS issuing" after the certificate was out. Seen on livezen-trial and
+  skyschool, 2026-12-07. The sync now re-checks the platform address (and a custom domain) while awaiting set-up too.
+
 ## [1.75.0] — 2026-12-07
 
 ### Added

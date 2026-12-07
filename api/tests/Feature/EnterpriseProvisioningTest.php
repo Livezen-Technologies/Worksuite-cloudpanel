@@ -64,6 +64,30 @@ class EnterpriseProvisioningTest extends TestCase
         $this->api($ownerToken)->getJson('/api/v1/enterprise/deployments')->assertForbidden(); // owners lack the permission
     }
 
+    public function test_the_address_step_keeps_being_checked_while_awaiting_setup(): void
+    {
+        [$org, $token, $server, $agent] = $this->setUpPanel();
+        $id = $this->api($token)->withHeader('Idempotency-Key', 'tls1')->postJson('/api/v1/enterprise/deployments', $this->body())->assertStatus(202)->json('data.deployment_id');
+        $this->ack($agent, 'container.create');
+        Image::allTenants()->create(['organization_id' => $server->organization_id, 'server_id' => $server->id, 'docker_id' => 'sha256:abc', 'repository' => 'worksuite-server', 'tags' => ['worksuite-server:3.2.0-3011']]);
+        $this->sync();
+        $this->ack($agent, 'container.create');
+        $this->passHealthChecks($agent);
+        $this->sync();
+
+        $dep = EnterpriseDeployment::findOrFail($id);
+        $this->assertSame('awaiting_setup', $dep->status);
+        $domain = \App\Models\Domain::allTenants()->where('name', 'acme.worksuite.lk')->firstOrFail();
+        $this->assertSame('running', $this->stepOf($dep, 'domain'));
+
+        // The certificate comes out after the deployment is already waiting for its wizard.
+        $domain->forceFill(['dns_status' => 'verified', 'https_status' => 'active'])->save();
+        $this->sync();
+        $dep->refresh();
+        $this->assertSame('awaiting_setup', $dep->status);
+        $this->assertSame('succeeded', $this->stepOf($dep, 'domain'));
+    }
+
     public function test_full_lifecycle_provision_configure_active_and_webhooks(): void
     {
         [$org, $token, $server, $agent] = $this->setUpPanel();
