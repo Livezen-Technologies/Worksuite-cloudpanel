@@ -9,6 +9,34 @@ Dates are the dates the work landed on `main`.
 
 ## [Unreleased]
 
+## [1.75.0] — 2026-12-07
+
+### Added
+
+- **WorkSuite CMS hosting** (owner, 2026-12-07: "Add WorkSuite CMS as a product with three web hosting packages
+  integrated into the WorkSuite Cloud panel … Basic $2.99 (no e-commerce), Pro $4.99, Ultimate $9.99 (e-commerce).
+  Allow customers to install WorkSuite CMS and set up their websites using the same setup process as WorkSuite
+  Enterprise Server."). An enterprise deployment now has a **`kind`**: `server` (default, every existing deployment
+  and caller) or `cms`. A CMS site runs on the same machine (project, placement, managed MariaDB, the public app on
+  `<slug>.worksuite.lk` with DNS-01 TLS, configure from the Cloud set-up wizard, Domain & DNS, backups) with a lighter
+  template, `config/enterprise.php` → `kinds.cms`: the `worksuite-cms` image (`ENTERPRISE_CMS_IMAGE`, docker-loaded on
+  the node like worksuite-server), one web container on port 80 with health `/api/health`, **no worker, no Redis**,
+  volumes `ent-<slug>-writable` + `ent-<slug>-keys`, and the CMS's own variables (`app_baseURL`,
+  `database_default_*`).
+  - `POST deployments` takes `kind: cms` + `plan {code: basic|pro|ultimate, ecommerce, label?, limits?{pages,
+    products, storage_gb}}` (no `size` needed); limits come from the plan (`kinds.cms.plans`, proposed values) or a
+    `package` (worker/Redis figures are zeroed). The plan reaches the site as `WSCMS_PLAN`, `WSCMS_FEATURE_STORE`,
+    `WSCMS_LIMIT_PAGES`, `WSCMS_LIMIT_PRODUCTS`, `WSCMS_LIMIT_STORAGE_MB` (read by worksuite-cms Cms 2.97.0).
+  - `configure` runs `wscms-exec cms:bootstrap --json` (same exit codes as enterprise:bootstrap); the status probe is
+    `wscms-exec cms:status --json`.
+  - **`POST deployments/{ref}/plan`** `{plan, package?}`: rewrites the plan variables, resizes the web container
+    (disk never shrinks) and redeploys it; step `plan`; webhook `deployment.plan_changed`. 409 on a server.
+  - `GET options` lists `kinds` and the CMS plans; the deployment view carries `kind` and `plan`.
+  - Guards: licence refresh/activate answer 409 for a CMS site; the Updates tab refuses one (redeploy on a newer
+    worksuite-cms tag instead) and `enterprise:updates` skips them; the Settings tab keeps the CMS and plan variables
+    read-only; health counts only app + database.
+  - Migration `2026_12_16_090000_enterprise_deployment_kind_and_plan` (`kind` default `server`, `plan` json).
+
 ## [1.74.0] — 2026-12-05
 
 ### Added

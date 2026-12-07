@@ -28,6 +28,11 @@ use Illuminate\Support\Str;
  * all on one node. It is built from the same database, deployment, domain and
  * container services the panel uses everywhere else; this class only orders
  * them (a step machine advanced by `enterprise:sync`) and reports to Cloud Admin.
+ *
+ * 1.75.0: a deployment has a `kind`. `server` (the default) is the above; `cms` is a WorkSuite CMS hosting site
+ * (config enterprise.kinds.cms): the same machine with the worksuite-cms image, one web container, no worker and
+ * no Redis, and a hosting `plan` (basic / pro / ultimate) the CMS reads from its environment. profile() gives the
+ * template of a kind; everything below reads it instead of the server's config keys.
  */
 class EnterpriseProvisioningService implements HandlesCommandResults
 {
@@ -66,6 +71,84 @@ class EnterpriseProvisioningService implements HandlesCommandResults
     public static function image(string $version): string
     {
         return config('enterprise.image').':'.$version;
+    }
+
+    public const KINDS = ['server', 'cms'];
+
+    /** The deployment's image reference: its kind's image at the deployment's (or the given) version. */
+    public static function imageOf(EnterpriseDeployment $dep, ?string $version = null): string
+    {
+        return self::profile($dep)['image'].':'.($version ?? $dep->version);
+    }
+
+    /**
+     * The template of a kind: the server's config keys, with config enterprise.kinds.<kind> laid over them
+     * (env and volumes are replaced whole, not merged, so a CMS never gets a server variable).
+     */
+    public static function profile(EnterpriseDeployment|string|null $kind): array
+    {
+        $k = $kind instanceof EnterpriseDeployment ? ($kind->kind ?: 'server') : ($kind ?: 'server');
+        $base = [
+            'kind' => 'server', 'label' => 'WorkSuite Server', 'image' => (string) config('enterprise.image'),
+            'port' => (int) config('enterprise.port'), 'health_path' => (string) config('enterprise.health_path'),
+            'app_cmd' => config('enterprise.app_cmd'), 'worker_cmd' => config('enterprise.worker_cmd'), 'worker' => true, 'redis' => true,
+            'bootstrap_command' => (string) config('enterprise.bootstrap_command'), 'status_command' => (string) config('enterprise.status_command'),
+            'volumes' => (array) config('enterprise.volumes'), 'database' => (array) config('enterprise.database'),
+            'env' => (array) config('enterprise.env'), 'static_env' => [], 'cap_add' => array_values((array) config('enterprise.cap_add')),
+        ];
+        if ($k === 'server') {
+            return $base;
+        }
+
+        return array_merge($base, (array) config("enterprise.kinds.{$k}", []), ['kind' => $k]);
+    }
+
+    /** The variable the deployment's image reads its public address from (APP_URL, app_baseURL …). */
+    public static function baseUrlKey(EnterpriseDeployment $dep): string
+    {
+        return (string) (self::profile($dep)['env']['base_url'] ?? config('enterprise.env.base_url'));
+    }
+
+    /** A CMS hosting plan: the plan code's defaults (config enterprise.kinds.cms.plans) with what Cloud sent laid over. */
+    public static function cmsPlan(array $in): array
+    {
+        $code = in_array($in['code'] ?? null, array_keys((array) config('enterprise.kinds.cms.plans')), true) ? $in['code'] : 'basic';
+        $d = (array) config("enterprise.kinds.cms.plans.{$code}");
+        $l = (array) ($in['limits'] ?? []);
+
+        return ['code' => $code, 'label' => (string) ($in['label'] ?? $d['label'] ?? ucfirst($code)), 'ecommerce' => (bool) ($in['ecommerce'] ?? $d['ecommerce'] ?? false),
+            'pages' => (int) ($l['pages'] ?? $d['pages'] ?? 0), 'products' => (int) ($l['products'] ?? $d['products'] ?? 0), 'storage_gb' => (int) ($l['storage_gb'] ?? $d['storage_gb'] ?? 0)];
+    }
+
+    /** The environment the CMS reads its plan from (App\Libraries\HostingPlan in worksuite-cms). */
+    public static function cmsPlanEnv(array $plan): array
+    {
+        return ['WSCMS_PLAN' => $plan['code'], 'WSCMS_FEATURE_STORE' => $plan['ecommerce'] ? '1' : '0', 'WSCMS_LIMIT_PAGES' => (string) $plan['pages'],
+            'WSCMS_LIMIT_PRODUCTS' => (string) $plan['products'], 'WSCMS_LIMIT_STORAGE_MB' => (string) ($plan['storage_gb'] * 1024)];
+    }
+
+    /** A CMS plan's container limits, as a size array (no worker, no Redis). */
+    public static function cmsSize(array $plan, ?array $package = null): array
+    {
+        $d = (array) config("enterprise.kinds.cms.plans.{$plan['code']}");
+        $s = $package ? self::packageLimits($package) : ['label' => 'CMS '.$plan['label'], 'package' => 'cms-'.$plan['code'],
+            'app_cpus' => (float) $d['app_cpus'], 'app_ram_mb' => (int) $d['app_ram_mb'], 'db_ram_mb' => (int) $d['db_ram_mb'],
+            'fpm_max_children' => (int) $d['fpm_max_children'], 'disk_gb' => (int) $d['disk_gb']];
+
+        return array_merge($s, ['worker_cpus' => 0.0, 'worker_ram_mb' => 0, 'redis_ram_mb' => 0]);
+    }
+
+    /** The step list a new deployment of this kind starts with. */
+    public static function stepsFor(string $kind): array
+    {
+        if ($kind !== 'cms') {
+            return self::STEPS;
+        }
+        $steps = collect(self::STEPS)->except(['redis', 'worker'])->all();
+        $steps['image'] = 'WorkSuite CMS image on the node';
+        $steps['app'] = 'WorkSuite CMS';
+
+        return $steps;
     }
 
     public function slugAvailable(string $slug, ?string $ignoreId = null): bool
@@ -132,30 +215,34 @@ class EnterpriseProvisioningService implements HandlesCommandResults
             throw ApiException::validation(['slug' => [self::hostFor($in['slug']).' is taken or reserved. Pick another slug.']]);
         }
         $orgId = $this->tenant->id() ?? $user->current_organization_id;
-        $limits = ! empty($in['package']) ? self::packageLimits($in['package']) : null;
+        $kind = in_array($in['kind'] ?? 'server', self::KINDS, true) ? ($in['kind'] ?? 'server') : 'server';
+        $plan = $kind === 'cms' ? self::cmsPlan((array) ($in['plan'] ?? [])) : null;
+        $limits = $kind === 'cms' ? self::cmsSize($plan, $in['package'] ?? null) : (! empty($in['package']) ? self::packageLimits($in['package']) : null);
         $size = $limits ?? config('enterprise.sizes')[$in['size']];
         $server = $this->place($orgId, $size, $in['node_id'] ?? null, $in['region'] ?? null);
         $secret = ! empty($in['callback_secret']) ? (string) $in['callback_secret'] : Str::random(48);
 
-        $dep = DB::transaction(function () use ($in, $orgId, $server, $secret, $limits) {
+        $dep = DB::transaction(function () use ($in, $orgId, $server, $secret, $limits, $kind, $plan) {
+            $cms = $kind === 'cms';
             $project = Project::create([
                 'organization_id' => $orgId,
-                'name' => Str::limit('Enterprise · '.$in['customer_name'], 120, ''),
-                'description' => 'WorkSuite Server for '.$in['customer_name'].' ('.self::hostFor($in['slug']).'), managed by Cloud Admin.',
-                'color' => 'purple', 'tags' => ['enterprise'], 'webhook_secret' => Str::random(40),
+                'name' => Str::limit(($cms ? 'CMS · ' : 'Enterprise · ').$in['customer_name'], 120, ''),
+                'description' => ($cms ? 'WorkSuite CMS website ('.$plan['label'].' plan)' : 'WorkSuite Server').' for '.$in['customer_name'].' ('.self::hostFor($in['slug']).'), managed by Cloud Admin.',
+                'color' => $cms ? 'blue' : 'purple', 'tags' => $cms ? ['enterprise', 'cms'] : ['enterprise'], 'webhook_secret' => Str::random(40),
             ]);
             $dep = EnterpriseDeployment::create([
                 'organization_id' => $orgId, 'project_id' => $project->id, 'server_id' => $server->id,
                 'external_id' => $in['external_id'], 'customer_name' => $in['customer_name'], 'slug' => $in['slug'],
+                'kind' => $kind, 'plan' => $plan,
                 'version' => $in['version'], 'size' => $limits ? 'package' : $in['size'], 'limits' => $limits, 'status' => 'queued',
                 'hostname' => self::hostFor($in['slug']), 'callback_url' => $in['callback_url'] ?? null, 'callback_secret' => $secret,
-                'steps' => collect(self::STEPS)->map(fn ($label, $name) => ['name' => $name, 'label' => $label, 'status' => 'pending', 'started_at' => null, 'finished_at' => null, 'message' => null])->values()->all(),
+                'steps' => collect(self::stepsFor($kind))->map(fn ($label, $name) => ['name' => $name, 'label' => $label, 'status' => 'pending', 'started_at' => null, 'finished_at' => null, 'message' => null])->values()->all(),
             ]);
             $this->step($dep, 'placement', 'succeeded', "Node {$server->name}".($server->region ? " ({$server->region})" : ''));
 
             return $dep;
         });
-        $this->log('enterprise.deployment.create', $dep, ['slug' => $dep->slug, 'version' => $dep->version, 'size' => $dep->size, 'server' => $server->name]);
+        $this->log('enterprise.deployment.create', $dep, ['slug' => $dep->slug, 'kind' => $kind, 'plan' => $plan['code'] ?? null, 'version' => $dep->version, 'size' => $dep->size, 'server' => $server->name]);
         $this->setStatus($dep, 'provisioning');
         try {
             $this->advance($dep);
@@ -252,24 +339,25 @@ class EnterpriseProvisioningService implements HandlesCommandResults
                 // 1.41.0: an install set up outside the wizard (data migrated in) never finishes it, so ask the app
                 // itself (`enterprise:status`) on the usual cadence; onCommandFinished adopts it once bootstrapped.
                 if ($dep->app_application_id && $this->statusDue($dep)) {
-                    $this->exec($dep, 'status', (string) config('enterprise.status_command'));
+                    $this->exec($dep, 'status', self::profile($dep)['status_command']);
                 }
 
                 return;
             }
             $size = $this->sizeOf($dep);
+            $p = self::profile($dep);
             $base = 'ent-'.$dep->slug;
             if ($dep->status === 'provisioning') {
                 if (! $dep->database_id) {
                     $db = $this->databases->create([
-                        'name' => $base.'-db', 'engine' => config('enterprise.database.engine'), 'version' => config('enterprise.database.version'),
+                        'name' => $base.'-db', 'engine' => $p['database']['engine'], 'version' => $p['database']['version'],
                         'server_id' => $dep->server_id, 'any_tenant_server' => true, 'project_id' => $dep->project_id,
-                        'database' => config('enterprise.database.name'), 'memory_mb' => $size['db_ram_mb'],
+                        'database' => $p['database']['name'], 'memory_mb' => $size['db_ram_mb'],
                     ]);
                     $dep->update(['database_id' => $db['database']['id']]);
-                    $this->step($dep, 'database', 'running', 'Creating MariaDB '.config('enterprise.database.version'));
+                    $this->step($dep, 'database', 'running', 'Creating MariaDB '.$p['database']['version']);
                 }
-                if (! $dep->redis_id) {
+                if ($p['redis'] && ! $dep->redis_id) {
                     $r = $this->databases->create([
                         'name' => $base.'-redis', 'engine' => config('enterprise.redis.engine'), 'version' => config('enterprise.redis.version'),
                         'server_id' => $dep->server_id, 'any_tenant_server' => true, 'project_id' => $dep->project_id, 'memory_mb' => $size['redis_ram_mb'],
@@ -278,8 +366,8 @@ class EnterpriseProvisioningService implements HandlesCommandResults
                     $this->step($dep, 'redis', 'running', 'Creating Redis');
                 }
                 $db = Database::allTenants()->find($dep->database_id);
-                $redis = Database::allTenants()->find($dep->redis_id);
-                foreach (['database' => $db, 'redis' => $redis] as $step => $row) {
+                $redis = $p['redis'] ? Database::allTenants()->find($dep->redis_id) : null;
+                foreach (array_filter(['database' => $db, 'redis' => $redis], fn ($row, $step) => $step === 'database' || $p['redis'], ARRAY_FILTER_USE_BOTH) as $step => $row) {
                     if ($row?->status === 'running') {
                         $this->step($dep, $step, 'succeeded', 'Running');
                     } elseif (! $row || $row->status === 'failed') {
@@ -288,7 +376,7 @@ class EnterpriseProvisioningService implements HandlesCommandResults
                         return;
                     }
                 }
-                if ($db?->status !== 'running' || $redis?->status !== 'running') {
+                if ($db?->status !== 'running' || ($p['redis'] && $redis?->status !== 'running')) {
                     return;
                 }
                 if (! $dep->app_application_id) {
@@ -297,11 +385,11 @@ class EnterpriseProvisioningService implements HandlesCommandResults
                     }
                     $this->createApps($dep, $db, $redis, $size);
                 }
-                foreach (['app' => $dep->app_application_id, 'worker' => $dep->worker_application_id] as $step => $id) {
+                foreach (array_filter(['app' => $dep->app_application_id, 'worker' => $dep->worker_application_id], fn ($id, $step) => $step === 'app' || $p['worker'], ARRAY_FILTER_USE_BOTH) as $step => $id) {
                     $app = Application::allTenants()->find($id);
                     $last = $app ? \App\Models\Deployment::where('application_id', $app->id)->latest()->first() : null;
                     if ($app?->status === 'running') {
-                        $this->step($dep, $step, 'succeeded', 'Running '.self::image($dep->version));
+                        $this->step($dep, $step, 'succeeded', 'Running '.self::imageOf($dep));
                     } elseif (! $app || $app->status === 'failed' || in_array($last?->status, ['failed', 'rolled_back'], true)) {
                         $err = (string) (Job::find($last?->job_id)?->error ?? 'The container did not become healthy.');
                         $this->fail($dep, $step, Str::limit($this->redact($dep, $err), 250), $this->containerDiag($dep, $step, $err));
@@ -310,7 +398,7 @@ class EnterpriseProvisioningService implements HandlesCommandResults
                     }
                 }
                 $this->checkDomain($dep, $dep->hostname, 'domain');
-                if ($this->stepStatus($dep, 'app') === 'succeeded' && $this->stepStatus($dep, 'worker') === 'succeeded') {
+                if ($this->stepStatus($dep, 'app') === 'succeeded' && (! $p['worker'] || $this->stepStatus($dep, 'worker') === 'succeeded')) {
                     $this->step($dep, 'setup', 'running', 'Ready for the setup wizard');
                     $this->setStatus($dep, 'awaiting_setup');
                 }
@@ -323,12 +411,12 @@ class EnterpriseProvisioningService implements HandlesCommandResults
                 $this->checkDomain($dep, $dep->custom_domain, 'custom_domain');
             }
             if ($dep->status === 'active' && $this->statusDue($dep)) {
-                $this->exec($dep, 'status', (string) config('enterprise.status_command'));
+                $this->exec($dep, 'status', $p['status_command']);
             }
             if ($this->stepStatus($dep, 'redeploy') === 'running') {
                 $apps = Application::allTenants()->whereIn('id', [$dep->app_application_id, $dep->worker_application_id])->get();
                 if ($apps->every(fn ($a) => $a->status === 'running')) {
-                    $this->step($dep, 'redeploy', 'succeeded', 'Running '.self::image($dep->version));
+                    $this->step($dep, 'redeploy', 'succeeded', 'Running '.self::imageOf($dep));
                 } elseif ($apps->contains(fn ($a) => $a->status === 'failed')) {
                     $this->step($dep, 'redeploy', 'failed', 'A container did not become healthy after the redeploy.');
                 }
@@ -353,6 +441,9 @@ class EnterpriseProvisioningService implements HandlesCommandResults
      */
     private function licenceAllowed(EnterpriseDeployment $dep, string $what): void
     {
+        if (self::profile($dep)['kind'] === 'cms') {
+            throw ApiException::conflict('A WorkSuite CMS site has no WorkSuite Server licence; its hosting plan is set with POST …/plan.');
+        }
         if (! $dep->app_application_id) {
             throw ApiException::conflict("The deployment is {$dep->status} and has no app yet; {$what} once it is active.");
         }
@@ -391,12 +482,12 @@ class EnterpriseProvisioningService implements HandlesCommandResults
     public function imageReady(EnterpriseDeployment $dep): bool
     {
         if (! config('enterprise.require_loaded_image')) {
-            $this->step($dep, 'image', 'succeeded', self::image($dep->version).' (pulled on deploy)');
+            $this->step($dep, 'image', 'succeeded', self::imageOf($dep).' (pulled on deploy)');
 
             return true;
         }
-        $ref = self::image($dep->version);
-        $repo = (string) config('enterprise.image');
+        $ref = self::imageOf($dep);
+        $repo = (string) self::profile($dep)['image'];
         $present = \App\Models\Image::allTenants()->where('server_id', $dep->server_id)->get(['repository', 'tags'])
             ->contains(fn ($i) => in_array($ref, (array) ($i->tags ?? []), true) || ($i->repository === $repo && in_array($dep->version, (array) ($i->tags ?? []), true)));
         $server = Server::allTenants()->find($dep->server_id);
@@ -436,50 +527,62 @@ class EnterpriseProvisioningService implements HandlesCommandResults
         return true;
     }
 
-    private function createApps(EnterpriseDeployment $dep, Database $db, Database $redis, array $size): void
+    private function createApps(EnterpriseDeployment $dep, Database $db, ?Database $redis, array $size): void
     {
-        $env = config('enterprise.env');
+        $p = self::profile($dep);
+        $env = $p['env'];
         $dbPass = Secret::allTenants()->find($db->secret_id)?->value;
-        $redisPass = Secret::allTenants()->find($redis->secret_id)?->value;
         $vars = [
             [$env['base_url'], 'https://'.$dep->hostname, false],
             [$env['db_host'], 'db-'.Str::slug($db->name), false],
-            [$env['db_port'], (string) config('enterprise.database.port'), false],
-            [$env['db_name'], (string) config('enterprise.database.name'), false],
-            [$env['db_user'], (string) config('enterprise.database.user'), false],
+            [$env['db_port'], (string) $p['database']['port'], false],
+            [$env['db_name'], (string) $p['database']['name'], false],
+            [$env['db_user'], (string) $p['database']['user'], false],
             [$env['db_password'], (string) $dbPass, true],
-            [$env['redis_host'], 'db-'.Str::slug($redis->name), false],
-            [$env['redis_port'], (string) config('enterprise.redis.port'), false],
-            [$env['redis_password'], (string) $redisPass, true],
-            [$env['fpm_max_children'], (string) ($size['fpm_max_children'] ?? 10), false],
             [$env['deployment_id'], $dep->id, false],
         ];
-        $mounts = collect(config('enterprise.volumes'))->map(fn ($target, $suffix) => ['source' => 'ent-'.$dep->slug.'-'.$suffix, 'target' => $target])->values()->all();
+        if ($p['redis'] && $redis) {
+            $vars[] = [$env['redis_host'], 'db-'.Str::slug($redis->name), false];
+            $vars[] = [$env['redis_port'], (string) config('enterprise.redis.port'), false];
+            $vars[] = [$env['redis_password'], (string) Secret::allTenants()->find($redis->secret_id)?->value, true];
+        }
+        if (isset($env['fpm_max_children'])) {
+            $vars[] = [$env['fpm_max_children'], (string) ($size['fpm_max_children'] ?? 10), false];
+        }
+        foreach ((array) $p['static_env'] as $k => $v) {
+            $vars[] = [$k, (string) $v, false];
+        }
+        if ($p['kind'] === 'cms') {
+            foreach (self::cmsPlanEnv(self::cmsPlan((array) $dep->plan)) as $k => $v) {
+                $vars[] = [$k, $v, false];
+            }
+        }
+        $mounts = collect($p['volumes'])->map(fn ($target, $suffix) => ['source' => 'ent-'.$dep->slug.'-'.$suffix, 'target' => $target])->values()->all();
         // Cloud Admin is the approver: no second-person approval on these deploys.
         $environment = \App\Models\Environment::where('project_id', $dep->project_id)->where('kind', 'production')->first()
             ?? app(EnvironmentService::class)->createEnvironment(Project::findOrFail($dep->project_id), ['name' => 'Production', 'kind' => 'production', 'requires_approval' => false]);
         $service = User::find(auth()->id()) ?? User::whereHas('memberships', fn ($q) => $q->where('organization_id', $dep->organization_id))->first();
 
-        foreach (['app' => true, 'worker' => false] as $role => $public) {
+        foreach (array_filter(['app' => true, 'worker' => false], fn ($pub, $role) => $role === 'app' || $p['worker'], ARRAY_FILTER_USE_BOTH) as $role => $public) {
             $app = Application::create([
                 'name' => 'ent-'.$dep->slug.($public ? '' : '-worker'), 'kind' => 'customer', 'source_type' => 'image',
-                'image' => self::image($dep->version), 'strategy' => 'recreate',
+                'image' => self::imageOf($dep), 'strategy' => 'recreate',
                 'project_id' => $dep->project_id, 'environment_id' => $environment->id, 'environment' => 'production',
                 'server_id' => $dep->server_id, 'size' => 'small', 'status' => 'deploying',
-                'port' => $public ? (int) config('enterprise.port') : null,
-                'health_path' => $public ? (string) config('enterprise.health_path') : null,
+                'port' => $public ? (int) $p['port'] : null,
+                'health_path' => $public ? (string) $p['health_path'] : null,
                 'memory_limit_mb' => $size[$role.'_ram_mb'], 'cpu_limit' => $size[$role.'_cpus'],
                 'source' => array_filter([
-                    'image' => self::image($dep->version), 'database_id' => $db->id, 'enterprise_deployment_id' => $dep->id,
-                    'cmd' => config('enterprise.'.$role.'_cmd'), 'mounts' => $mounts, 'pull' => config('enterprise.pull'),
+                    'image' => self::imageOf($dep), 'database_id' => $db->id, 'enterprise_deployment_id' => $dep->id,
+                    'cmd' => $p[$role.'_cmd'] ?? null, 'mounts' => $mounts, 'pull' => config('enterprise.pull'),
                     // The entrypoint starts as root to prepare the uid-33 volumes: it needs these back from cap_drop ALL.
-                    'cap_add' => array_values((array) config('enterprise.cap_add')),
+                    'cap_add' => array_values((array) $p['cap_add']),
                 ]),
             ]);
             foreach ($vars as [$k, $v, $secret]) {
                 EnvVar::create(['application_id' => $app->id, 'key' => $k, 'value' => $v, 'secret' => $secret]);
             }
-            $public && self::ensureNoticeUrl($app);
+            $public && $p['kind'] === 'server' && self::ensureNoticeUrl($app);
             if ($public) {
                 $platform = config('enterprise.domain') === config('platform.domain');
                 // XNODE-2: several edges answer for one host, so HTTP-01 (served by whichever edge
@@ -493,7 +596,7 @@ class EnterpriseProvisioningService implements HandlesCommandResults
                 $dep->update(['worker_application_id' => $app->id]);
             }
             $this->deployments->start($app, $service, 'manual');
-            $this->step($dep, $role, 'running', 'Deploying '.self::image($dep->version));
+            $this->step($dep, $role, 'running', 'Deploying '.self::imageOf($dep));
         }
         $published ??= [];
         $bad = collect($published)->contains(fn ($r) => in_array($r['status'], ['conflict', 'failed'], true));
@@ -542,18 +645,19 @@ class EnterpriseProvisioningService implements HandlesCommandResults
                 }
                 $dep->update(['custom_domain' => $customDomain]);
                 // The image takes its address from APP_URL: point it at the customer's domain and redeploy web.
-                EnvVar::where('application_id', $app->id)->where('key', config('enterprise.env.base_url'))->get()->each->update(['value' => 'https://'.$customDomain]);
+                EnvVar::where('application_id', $app->id)->where('key', self::baseUrlKey($dep))->get()->each->update(['value' => 'https://'.$customDomain]);
                 $this->pendingRedeploy = $app;
                 $this->step($dep, 'custom_domain', 'running', trim('Waiting for DNS: '.$customDomain.' '.(self::zoneSummary($published) ?? '')), 'Your own domain');
                 $this->stepDns($dep, 'custom_domain', $published);
             }
             $json = json_encode((object) $bootstrap, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
-            $command = 'cd '.escapeshellarg((string) config('enterprise.workdir')).' && printf %s '.base64_encode($json).' | base64 -d | '.config('enterprise.bootstrap_command');
+            $command = 'cd '.escapeshellarg((string) config('enterprise.workdir')).' && printf %s '.base64_encode($json).' | base64 -d | '.self::profile($dep)['bootstrap_command'];
             if (strlen(self::execPayload(str_repeat('x', 64), $command)['command']) > 4000) {
                 throw ApiException::validation(['bootstrap' => ['The bootstrap settings are too large.']]);
             }
             $this->step($dep, 'setup', 'succeeded', 'Setup wizard finished');
-            $this->step($dep, 'bootstrap', 'running', 'Running enterprise:bootstrap', 'Configure WorkSuite');
+            $cms = self::profile($dep)['kind'] === 'cms';
+            $this->step($dep, 'bootstrap', 'running', $cms ? 'Running cms:bootstrap' : 'Running enterprise:bootstrap', $cms ? 'Set up the website' : 'Configure WorkSuite');
             $this->setStatus($dep, 'configuring');
             $this->exec($dep, 'bootstrap', $command);
         });
@@ -639,13 +743,14 @@ class EnterpriseProvisioningService implements HandlesCommandResults
             if ($ok && $this->stepStatus($dep, 'licence') === 'failed') {
                 $this->step($dep, 'licence', 'succeeded', 'Licence active', 'Licence');
             }
-            $ok && $this->exec($dep->fresh(), 'status', (string) config('enterprise.status_command'));
+            $ok && $this->exec($dep->fresh(), 'status', self::profile($dep)['status_command']);
 
             return;
         }
         $dep->update(['bootstrap_result' => $result ? array_diff_key($result, array_flip(['password', 'set_password_url', 'token'])) : ['exit_code' => $exit]]);
         if ($ok) {
-            $this->step($dep, 'bootstrap', 'succeeded', (int) $exit === 3 ? 'WorkSuite was already configured' : 'WorkSuite configured');
+            $what = self::profile($dep)['kind'] === 'cms' ? 'The website' : 'WorkSuite';
+            $this->step($dep, 'bootstrap', 'succeeded', (int) $exit === 3 ? "{$what} was already configured" : "{$what} configured");
             if ($licenceFailed) {
                 // Set up and usable; the licence is retried with `license:activate`.
                 $diag = $this->diagnose($dep, 'bootstrap', $exit, $text, $result, $command->message);
@@ -654,7 +759,7 @@ class EnterpriseProvisioningService implements HandlesCommandResults
             $dep->update(['activated_at' => now()]);
             $this->step($dep, 'live', 'succeeded', 'https://'.($dep->custom_domain ?: $dep->hostname), 'Live');
             $this->setStatus($dep, 'active');
-            $this->exec($dep->fresh(), 'status', (string) config('enterprise.status_command'));
+            $this->exec($dep->fresh(), 'status', self::profile($dep)['status_command']);
         } else {
             $diag = $this->diagnose($dep, 'bootstrap', $exit, $text, $result, $command->message);
             $this->fail($dep, 'bootstrap', $diag['message'], $diag);
@@ -770,12 +875,12 @@ class EnterpriseProvisioningService implements HandlesCommandResults
                 if (! empty($params['version'])) {
                     $dep->update(['version' => $params['version']]);
                 }
-                foreach ([$dep->app_application_id, $dep->worker_application_id] as $id) {
+                foreach (array_filter([$dep->app_application_id, $dep->worker_application_id]) as $id) {
                     $app = Application::findOrFail($id);
-                    $app->update(['image' => self::image($dep->version), 'source' => array_merge((array) $app->source, ['image' => self::image($dep->version)])]);
+                    $app->update(['image' => self::imageOf($dep), 'source' => array_merge((array) $app->source, ['image' => self::imageOf($dep)])]);
                     $jobs[] = $this->deployments->start($app->fresh(), User::find(auth()->id()), 'redeploy')->job_id;
                 }
-                $this->step($dep, 'redeploy', 'running', 'Redeploying '.self::image($dep->version), 'Redeploy');
+                $this->step($dep, 'redeploy', 'running', 'Redeploying '.self::imageOf($dep), 'Redeploy');
                 $this->reviveAfterRedeploy($dep);
             } else {
                 $roles = $action === 'restart' ? (! empty($params['container']) ? [$params['container']] : ['app', 'worker']) : ['database', 'redis', 'app', 'worker'];
@@ -830,7 +935,7 @@ class EnterpriseProvisioningService implements HandlesCommandResults
                 $c && $this->containers->perform($c, 'remove', ['keep_volumes' => false]);
             }
             if ($server) {
-                $volumes = collect(config('enterprise.volumes'))->keys()->map(fn ($s) => 'ent-'.$dep->slug.'-'.$s)
+                $volumes = collect(self::profile($dep)['volumes'])->keys()->map(fn ($s) => 'ent-'.$dep->slug.'-'.$s)
                     ->merge(Database::whereIn('id', array_filter([$dep->database_id, $dep->redis_id]))->get()->map(fn ($d) => 'db-'.Str::slug($d->name).'-data'));
                 foreach ($volumes as $v) {
                     $this->bus->dispatch($server, 'volume.remove', ['name' => $v, 'force' => true]);
@@ -923,8 +1028,10 @@ class EnterpriseProvisioningService implements HandlesCommandResults
             'external_id' => $dep->external_id,
             'customer_name' => $dep->customer_name,
             'slug' => $dep->slug,
+            'kind' => $dep->kind ?: 'server',
+            'plan' => ($dep->kind ?: 'server') === 'cms' ? self::cmsPlan((array) $dep->plan) : null,
             'version' => $dep->version,
-            'image' => self::image($dep->version),
+            'image' => self::imageOf($dep),
             'size' => $dep->size,
             'status' => $dep->status,
             'status_reason' => $dep->status_reason,
@@ -937,7 +1044,7 @@ class EnterpriseProvisioningService implements HandlesCommandResults
                 'login' => 'https://'.($customLive ? $dep->custom_domain : $dep->hostname).'/login',
                 'panel' => rtrim((string) config('platform.panel_url'), '/').'/admin/projects/'.$dep->project_id,
             ],
-            'health' => $this->health($containers->all()),
+            'health' => $this->health($containers->all(), $dep->kind ?: 'server'),
             'domain' => $domainView($dep->hostname),
             'custom_domain' => $custom,
             'steps' => $dep->steps ?? [],
@@ -980,13 +1087,14 @@ class EnterpriseProvisioningService implements HandlesCommandResults
      * ok: every container running and none unhealthy; down: the web container is not running;
      * degraded: anything in between.
      */
-    public function health(array $containers): string
+    public function health(array $containers, string $kind = 'server'): string
     {
         $by = collect($containers)->keyBy('role');
         if (($by['app']['state'] ?? null) !== 'running') {
             return 'down';
         }
-        $ok = collect(['app', 'worker', 'database', 'redis'])->every(fn ($r) => ($by[$r]['state'] ?? null) === 'running' && ! in_array($by[$r]['health'] ?? null, ['unhealthy', 'starting'], true));
+        $roles = $kind === 'cms' ? ['app', 'database'] : ['app', 'worker', 'database', 'redis'];
+        $ok = collect($roles)->every(fn ($r) => ($by[$r]['state'] ?? null) === 'running' && ! in_array($by[$r]['health'] ?? null, ['unhealthy', 'starting'], true));
 
         return $ok ? 'ok' : 'degraded';
     }
@@ -1276,6 +1384,55 @@ class EnterpriseProvisioningService implements HandlesCommandResults
         return $dep->fresh();
     }
 
+    /**
+     * 1.75.0 POST plan: move a WorkSuite CMS site to another hosting plan (Cloud's upgrade / downgrade between Basic,
+     * Pro and Ultimate). The plan's variables (WSCMS_*) are rewritten on the web app and it is redeployed, so the CMS
+     * turns the store on or off at its next request; a package (or the plan's own limits) resizes it in the same go.
+     * The data volumes are untouched, so a downgrade hides the store but keeps its products and orders.
+     */
+    public function plan(EnterpriseDeployment $dep, array $in, ?array $package = null): EnterpriseDeployment
+    {
+        if (self::profile($dep)['kind'] !== 'cms') {
+            throw ApiException::conflict('Only a WorkSuite CMS site has a hosting plan.');
+        }
+        if (in_array($dep->status, ['deleted', 'purged', 'queued'], true) || ! $dep->app_application_id) {
+            throw ApiException::conflict("The site is {$dep->status}; its plan can change once it is provisioned.");
+        }
+        $plan = self::cmsPlan($in);
+        $from = $this->sizeOf($dep);
+        $size = self::cmsSize($plan, $package);
+        if (($from['disk_gb'] ?? 0) > $size['disk_gb']) {
+            // A downgrade never shrinks the disk: the data on it stays.
+            $size['disk_gb'] = (int) $from['disk_gb'];
+        }
+        $server = Server::allTenants()->findOrFail($dep->server_id);
+        $extraRam = $size['app_ram_mb'] - ($from['app_ram_mb'] ?? 0);
+        $extraCpu = $size['app_cpus'] - ($from['app_cpus'] ?? 0);
+        if ($extraRam > 0 || $extraCpu > 0) {
+            $c = $this->scheduler->capacity($server);
+            if ($c['free_ram_mb'] < $extraRam || $c['free_cpu'] < $extraCpu) {
+                throw ApiException::conflict("{$server->name} has {$c['free_ram_mb']} MB RAM and {$c['free_cpu']} CPU free; this plan needs {$extraRam} MB and {$extraCpu} CPU more.", ['reason' => 'no_capacity']);
+            }
+        }
+        $before = self::cmsPlan((array) $dep->plan);
+        $dep->update(['plan' => $plan, 'size' => 'package', 'limits' => $size]);
+        $this->tenant->as($dep->organization_id, function () use ($dep, $plan, $size) {
+            $app = Application::findOrFail($dep->app_application_id);
+            $app->update(['memory_limit_mb' => $size['app_ram_mb'], 'cpu_limit' => $size['app_cpus']]);
+            foreach (self::cmsPlanEnv($plan) as $k => $v) {
+                EnvVar::updateOrCreate(['application_id' => $app->id, 'key' => $k], ['value' => $v, 'secret' => false]);
+            }
+            $this->deployments->start($app->fresh(), User::find(auth()->id()), 'redeploy');
+        });
+        $this->step($dep, 'plan', 'succeeded', "{$before['label']} → {$plan['label']}".($plan['ecommerce'] ? ', online store on' : ', online store off'), 'Hosting plan');
+        $this->step($dep, 'redeploy', 'running', 'Redeploying for the '.$plan['label'].' plan', 'Redeploy');
+        $this->reviveAfterRedeploy($dep);
+        $this->log('enterprise.deployment.plan', $dep, ['from' => $before['code'], 'to' => $plan['code'], 'ecommerce' => $plan['ecommerce']]);
+        $this->enqueue($dep->fresh(), 'deployment.plan_changed', ['plan' => $plan]);
+
+        return $dep->fresh();
+    }
+
     /** A redeploy of a failed deployment puts it back on the step machine. */
     private function reviveAfterRedeploy(EnterpriseDeployment $dep): void
     {
@@ -1289,8 +1446,8 @@ class EnterpriseProvisioningService implements HandlesCommandResults
             return;
         }
         Application::allTenants()->whereIn('id', array_filter([$dep->app_application_id, $dep->worker_application_id]))->where('status', 'failed')->update(['status' => 'deploying']);
-        foreach (['app', 'worker'] as $step) {
-            $this->step($dep, $step, 'running', 'Redeploying '.self::image($dep->version));
+        foreach (self::profile($dep)['worker'] ? ['app', 'worker'] : ['app'] as $step) {
+            $this->step($dep, $step, 'running', 'Redeploying '.self::imageOf($dep));
         }
         $this->setStatus($dep, 'provisioning');
     }
@@ -1307,7 +1464,7 @@ class EnterpriseProvisioningService implements HandlesCommandResults
                 'cpu' => $points->map(fn ($p) => ['t' => $p->recorded_at->toIso8601ZuluString(), 'v' => $p->cpu_pct])->values(),
                 'ram' => $points->map(fn ($p) => ['t' => $p->recorded_at->toIso8601ZuluString(), 'v' => $p->mem_mb])->values()];
         }
-        $names = collect(config('enterprise.volumes'))->keys()->map(fn ($s) => 'ent-'.$dep->slug.'-'.$s)
+        $names = collect(self::profile($dep)['volumes'])->keys()->map(fn ($s) => 'ent-'.$dep->slug.'-'.$s)
             ->merge(Database::allTenants()->whereIn('id', array_filter([$dep->database_id, $dep->redis_id]))->get()->map(fn ($d) => 'db-'.Str::slug($d->name).'-data'));
         $volumes = \App\Models\Volume::allTenants()->where('server_id', $dep->server_id)->whereIn('name', $names->all())->get(['name', 'size_gb'])
             // volumes.size_gb is what the agent reports; Cloud Admin wants megabytes.
@@ -1461,7 +1618,7 @@ class EnterpriseProvisioningService implements HandlesCommandResults
             // and is redeployed, or queued e-mails keep pointing at the old host.
             $url = 'https://'.($custom ?: $dep->hostname);
             foreach ($this->baseUrlApps($dep) as $app) {
-                EnvVar::where('application_id', $app->id)->where('key', config('enterprise.env.base_url'))->get()->each->update(['value' => $url]);
+                EnvVar::where('application_id', $app->id)->where('key', self::baseUrlKey($dep))->get()->each->update(['value' => $url]);
                 $this->deployments->start($app->fresh(), User::find(auth()->id()), 'redeploy');
             }
         });
@@ -1476,7 +1633,7 @@ class EnterpriseProvisioningService implements HandlesCommandResults
      */
     public function baseUrlApps(EnterpriseDeployment $dep)
     {
-        $key = config('enterprise.env.base_url');
+        $key = self::baseUrlKey($dep);
         // source is encrypted at rest, so the deployment id is matched after decryption.
         $others = Application::allTenants()->where('organization_id', $dep->organization_id)->where('id', '!=', $dep->app_application_id)->orderBy('created_at')->get()
             ->filter(fn (Application $a) => $a->id === $dep->worker_application_id || (($a->source['enterprise_deployment_id'] ?? null) === $dep->id))
@@ -1494,10 +1651,10 @@ class EnterpriseProvisioningService implements HandlesCommandResults
      */
     public function appUrlDrift(): array
     {
-        $key = config('enterprise.env.base_url');
-        $value = fn (string $appId) => EnvVar::allTenants()->where('application_id', $appId)->where('key', $key)->value('value');
         $out = [];
         foreach (EnterpriseDeployment::query()->whereNotNull('app_application_id')->where('status', '!=', 'purged')->orderBy('slug')->get() as $dep) {
+            $key = self::baseUrlKey($dep);
+            $value = fn (string $appId) => EnvVar::allTenants()->where('application_id', $appId)->where('key', $key)->value('value');
             $web = $value($dep->app_application_id);
             $drift = $this->baseUrlApps($dep)->skip(1)->map(fn (Application $a) => ['application_id' => $a->id, 'name' => $a->name, 'app_url' => $value($a->id)])
                 ->filter(fn ($a) => $a['app_url'] !== $web)->values()->all();
@@ -1512,7 +1669,7 @@ class EnterpriseProvisioningService implements HandlesCommandResults
     /** Sets the drifted apps' APP_URL to the web app's and redeploys each. Returns how many apps changed. */
     public function fixAppUrlDrift(EnterpriseDeployment $dep): int
     {
-        $key = config('enterprise.env.base_url');
+        $key = self::baseUrlKey($dep);
         $web = EnvVar::allTenants()->where('application_id', $dep->app_application_id)->where('key', $key)->value('value');
         $n = 0;
         $this->tenant->as($dep->organization_id, function () use ($dep, $key, $web, &$n) {
@@ -1628,7 +1785,7 @@ class EnterpriseProvisioningService implements HandlesCommandResults
                             $this->deployments->start(Application::findOrFail($id), User::find(auth()->id()), 'redeploy');
                         }
                     }
-                    $this->step($dep, $step, 'running', 'Retrying: redeploying '.self::image($dep->version));
+                    $this->step($dep, $step, 'running', 'Retrying: redeploying '.self::imageOf($dep));
                     break;
                 case 'bootstrap':
                     // The panel never keeps the bootstrap payload (it carries the administrator's password).

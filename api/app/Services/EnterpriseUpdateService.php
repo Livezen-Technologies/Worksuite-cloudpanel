@@ -277,6 +277,10 @@ class EnterpriseUpdateService
      */
     public function request(EnterpriseDeployment $dep, string $version, ?Carbon $at, string $trigger, ?User $user, ?string $reason = null): EnterpriseUpdate
     {
+        if (($dep->kind ?: 'server') === 'cms') {
+            // 1.75.0: the Updates tab knows WorkSuite Server's backup/restore only; a CMS site moves to a new image with actions/redeploy {version}.
+            throw ApiException::conflict('Updates are for WorkSuite Server deployments; redeploy a WorkSuite CMS site on a newer worksuite-cms image instead (actions/redeploy with a version).');
+        }
         if ($why = $this->updatable($dep)) {
             throw ApiException::conflict($why);
         }
@@ -384,7 +388,7 @@ class EnterpriseUpdateService
     public function tick(): int
     {
         $this->tenant->set(null);
-        EnterpriseDeployment::whereIn('status', ['active', 'awaiting_setup', 'configuring'])->whereNotNull('update_settings')->chunkById(50, function ($deps) {
+        EnterpriseDeployment::whereIn('status', ['active', 'awaiting_setup', 'configuring'])->where(fn ($q) => $q->whereNull('kind')->orWhere('kind', 'server'))->whereNotNull('update_settings')->chunkById(50, function ($deps) {
             foreach ($deps as $dep) {
                 rescue(fn () => $this->policy($dep), report: true);
             }
