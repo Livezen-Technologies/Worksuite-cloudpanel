@@ -7,10 +7,17 @@ ability (`php artisan enterprise:service-account` creates the service account, r
 `Idempotency-Key`. `{ref}` is the panel id or Cloud Admin's `external_id`. Image and container
 settings live in `api/config/enterprise.php`.
 
+**1.75.0 — WorkSuite CMS hosting.** `POST deployments` also takes `kind: cms` with `plan {code, ecommerce, label?,
+limits?}` (instead of `size`): a WorkSuite CMS website on the lighter template `enterprise.kinds.cms` (worksuite-cms
+image, one web container, MariaDB, no worker, no Redis). Its plan is in the site's environment (`WSCMS_PLAN`,
+`WSCMS_FEATURE_STORE`, `WSCMS_LIMIT_PAGES`, `WSCMS_LIMIT_PRODUCTS`, `WSCMS_LIMIT_STORAGE_MB`); `configure` runs
+`wscms-exec cms:bootstrap --json` with the Cloud wizard's CMS document on stdin; the view carries `kind` and `plan`.
+
 | Method | Path | Body / query | Answer |
 |---|---|---|---|
 | GET | `options` | | `{image, domain, sizes:[{code,label,cpus,ram_mb,disk_gb}]}` |
 | GET | `slug-availability?slug=` | | `{slug, valid, available, hostname}` |
+| POST | `deployments/{ref}/plan` | `{plan: {code: basic\|pro\|ultimate, ecommerce, label?, limits?{pages, products, storage_gb}}, package?}` (1.75.0, kind `cms` only) | 202 deployment; `WSCMS_*` rewritten on the web app, limits from the plan (`enterprise.kinds.cms.plans`) or the package, disk never shrinks, web redeploys; step `plan`; webhook `deployment.plan_changed`; 409 for a WorkSuite Server |
 | GET | `deployments?status=` | | list of deployments |
 | POST | `deployments` | `{external_id, customer_name, slug, version, size: small\|medium\|large, callback_url?, callback_secret? (≥32), node_id?, region?}` | 202 deployment + `deployment_id` + `callback_secret` (only when generated, once); 200 for a repeated `external_id` |
 | GET | `deployments/{ref}` | | deployment |

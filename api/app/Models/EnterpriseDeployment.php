@@ -7,7 +7,8 @@ use Illuminate\Database\Eloquent\Model;
 
 /**
  * A dedicated WorkSuite Server deployed for an enterprise customer through the
- * Cloud Admin service API (docs/ENTERPRISE_API.md). Looked up explicitly by
+ * Cloud Admin service API (docs/ENTERPRISE_API.md) — or, `kind` cms (1.75.0), a WorkSuite CMS
+ * hosting site with its `plan`. Looked up explicitly by
  * organisation, never through the tenant scope, so the scheduler can advance it.
  */
 class EnterpriseDeployment extends Model
@@ -25,6 +26,7 @@ class EnterpriseDeployment extends Model
         return [
             'steps' => 'array',
             'limits' => 'array',
+            'plan' => 'array',
             'update_settings' => 'array',
             'app_status' => 'array',
             'bootstrap_result' => 'array',
