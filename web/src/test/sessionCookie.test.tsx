@@ -10,7 +10,7 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 const allStorage = () => JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage })
 const me = { user: { id: 'u1', name: 'Ann', email: 'ann@example.test' }, organization: { id: 'o1', name: 'Org' }, role: 'owner', permissions: [] }
 
-function SignIn() {
+function LoginProbe() {
   const { login, me: m } = useAuth()
   return <div><button type="button" onClick={() => void login('ann@example.test', 'pw')}>go</button>{m ? <span>in:{m.user.name}</span> : null}</div>
 }
@@ -32,7 +32,7 @@ describe('cookie session (BFF)', () => {
   })
 
   it('signs in without keeping any token in localStorage or sessionStorage', async () => {
-    render(<QueryClientProvider client={new QueryClient()}><AuthProvider><SignIn /></AuthProvider></QueryClientProvider>)
+    render(<QueryClientProvider client={new QueryClient()}><AuthProvider><LoginProbe /></AuthProvider></QueryClientProvider>)
     fireEvent.click(screen.getByText('go'))
     await waitFor(() => expect(screen.getByText('in:Ann')).toBeTruthy())
     expect(tokenStore.get()).toBeNull()
