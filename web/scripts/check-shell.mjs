@@ -26,6 +26,12 @@ for (const f of files) {
     }
   });
 }
+// WorkSuite UI 0.3.0: the app must render the shared @worksuite/react AppShell (its layouts import it).
+const shellUsers = files.filter((f) => /import\s*\{[^}]*AppShell[^}]*\}\s*from\s*["']@worksuite\/react["']/.test(readFileSync(f, "utf8")));
+if (!shellUsers.length) {
+  failures++;
+  console.error("no file imports AppShell from @worksuite/react: the app must use the shared WorkSuite UI shell");
+}
 if (failures) {
   console.error(`\n${failures} shell consistency problem(s).`);
   process.exit(1);

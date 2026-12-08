@@ -28,8 +28,8 @@ class PayPalPaymentGateway implements PaymentGateway
     /** config/billing.php, falling back to Settings → Services → PayPal for anything the env leaves empty. */
     public static function config(): array
     {
-        $cfg = config('billing.paypal');
-        if (empty($cfg['client_id']) || empty($cfg['secret'])) {
+        $cfg = config('legacy_billing.paypal');
+        if (\App\Support\LegacyBilling::on() && (empty($cfg['client_id']) || empty($cfg['secret']))) {
             $row = rescue(fn () => \App\Models\Integration::allTenants()->where('provider', 'paypal')->orderBy('created_at')->first(), null, report: false);
             if ($row) {
                 $cfg['client_id'] = $cfg['client_id'] ?: ($row->config['client_id'] ?? null);

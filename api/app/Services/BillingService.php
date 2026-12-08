@@ -156,7 +156,25 @@ class BillingService
             'payment_providers' => collect($this->providers->available())->map(fn ($p) => ['id' => $p, 'label' => \App\Support\Payments::LABELS[$p] ?? $p])->values(),
             // PayPal's link creates a subscription, so it is only made on POST billing/portal.
             'payment_portal_url' => $this->gateway()->name() === 'paypal' ? null : rescue(fn () => $this->gateway()->portalUrl($org, $this->returnUrl()), null, report: false),
+            'commerce' => $this->commerceSummary($org),
         ] + (\App\Support\FinanceBilling::off() ? [] : ['finance' => $this->financeSummary($org, $sub)]);
+    }
+
+    /**
+     * Commerce rule: where the customer manages the plan (Account › Store) and finds invoices (WorkSuite Finance).
+     * `usage_billing` stays `owner_decision` until the Finance usage API exists: metering only counts usage today.
+     */
+    private function commerceSummary(Organization $org): array
+    {
+        $ent = \App\Models\StoreEntitlement::where('organization_id', $org->id)->latest('updated_at')->first();
+
+        return [
+            'mode' => \App\Support\LegacyBilling::on() ? 'legacy' : 'store',
+            'store_url' => (string) config('store.store_url'),
+            'invoices_url' => \App\Support\FinanceBilling::webUrl('/finance'),
+            'entitlement' => $ent ? ['plan' => $ent->plan, 'status' => $ent->status, 'cycle' => $ent->cycle, 'period_end' => $ent->period_end?->toIso8601ZuluString()] : null,
+            'usage_billing' => 'owner_decision',
+        ];
     }
 
     /** C9: what the customer's billing page shows about WorkSuite Finance (not sent while FINANCE_BILLING=off). */

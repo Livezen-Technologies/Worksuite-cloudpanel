@@ -13,7 +13,8 @@ const me: Me = {
 }
 const switchOrg = vi.fn(async () => me)
 vi.mock('../lib/auth', () => ({ useAuth: () => ({ me, logout: vi.fn(), switchOrg, createOrg: vi.fn() }), CUSTOMER_ROLES: ['owner'], homeFor: () => '/app' }))
-vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ data: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } })))
+const BILLING = { plan: { code: 'small', name: 'Small' }, subscription_status: 'active', renews_at: '2026-12-31T00:00:00Z', limits: { apps: 4, ram_mb: 4096 }, usage: { apps: 3, ram_mb: 2048 } }
+vi.stubGlobal('fetch', vi.fn(async (url: RequestInfo | URL) => new Response(JSON.stringify({ data: String(url).includes('/app/billing') ? BILLING : [] }), { status: 200, headers: { 'Content-Type': 'application/json' } })))
 
 const { panelClient, SessionBridge } = await import('../lib/panelClient')
 const { PanelLayout } = await import('../pages/app/PanelLayout')
@@ -35,9 +36,14 @@ describe('CloudPanel on the shared WorkSuite shell', () => {
     expect(screen.getByText('CLOUDPANEL')).toBeInTheDocument() // product tag on the console bar
     expect(screen.getByText('Console')).toBeInTheDocument() // customer portal badge
     expect(screen.getByRole('link', { name: /Domains & DNS/ })).toHaveAttribute('aria-current', 'page')
-    // The other sections are rail entries; Billing is in Account's menu and the plan box links to it.
+    // The other sections are rail entries; Settings is pinned to the foot of the rail and opens the account page.
     for (const r of ['Dashboard', 'Manage', 'Operate', 'Account']) expect(screen.getByRole('link', { name: r })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: /Upgrade plan/ })).toHaveAttribute('href', '/app/billing')
+    expect(screen.getAllByRole('link', { name: 'Settings' })[0]).toHaveAttribute('href', '/app/account')
+    // WorkSuite UI 0.3.0 billing card from GET /app/billing: plan, badge, usage and Manage plan → /app/billing.
+    expect(await screen.findByText('Small')).toBeInTheDocument()
+    expect(screen.getByText('Monthly')).toBeInTheDocument()
+    expect(screen.getByText('3 of 4 apps')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Manage plan' })).toHaveAttribute('href', '/app/billing')
     // No admin pages in the portal.
     expect(document.querySelector('a[href^="/admin"]')).toBeNull()
   })
@@ -46,6 +52,7 @@ describe('CloudPanel on the shared WorkSuite shell', () => {
     at('/admin/applications/42', <AdminLayout />)
     expect(await screen.findByText('page body')).toBeInTheDocument()
     expect(screen.getByText('Admin')).toBeInTheDocument() // staff console badge
+    expect(screen.queryByRole('link', { name: 'Manage plan' })).toBeNull() // staff console: no billing card
     for (const h of ['Dashboard', 'Deploy', 'Resources', 'Hosting', 'Security', 'Operations', 'Finance', 'Customers', 'Settings']) expect(screen.getAllByText(h).length).toBeGreaterThan(0)
     expect(screen.getByRole('link', { name: 'Applications' })).toHaveAttribute('aria-current', 'page')
   })

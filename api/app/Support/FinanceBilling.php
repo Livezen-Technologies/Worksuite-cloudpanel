@@ -22,7 +22,12 @@ class FinanceBilling
 {
     public static function mode(): string
     {
-        return (string) config('wsfinance.mode', 'off');
+        // Commerce rule: without CLOUDPANEL_LEGACY_BILLING the panel never bills itself, whatever FINANCE_BILLING says.
+        if (! LegacyBilling::on()) {
+            return 'on';
+        }
+
+        return (string) config('wsfinance.mode', 'on');
     }
 
     public static function off(): bool

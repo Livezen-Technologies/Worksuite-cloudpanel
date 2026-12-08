@@ -15,30 +15,8 @@ return [
     'pdf_ttl_minutes' => 30,
     'hours_per_month' => 730,
 
-    'stripe' => [
-        'secret' => env('STRIPE_SECRET'),
-        'webhook_secret' => env('STRIPE_WEBHOOK_SECRET'),
-        'webhook_tolerance' => 300,
-        // Stripe Price ids per plan code (recurring, monthly).
-        'prices' => [
-            'small' => env('STRIPE_PRICE_SMALL'),
-            'standard' => env('STRIPE_PRICE_STANDARD'),
-            'pro' => env('STRIPE_PRICE_PRO'),
-        ],
-        'return_url' => env('STRIPE_RETURN_URL', env('PANEL_URL', 'http://localhost').'/app/billing'),
-    ],
-
-    'paypal' => [
-        'client_id' => env('PAYPAL_CLIENT_ID'),
-        'secret' => env('PAYPAL_SECRET'),
-        'webhook_id' => env('PAYPAL_WEBHOOK_ID'),
-        'mode' => env('PAYPAL_MODE', 'sandbox'),   // sandbox|live
-        // PayPal billing plan ids (P-...) per plan code, monthly.
-        'plans' => [
-            'small' => env('PAYPAL_PLAN_SMALL'),
-            'standard' => env('PAYPAL_PLAN_STANDARD'),
-            'pro' => env('PAYPAL_PLAN_PRO'),
-        ],
-        'return_url' => env('PAYPAL_RETURN_URL', env('PANEL_URL', 'http://localhost').'/app/billing'),
-    ],
+    // Commerce rule (2026-12-08): plans are Store products (app code `cloudpanel`) and WorkSuite Finance takes every
+    // payment. CloudPanel's own Stripe/PayPal billing only runs with CLOUDPANEL_LEGACY_BILLING=true (default off); its
+    // provider settings live in config/legacy_billing.php and are empty unless that switch is on.
+    'legacy' => filter_var(env('CLOUDPANEL_LEGACY_BILLING', false), FILTER_VALIDATE_BOOL),
 ];

@@ -7,7 +7,8 @@ use App\Drivers\PayPalPaymentGateway;
 use App\Drivers\StripePaymentGateway;
 use App\Exceptions\ApiException;
 use App\Models\Organization;
-use App\Support\FinanceBilling;
+use AppSupportFinanceBilling;
+use AppSupportegacybilling;
 
 /**
  * Which payment providers customers may choose, and the gateway for each organisation.
@@ -22,11 +23,11 @@ class Payments
     public function available(): array
     {
         // C9: once WorkSuite Finance bills, no provider of the panel's own is offered (Stripe off).
-        if (FinanceBilling::on()) {
+        if (FinanceBilling::on() || ! LegacyBilling::on()) {
             return ['finance'];
         }
         $names = [app(PaymentGateway::class)->name()];
-        if (config('billing.stripe.secret')) {
+        if (config('legacy_billing.stripe.secret')) {
             $names[] = 'stripe';
         }
         $pp = PayPalPaymentGateway::config();
@@ -44,8 +45,12 @@ class Payments
             return $default;
         }
 
+        if (! LegacyBilling::on()) {
+            throw ApiException::validation(['provider' => ['Payments are handled by WorkSuite Finance.']]);
+        }
+
         return match ($name) {
-            'stripe' => new StripePaymentGateway(config('billing.stripe')),
+            'stripe' => new StripePaymentGateway(config('legacy_billing.stripe')),
             'paypal' => new PayPalPaymentGateway(PayPalPaymentGateway::config()),
             default => throw ApiException::validation(['provider' => ['That payment provider is not available.']]),
         };

@@ -9,12 +9,56 @@ Dates are the dates the work landed on `main`.
 
 ## [Unreleased]
 
+### Added
+- Required `security` gate check: API security tests (`api/tests/Security/`) and web sign-in tests
+  (`web/src/security/`): auth, authorization, injection and API hardening.
+- Commerce rule: hosting plans (small/standard/pro) are Store products in Cloud Admin (provisioning module
+  `worksuite_app`, settings `{app: "cloudpanel", plan: "<code>"}`); WorkSuite Finance takes every payment.
+  New Store provisioning hook `POST /api/v1/service/plans` (Bearer `CLOUDPANEL_STORE_API_TOKEN`, at least 32
+  characters, constant-time) with `activate|renew|suspend|unsuspend|cancel`, idempotent per (ref, action, period_end);
+  entitlements in the new `store_entitlements` table (entitlement only, never money). Customer Billing tab shows the
+  plan and usage and links "Manage plan" to Account › Store and invoices to WorkSuite Finance.
+
+### Changed
+- `FINANCE_BILLING` defaults to `on`, and is always `on` unless `CLOUDPANEL_LEGACY_BILLING=true` (default off).
+  Customer plan change and cancel answer 409 `plan_in_store` with the Store link.
+- Hourly metering stays as usage counters only; how usage is billed is an owner decision (Finance usage API not built).
+
+### Deprecated
+- CloudPanel's own invoicing and the Stripe/PayPal gateways: only with `CLOUDPANEL_LEGACY_BILLING=true`; otherwise no
+  gateway is built and `POST /api/v1/webhooks/stripe` and `/webhooks/paypal` answer 404.
+
+### Removed
+- Stripe/PayPal settings from `config/billing.php` (now `config/legacy_billing.php`, empty unless the legacy switch is
+  on); no provider keys in `.env.example`.
+
 ### Fixed
 - **Enterprise: "Address and TLS" froze at "TLS issuing" on deployments waiting for their set-up wizard.** A deployment
   reaches `awaiting_setup` as soon as its containers run, often while the certificate is still being issued; from then
   on the sync only asked the app for its status and never looked at the address again, so the step (and the 75%
   progress bar in Cloud) stayed at "DNS verified, TLS issuing" after the certificate was out. Seen on livezen-trial and
   skyschool, 2026-12-07. The sync now re-checks the platform address (and a custom domain) while awaiting set-up too.
+
+### Security
+
+- **Launcher for customers from WorkSuite Account `me/apps`**, not the anonymous staff feed: new
+  `GET /api/v1/app/worksuite/apps` calls `https://account.worksuitecloud.com/api/v1/me/apps` server-side with the
+  session's OneAuth access token (the one already kept, encrypted, for directory look-ups) and maps `{mine, available}`
+  to the launcher's registry. Staff keep the staff feed. When `me/apps` answers `no_token`, `refused`, 401, 502 or nothing, the launcher shows the kit's "Applications could
+  not be loaded" state: no hard-coded tiles, never the staff feed.
+
+### Changed
+
+- **WorkSuite UI 0.3.0** (vendored release tarballs, tag commit `3a11de3`): the customer portal's plan box is now the
+  shell's billing card (`AppShell billing`), fed by the existing `GET /app/billing` (plan, subscription badge, RAM and
+  renewal line, app-slot usage, Manage plan → `/app/billing`); the staff console shows none. Settings is pinned to the
+  foot of the portal's rail (`/app/account`). `check-shell` now also requires the `@worksuite/react` AppShell.
+
+### Added
+
+- WorkSuite release standard: `release.config.json`, `tools/wsrel/wsrel.mjs`, `roadmap.yaml` → `docs/roadmap.md`,
+  `releases/`, `scripts/check-standards.mjs`, `INTRODUCTION.md`, and a test gate with Playwright + axe end-to-end tests
+  (mocked APIs; light, dark and RTL; phone, tablet and desktop).
 
 ## [1.75.0] — 2026-12-07
 
@@ -638,7 +682,7 @@ Dates are the dates the work landed on `main`.
   - Deployments switched before this fix can be listed with `php artisan enterprise:app-url-drift`.
     `--fix` aligns each worker with the web app and redeploys it.
 
-## [1.55.0] — unreleased
+## [1.55.0] — 2026-12-01
 
 ### Changed
 - **Sign-in pages on the unified WorkSuite auth kit** (F3 in worksuite-cloud `docs/UNIFIED-AUTH-AUDIT.md`; owner,
@@ -2254,5 +2298,6 @@ portal and customer panel.
 - Approvals for destructive and production actions, a verifiable audit log,
   recorded terminal sessions, passkeys and TOTP.
 
-[Unreleased]: https://github.com/Livezen-Technologies/Worksuite-cloudpanel/compare/fb6dab8...HEAD
+[Unreleased]: https://github.com/Livezen-Technologies/Worksuite-cloudpanel/compare/1.75.0...HEAD
+[1.75.0]: https://github.com/Livezen-Technologies/Worksuite-cloudpanel/compare/fb6dab8...1.75.0
 [1.0.0]: https://github.com/Livezen-Technologies/Worksuite-cloudpanel/releases/tag/v1.0.0

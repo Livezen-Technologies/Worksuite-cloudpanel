@@ -1,9 +1,8 @@
 import { useState } from 'react'
-import { Link, useLocation, useNavigate } from 'react-router'
-import { AppShell, Icons, type NavSection } from '@worksuite/react'
+import { useLocation, useNavigate } from 'react-router'
+import { AppShell, Icons, type NavItem, type NavSection } from '@worksuite/react'
 import { useOne } from '../../api/hooks'
 import { errorMessage } from '../../api/client'
-import { Meter } from '../../components/Card'
 import { ICONS } from '../../components/Icon'
 import { Modal } from '../../components/Overlay'
 import { PageBody } from '../../components/PageBody'
@@ -53,7 +52,10 @@ export const PANEL_NAV: NavSection[] = [{
   items: PANEL_SECTIONS.map((s) => ({
     id: s.id, label: s.label, icon: ICONS[s.icon] ?? Icons.LayoutGrid,
     children: s.items.map((i) => ({ id: i.to, label: i.label, href: i.to, icon: ICONS[i.icon ?? 'grid'] ?? Icons.LayoutGrid })),
-  })),
+  } as NavItem)).concat([
+    // WorkSuite UI 0.3.0: the item with id "settings" is pinned to the foot of the rail, above Help.
+    { id: 'settings', label: 'Settings', icon: Icons.Settings, href: '/app/account' },
+  ]),
 }]
 
 /** Longest matching page wins, so /app/apps/42 lights Apps; /app/new-site belongs to Host an app. */
@@ -72,18 +74,25 @@ export function usageOf(b: R | undefined, key: 'apps' | 'ram_mb' | 'storage_gb' 
   return { used, limit, pct: limit ? (used / limit) * 100 : 0 }
 }
 
-function PlanBox() {
-  const { item: b } = useOne<R>('/app/billing')
-  const apps = usageOf(b, 'apps'), ram = usageOf(b, 'ram_mb')
+/**
+ * The billing card (WorkSuite UI 0.3.0 AppShell `billing`) from the existing GET /app/billing summary: the plan, its
+ * subscription status, the renewal or end date, and app-slot usage against the plan limit. No data, no card.
+ */
+export function billingCard(b: R | undefined) {
   const plan = typeof b?.plan === 'string' ? b.plan : b?.plan?.name
-  return (
-    <div className="rounded-lg border border-border bg-surface-sunken p-3">
-      <div className="text-xs text-fg-muted">Plan · {plan ?? '—'}</div>
-      <div className="mt-1 text-sm font-semibold text-fg">{apps.used} of {apps.limit || '—'} apps · {(ram.used / 1024).toFixed(1)} / {(ram.limit / 1024).toFixed(0)} GB RAM</div>
-      <div className="mt-2.5"><Meter value={Math.max(apps.pct, ram.pct)} label="Plan usage" /></div>
-      <Link to="/app/billing" className="inline-flex min-h-11 items-center text-sm font-semibold text-link">Upgrade plan</Link>
-    </div>
-  )
+  if (!plan) return undefined
+  const status = String(b?.subscription_status ?? '')
+  const badge = ({ active: 'Monthly', trialing: 'Trial', past_due: 'Payment due', canceled: 'Canceled', unpaid: 'Payment due' } as Record<string, string>)[status]
+  const day = (iso?: string) => (iso ? new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) : undefined)
+  const apps = usageOf(b, 'apps'), ram = usageOf(b, 'ram_mb')
+  const detail = [
+    ram.limit ? `${(ram.used / 1024).toFixed(1)} / ${(ram.limit / 1024).toFixed(0)} GB RAM` : undefined,
+    b?.renews_at ? `renews ${day(b.renews_at)}` : b?.ends_at ? `ends ${day(b.ends_at)}` : undefined,
+  ].filter(Boolean).join(' · ')
+  return {
+    plan, badge, detail: detail || undefined, href: '/app/billing', ctaLabel: 'Manage plan',
+    usage: apps.limit ? { used: apps.used, total: apps.limit, text: `${apps.used} of ${apps.limit} apps` } : undefined,
+  }
 }
 
 /** Names a new organisation and moves the session into it. */
@@ -121,6 +130,7 @@ export function PanelLayout() {
   const { pathname } = useLocation()
   const navigate = useNavigate()
   const [newOrg, setNewOrg] = useState(false)
+  const { item: bill } = useOne<R>('/app/billing')
   return (
     <AppShell
       appName="CloudPanel"
@@ -141,7 +151,7 @@ export function PanelLayout() {
         { id: 'billing', label: 'Billing', href: '/app/billing', icon: Icons.CreditCard },
         { id: 'new-org', label: 'Create an organization', icon: Icons.Building2, onSelect: () => setNewOrg(true) },
       ]}
-      sidebarFooter={<PlanBox />}
+      billing={billingCard(bill)}
     >
       {/* Touch-sized controls in the customer portal, as before. */}
       <div className="panel-touch flex min-w-0 flex-col gap-6">

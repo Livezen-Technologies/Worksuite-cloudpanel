@@ -9,13 +9,15 @@
     "preview": "vite preview",
     "lint": "tsc --noEmit -p tsconfig.json && npm run check:shell",
     "test": "vitest run",
-    "check:shell": "node scripts/check-shell.mjs"
+    "check:shell": "node scripts/check-shell.mjs",
+    "test:e2e": "playwright test",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
     "@headlessui/react": "^2.2.10",
     "@simplewebauthn/browser": "13.2.2",
     "@tanstack/react-query": "^5.105.0",
-    "@worksuite/react": "file:vendor/worksuite-ui/worksuite-react-0.1.0.tgz",
+    "@worksuite/react": "file:vendor/worksuite-ui/worksuite-react-0.3.0.tgz",
     "@xterm/addon-fit": "0.10.0",
     "@xterm/xterm": "5.5.0",
     "qrcode-generator": "^1.4.4",
@@ -24,6 +26,8 @@
     "react-router": "^7.18.4"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.11.0",
+    "@playwright/test": "1.63.0",
     "@tailwindcss/vite": "^4.3.3",
     "@testing-library/dom": "^10.4.2",
     "@testing-library/jest-dom": "^7.0.1",
@@ -39,19 +43,20 @@
     "vitest": "^5.0.5"
   },
   "overrides": {
-    "@worksuite/app-launcher": "file:vendor/worksuite-ui/worksuite-app-launcher-0.1.0.tgz",
-    "@worksuite/app-shell": "file:vendor/worksuite-ui/worksuite-app-shell-0.1.0.tgz",
-    "@worksuite/auth-ui": "file:vendor/worksuite-ui/worksuite-auth-ui-0.1.0.tgz",
-    "@worksuite/dashboard-engine": "file:vendor/worksuite-ui/worksuite-dashboard-engine-0.1.0.tgz",
-    "@worksuite/design-tokens": "file:vendor/worksuite-ui/worksuite-design-tokens-0.1.0.tgz",
-    "@worksuite/form-builder": "file:vendor/worksuite-ui/worksuite-form-builder-0.1.0.tgz",
-    "@worksuite/icons": "file:vendor/worksuite-ui/worksuite-icons-0.1.0.tgz",
-    "@worksuite/localization": "file:vendor/worksuite-ui/worksuite-localization-0.1.0.tgz",
-    "@worksuite/notification-center": "file:vendor/worksuite-ui/worksuite-notification-center-0.1.0.tgz",
-    "@worksuite/shared-sdk": "file:vendor/worksuite-ui/worksuite-shared-sdk-0.1.0.tgz",
-    "@worksuite/table-builder": "file:vendor/worksuite-ui/worksuite-table-builder-0.1.0.tgz",
-    "@worksuite/theme-manager": "file:vendor/worksuite-ui/worksuite-theme-manager-0.1.0.tgz",
-    "@worksuite/ui-components": "file:vendor/worksuite-ui/worksuite-ui-components-0.1.0.tgz",
-    "@worksuite/wizard-builder": "file:vendor/worksuite-ui/worksuite-wizard-builder-0.1.0.tgz"
+    "@worksuite/app-launcher": "file:vendor/worksuite-ui/worksuite-app-launcher-0.3.0.tgz",
+    "@worksuite/app-shell": "file:vendor/worksuite-ui/worksuite-app-shell-0.3.0.tgz",
+    "@worksuite/auth-ui": "file:vendor/worksuite-ui/worksuite-auth-ui-0.3.0.tgz",
+    "@worksuite/dashboard-engine": "file:vendor/worksuite-ui/worksuite-dashboard-engine-0.3.0.tgz",
+    "@worksuite/design-tokens": "file:vendor/worksuite-ui/worksuite-design-tokens-0.3.0.tgz",
+    "@worksuite/form-builder": "file:vendor/worksuite-ui/worksuite-form-builder-0.3.0.tgz",
+    "@worksuite/icons": "file:vendor/worksuite-ui/worksuite-icons-0.3.0.tgz",
+    "@worksuite/localization": "file:vendor/worksuite-ui/worksuite-localization-0.3.0.tgz",
+    "@worksuite/notification-center": "file:vendor/worksuite-ui/worksuite-notification-center-0.3.0.tgz",
+    "@worksuite/release-center": "file:vendor/worksuite-ui/worksuite-release-center-0.3.0.tgz",
+    "@worksuite/shared-sdk": "file:vendor/worksuite-ui/worksuite-shared-sdk-0.3.0.tgz",
+    "@worksuite/table-builder": "file:vendor/worksuite-ui/worksuite-table-builder-0.3.0.tgz",
+    "@worksuite/theme-manager": "file:vendor/worksuite-ui/worksuite-theme-manager-0.3.0.tgz",
+    "@worksuite/ui-components": "file:vendor/worksuite-ui/worksuite-ui-components-0.3.0.tgz",
+    "@worksuite/wizard-builder": "file:vendor/worksuite-ui/worksuite-wizard-builder-0.3.0.tgz"
   }
 }
