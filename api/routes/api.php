@@ -62,8 +62,11 @@ Route::match(['get', 'post'], 'shares/{token}', [\App\Http\Controllers\ShareCont
 Route::get('file-downloads/{id}', [\App\Http\Controllers\SignedFileController::class, 'fileDownload'])->middleware('signed')->name('files.transfer');
 Route::get('invoices/{id}/pdf', [\App\Http\Controllers\SignedFileController::class, 'invoicePdf'])->middleware('signed')->name('invoice.pdf');
 Route::get('status', [Admin\StatusPageController::class, 'public'])->middleware('throttle:api')->name('status.public');
-Route::post('webhooks/stripe', [\App\Http\Controllers\StripeWebhookController::class, 'handle'])->middleware('throttle:api')->name('webhooks.stripe');
-Route::post('webhooks/paypal', [\App\Http\Controllers\PayPalWebhookController::class, 'handle'])->middleware('throttle:api')->name('webhooks.paypal');
+// Legacy (CLOUDPANEL_LEGACY_BILLING, default off): 404 unless the panel's own Stripe/PayPal billing is switched on.
+Route::post('webhooks/stripe', [\App\Http\Controllers\StripeWebhookController::class, 'handle'])->middleware(['throttle:api', 'legacy.billing'])->name('webhooks.stripe');
+Route::post('webhooks/paypal', [\App\Http\Controllers\PayPalWebhookController::class, 'handle'])->middleware(['throttle:api', 'legacy.billing'])->name('webhooks.paypal');
+// Commerce rule: Cloud Admin's Store provisioning hook (Bearer CLOUDPANEL_STORE_API_TOKEN) sets the plan entitlement.
+Route::post('service/plans', [\App\Http\Controllers\StoreServicePlanController::class, 'handle'])->middleware('throttle:api')->name('store.service-plans');
 // C9: WorkSuite Finance's signed events (X-WS-Signature). 404 while FINANCE_BILLING=off.
 Route::post('webhooks/finance', [\App\Http\Controllers\FinanceEventController::class, 'handle'])->middleware('throttle:api')->name('webhooks.finance');
 

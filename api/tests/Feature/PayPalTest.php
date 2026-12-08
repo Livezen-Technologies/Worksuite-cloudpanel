@@ -20,12 +20,12 @@ class PayPalTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        config(['platform.drivers.payments' => 'paypal', 'billing.paypal' => [
+        config(['platform.drivers.payments' => 'paypal', 'legacy_billing.paypal' => [
             'client_id' => 'cid', 'secret' => 'sec', 'webhook_id' => 'WH-1', 'mode' => 'sandbox', 'return_url' => 'https://panel.test/app/billing',
             'plans' => ['small' => 'P-SMALL', 'standard' => 'P-STANDARD', 'pro' => 'P-PRO'],
         ]]);
         $this->app->forgetInstance(PaymentGateway::class);
-        $this->app->singleton(PaymentGateway::class, fn () => new PayPalPaymentGateway(config('billing.paypal')));
+        $this->app->singleton(PaymentGateway::class, fn () => new PayPalPaymentGateway(config('legacy_billing.paypal')));
         Http::fake(function (Request $r) {
             $path = parse_url($r->url(), PHP_URL_PATH);
 
@@ -121,7 +121,7 @@ class PayPalTest extends TestCase
     public function test_credentials_fall_back_to_service_settings(): void
     {
         [, $org] = $this->org();
-        config(['billing.paypal.client_id' => null, 'billing.paypal.secret' => null, 'billing.paypal.webhook_id' => null]);
+        config(['legacy_billing.paypal.client_id' => null, 'legacy_billing.paypal.secret' => null, 'legacy_billing.paypal.webhook_id' => null]);
         app(Tenant::class)->as($org->id, fn () => \App\Models\Integration::create(['name' => 'PayPal', 'provider' => 'paypal', 'config' => ['client_id' => 'ui-cid', 'webhook_id' => 'WH-UI', 'mode' => 'live'], 'credentials' => ['client_secret' => 'ui-sec']]));
         $cfg = PayPalPaymentGateway::config();
         $this->assertSame(['ui-cid', 'ui-sec', 'WH-UI', 'live'], [$cfg['client_id'], $cfg['secret'], $cfg['webhook_id'], $cfg['mode']]);

@@ -40,5 +40,9 @@
         <!-- Pinned so a developer .env (copied from .env.example) cannot change what the tests expect. -->
         <env name="TERMINAL_WS_URL" value="/relay/terminal" force="true"/>
         <env name="RELAY_PREFLIGHT" value="false" force="true"/>
+        <!-- The legacy billing suites (Stripe, PayPal, invoices, C9 cut-over) run with the panel's own billing on;
+             tests/Feature/StoreCommerceTest.php switches it off to check the commerce-rule defaults. -->
+        <env name="CLOUDPANEL_LEGACY_BILLING" value="true" force="true"/>
+        <env name="FINANCE_BILLING" value="off" force="true"/>
     </php>
 </phpunit>

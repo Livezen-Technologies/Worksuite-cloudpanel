@@ -81,6 +81,22 @@ describe('billing', () => {
     await waitFor(() => expect(assign).toHaveBeenCalledWith('https://billing.stripe.com/p/session/x'))
     expect(calls.some((c) => c.url.includes('/app/billing/portal') && c.method === 'POST')).toBe(true)
   })
+
+  it('commerce rule: links to the Store and Finance, no prices, no card or provider controls', async () => {
+    routes([
+      [/\/app\/billing\/plans/, () => [200, { data: [] }]],
+      [/\/app\/billing\/invoices/, () => [200, page([])]],
+      [/\/app\/billing/, () => [200, { data: { plan: { code: 'standard', name: 'Standard', price_cents: 1500, currency: 'EUR' }, limits: { apps: 5, ram_mb: 4096, storage_gb: 50 }, usage: {}, subscription_status: 'active',
+        payment_provider: 'finance', payment_providers: [{ id: 'finance', label: 'WorkSuite Finance' }],
+        commerce: { mode: 'store', store_url: 'https://account.example.test/account/store?app=cloudpanel', invoices_url: 'https://finance.example.test/finance', entitlement: { plan: 'standard', status: 'active', period_end: '2027-01-01T00:00:00Z' }, usage_billing: 'owner_decision' } } }]],
+    ])
+    wrap(<Billing />)
+    const manage = await screen.findAllByRole('link', { name: 'Manage plan' })
+    expect(manage[0].getAttribute('href')).toBe('https://account.example.test/account/store?app=cloudpanel')
+    expect(screen.getByRole('link', { name: 'Invoices and payments' }).getAttribute('href')).toBe('https://finance.example.test/finance')
+    expect(screen.queryByText(/€|EUR|\/ month/)).toBeNull()
+    expect(screen.queryByRole('button', { name: /Stripe|PayPal|Upgrade|Compare plans|Cancel subscription/ })).toBeNull()
+  })
 })
 
 describe('backup policy form', () => {

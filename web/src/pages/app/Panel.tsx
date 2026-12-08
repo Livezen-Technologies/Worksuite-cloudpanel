@@ -216,6 +216,57 @@ export function FinanceManagedNotice({ f }: { f: R }) {
   )
 }
 
+/**
+ * Commerce rule (2026-12-08): plans are Store products and WorkSuite Finance takes every payment. The Billing tab shows
+ * the plan entitlement and this month's usage (counts only, no prices) and links out: "Manage plan" → Account › Store,
+ * invoices and payments → WorkSuite Finance. No price tables, no card forms.
+ */
+export function StoreBilling({ b }: { b: R }) {
+  const c = (b.commerce ?? {}) as R
+  const ent = (c.entitlement ?? null) as R | null
+  const plan = (typeof b.plan === 'string' ? { name: b.plan } : b.plan ?? {}) as R
+  const safe = (u: unknown) => (typeof u === 'string' && u.startsWith('https://') ? u : undefined)
+  const storeUrl = safe(c.store_url)
+  const invoicesUrl = safe(c.invoices_url)
+  const bars = ([['Apps', 'apps', ''], ['RAM', 'ram_mb', 'GB'], ['Storage', 'storage_gb', 'GB'], ['Bandwidth', 'bandwidth_gb', 'GB']] as const).map(([label, key, unit]) => {
+    const u = usageOf(b, key)
+    const f = (v: number) => (key === 'ram_mb' ? (v / 1024).toFixed(1) : String(Math.round(v * 10) / 10))
+    return { label, text: `${f(u.used)} of ${f(u.limit)}${unit ? ' ' + unit : ''}`, pct: u.pct }
+  })
+  const status = String(ent?.status ?? b.subscription_status ?? 'active')
+  return (
+    <>
+      <PageHeader title="Billing" subtitle="Your plan and this month’s usage" />
+      <div role="status" className="mb-4 rounded-lg border border-line p-3 text-sm flex flex-wrap items-center gap-3">
+        <Badge tone="b">WorkSuite Store</Badge>
+        <span className="flex-1 min-w-[220px]">Plans are bought and changed in the WorkSuite Store. Invoices and payments are in WorkSuite Finance.</span>
+        {storeUrl && <a className="btn btn-sm btn-primary no-underline" href={storeUrl} target="_blank" rel="noreferrer">Manage plan</a>}
+        {invoicesUrl && <a className="btn btn-sm no-underline" href={invoicesUrl} target="_blank" rel="noreferrer">Invoices and payments</a>}
+      </div>
+      <div className="grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(280px,1fr))]">
+        <Card>
+          <div className="text-[13px] text-muted">Current plan</div>
+          <div className="text-xl font-bold mt-1.5">{plan.name ?? ent?.plan ?? '—'}</div>
+          <div className="text-sm text-muted mt-1">{b.limits ? `${num(b.limits.apps)} apps · ${num(b.limits.ram_mb) / 1024} GB RAM · ${num(b.limits.storage_gb)} GB storage` : ''}</div>
+          <div className="flex items-center gap-2 mt-3 text-sm"><StatusBadge status={status} />{ent?.period_end ? <span className="text-muted">{status === 'canceled' ? 'ends' : 'renews'} {new Date(String(ent.period_end)).toLocaleDateString()}</span> : null}</div>
+          {storeUrl && <a className="btn btn-primary no-underline mt-4" href={storeUrl} target="_blank" rel="noreferrer">Manage plan</a>}
+        </Card>
+        <Card>
+          <div className="text-[13px] text-muted">Usage this month</div>
+          <div className="flex flex-col gap-3 mt-3">
+            {bars.map((x) => (
+              <div key={x.label}>
+                <div className="flex justify-between text-[13px] mb-1"><span>{x.label}</span><span className={x.pct > 90 ? 'font-semibold text-danger' : 'text-muted'}>{x.text}{x.pct > 90 ? ' · almost full' : ''}</span></div>
+                <Meter value={x.pct} label={`${x.label} usage`} color={x.pct > 90 ? 'var(--r-fg)' : 'var(--accent)'} />
+              </div>
+            ))}
+          </div>
+        </Card>
+      </div>
+    </>
+  )
+}
+
 export function Billing() {
   const { item: b, isLoading } = useOne<R>('/app/billing')
   const plans = useOne<R[] | R>('/app/billing/plans')
@@ -233,6 +284,7 @@ export function Billing() {
     } catch (e) { toast.error(e, 'Could not open the payment portal') } finally { setPortalBusy(false) }
   }
   if (isLoading) return <Loading label="Loading…" />
+  if (b?.commerce?.mode === 'store') return <StoreBilling b={b} />
   const plan = (typeof b?.plan === 'string' ? { name: b.plan } : b?.plan ?? {}) as R
   const planList = (Array.isArray(plans.item) ? plans.item : (plans.item as R | undefined)?.plans ?? []) as R[]
   const bars = ([['Apps', 'apps', ''], ['RAM', 'ram_mb', 'GB'], ['Storage', 'storage_gb', 'GB'], ['Bandwidth', 'bandwidth_gb', 'GB']] as const).map(([label, key, unit]) => {

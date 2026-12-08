@@ -28,6 +28,7 @@ class BillingController extends Controller
 
     public function changePlan(Request $request)
     {
+        self::assertLegacy();
         $data = $request->validate(['plan' => 'required|exists:plans,code']);
         // C9: with FINANCE_BILLING=on the plan is bought in WorkSuite Finance; it switches here when Finance says so.
         if (\App\Support\FinanceBilling::on()) {
@@ -40,6 +41,14 @@ class BillingController extends Controller
         $this->billing->changePlan($data['plan']);
 
         return $this->data($this->billing->summary());
+    }
+
+    /** Commerce rule: plans are bought, changed and cancelled in Account › Store unless CLOUDPANEL_LEGACY_BILLING=true. */
+    private static function assertLegacy(): void
+    {
+        if (! \App\Support\LegacyBilling::on()) {
+            throw new \App\Exceptions\ApiException('plan_in_store', 'Plans are managed in the WorkSuite Store.', 409, [], ['store_url' => (string) config('store.store_url')]);
+        }
     }
 
     public function invoices(Request $request)
@@ -82,6 +91,7 @@ class BillingController extends Controller
 
     public function cancel(Request $request)
     {
+        self::assertLegacy();
         $data = $request->validate(['reason' => 'nullable|string|max:500']);
 
         return $this->data($this->billing->cancel(Tenant::current(), $data['reason'] ?? null));

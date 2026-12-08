@@ -9,9 +9,10 @@
  * exactly as before. The panel caches its config: run `php artisan config:cache` after a change.
  */
 return [
-    // off (default, today's behaviour) | shadow (CloudPanel still bills; usage goes to a TEST-mode
+    // Commerce rule (2026-12-08): `on` is the default and the only mode without CLOUDPANEL_LEGACY_BILLING=true.
+    // off (legacy: CloudPanel bills itself) | shadow (CloudPanel still bills; usage goes to a TEST-mode
     // Finance under shadow event ids, events are recorded but not applied) | on (Finance bills).
-    'mode' => in_array($m = strtolower((string) env('FINANCE_BILLING', 'off')), ['off', 'shadow', 'on'], true) ? $m : 'off',
+    'mode' => in_array($m = strtolower((string) env('FINANCE_BILLING', 'on')), ['off', 'shadow', 'on'], true) ? $m : 'on',
 
     // The URL that stands for Finance's /v1: direct https://finance.worksuitecloud.com/v1, or
     // through the API Manager https://api.worksuitecloud.com/v1/finance (it rewrites to /v1).

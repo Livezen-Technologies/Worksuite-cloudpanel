@@ -47,6 +47,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'admin.network' => \App\Http\Middleware\AdminNetwork::class,
             'project.role' => \App\Http\Middleware\ProjectRole::class,
             'finance.billing' => \App\Http\Middleware\FinanceBillingGuard::class,
+            'legacy.billing' => \App\Http\Middleware\LegacyBillingOnly::class,
         ]);
         $middleware->redirectGuestsTo(fn () => null);
         $middleware->trimStrings(except: ['yaml', 'source.compose', 'compose_yaml', 'password', 'value']);

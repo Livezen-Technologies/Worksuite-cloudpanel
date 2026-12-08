@@ -14,7 +14,7 @@ class PaymentProviderChoiceTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        config(['billing.stripe.secret' => 'sk_test_x', 'billing.paypal' => [
+        config(['legacy_billing.stripe.secret' => 'sk_test_x', 'legacy_billing.paypal' => [
             'client_id' => 'cid', 'secret' => 'sec', 'webhook_id' => 'WH-1', 'mode' => 'sandbox', 'return_url' => 'https://panel.test/app/billing',
             'plans' => ['small' => 'P-SMALL', 'standard' => 'P-STANDARD', 'pro' => 'P-PRO'],
         ]]);
@@ -61,7 +61,7 @@ class PaymentProviderChoiceTest extends TestCase
     {
         [, $org, $token] = $this->org();
         Organization::find($org->id)->forceFill(['payment_provider' => 'paypal'])->save();
-        config(['billing.paypal.client_id' => null, 'billing.paypal.secret' => null]);
+        config(['legacy_billing.paypal.client_id' => null, 'legacy_billing.paypal.secret' => null]);
         $this->assertSame('fake', $this->api($token)->getJson('/api/v1/app/billing')->json('data.payment_provider'));
     }
 }

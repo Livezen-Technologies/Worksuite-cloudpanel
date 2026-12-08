@@ -47,7 +47,7 @@ class AppServiceProvider extends ServiceProvider
         $this->app->singleton(CertificateIssuer::class, fn ($app) => config('platform.drivers.certificates') === 'traefik' ? $app->make(\App\Drivers\TraefikCertificateIssuer::class) : new FakeCertificateIssuer);
         $this->app->singleton(ImageScanner::class, FakeImageScanner::class);
         // C9: with FINANCE_BILLING=on WorkSuite Finance takes every payment; the panel's own drivers are off.
-        $this->app->singleton(PaymentGateway::class, fn () => config('wsfinance.mode') === 'on' ? new \App\Drivers\FinanceManagedPaymentGateway : match (config('platform.drivers.payments')) { 'stripe' => new \App\Drivers\StripePaymentGateway(config('billing.stripe')), 'paypal' => new \App\Drivers\PayPalPaymentGateway(\App\Drivers\PayPalPaymentGateway::config()), default => new FakePaymentGateway });
+        $this->app->singleton(PaymentGateway::class, fn () => \App\Support\FinanceBilling::on() || ! \App\Support\LegacyBilling::on() ? new \App\Drivers\FinanceManagedPaymentGateway : match (config('platform.drivers.payments')) { 'stripe' => new \App\Drivers\StripePaymentGateway(config('legacy_billing.stripe')), 'paypal' => new \App\Drivers\PayPalPaymentGateway(\App\Drivers\PayPalPaymentGateway::config()), default => new FakePaymentGateway });
         $this->app->singleton(\App\Contracts\ChatModel::class, fn () => config('platform.ai.driver') === 'fake'
             ? new \App\Drivers\FakeChatModel
             : new \App\Drivers\AnthropicChatModel((string) config('platform.ai.api_key'), (string) config('platform.ai.model'), (string) config('platform.ai.effort')));

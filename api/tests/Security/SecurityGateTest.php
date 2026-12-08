@@ -31,6 +31,7 @@ class SecurityGateTest extends TestCase
         'hooks.maintenance-notice', 'hooks.livezen-check', 'hooks.scheduled-job', 'status.public',
         'backup.download', 'files.share-public', 'files.transfer', 'invoice.pdf',  // signed URLs / share tokens
         'webhooks.stripe', 'webhooks.paypal', 'webhooks.finance',                // provider signatures
+        'store.service-plans',                                                   // Store hook: Bearer token, constant-time
         'agent.install', 'agent.download', 'agent.backup-export', 'agent.file-transfer-put', 'agent.file-transfer-get', 'agent.ca', 'agent.enroll',
         'oauth.protected-resource', 'oauth.metadata', 'oauth.register', 'oauth.authorize', 'oauth.token', // MCP OAuth (PKCE)
     ];

@@ -20,10 +20,10 @@ class StripeTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        config(['platform.drivers.payments' => 'stripe', 'billing.stripe.secret' => 'sk_test_x', 'billing.stripe.webhook_secret' => 'whsec_test',
-            'billing.stripe.prices' => ['small' => 'price_small', 'standard' => 'price_standard', 'pro' => 'price_pro']]);
+        config(['platform.drivers.payments' => 'stripe', 'legacy_billing.stripe.secret' => 'sk_test_x', 'legacy_billing.stripe.webhook_secret' => 'whsec_test',
+            'legacy_billing.stripe.prices' => ['small' => 'price_small', 'standard' => 'price_standard', 'pro' => 'price_pro']]);
         $this->app->forgetInstance(PaymentGateway::class);
-        $this->app->singleton(PaymentGateway::class, fn () => new StripePaymentGateway(config('billing.stripe')));
+        $this->app->singleton(PaymentGateway::class, fn () => new StripePaymentGateway(config('legacy_billing.stripe')));
         $this->http = new class implements ClientInterface
         {
             public array $requests = [];
