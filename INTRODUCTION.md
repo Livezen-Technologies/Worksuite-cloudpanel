@@ -16,8 +16,12 @@ Read it first. This file only adds what is specific to this app.
   TBD (inventory) (`WSC_OIDC_CLIENT_ID`), panel bearer session (server-side token table); emergency admin path: TBD (inventory)
 - **Launcher:** managed in Cloud Admin; this app only displays it. Customers: per-person feed via
   `GET /api/v1/app/worksuite/apps` (WorkSuite Account me/apps with the stored OneAuth token, server-side); staff: the staff feed
-- **Plans and payments:** Store module TBD (inventory), Finance product `cloudpanel` (C9 cut-over behind
-  `FINANCE_BILLING`, default off), events: TBD (inventory); app-owned Stripe/PayPal providers still present (roadmap `COMMERCE-STORE-FINANCE`)
+- **Plans and payments (commerce rule):** plans small/standard/pro are Store products in Cloud Admin (module
+  `worksuite_app`, app code `cloudpanel`); checkout and every payment in WorkSuite Finance (product `cloudpanel`,
+  `FINANCE_BILLING` default `on`). Cloud Admin calls `POST /api/v1/service/plans` (Bearer `CLOUDPANEL_STORE_API_TOKEN`)
+  to activate/renew/suspend/unsuspend/cancel the plan entitlement (`store_entitlements`). Billing tab: "Manage plan" →
+  Account › Store, invoices → Finance. Metering = usage counters only (usage billing: owner decision). Old in-panel
+  invoicing + Stripe/PayPal only with `CLOUDPANEL_LEGACY_BILLING=true` (default off, deprecated)
 - **Version / changelog / roadmap:** `release.config.json`, `CHANGELOG.md`, `roadmap.yaml` → `docs/roadmap.md`
 - **Test gate:** `node tools/wsrel/wsrel.mjs gate` (checks: unit, integration, e2e, build, lint, typecheck, standards,
   deps_audit, secret_scan, security)

@@ -12,6 +12,25 @@ Dates are the dates the work landed on `main`.
 ### Added
 - Required `security` gate check: API security tests (`api/tests/Security/`) and web sign-in tests
   (`web/src/security/`): auth, authorization, injection and API hardening.
+- Commerce rule: hosting plans (small/standard/pro) are Store products in Cloud Admin (provisioning module
+  `worksuite_app`, settings `{app: "cloudpanel", plan: "<code>"}`); WorkSuite Finance takes every payment.
+  New Store provisioning hook `POST /api/v1/service/plans` (Bearer `CLOUDPANEL_STORE_API_TOKEN`, at least 32
+  characters, constant-time) with `activate|renew|suspend|unsuspend|cancel`, idempotent per (ref, action, period_end);
+  entitlements in the new `store_entitlements` table (entitlement only, never money). Customer Billing tab shows the
+  plan and usage and links "Manage plan" to Account › Store and invoices to WorkSuite Finance.
+
+### Changed
+- `FINANCE_BILLING` defaults to `on`, and is always `on` unless `CLOUDPANEL_LEGACY_BILLING=true` (default off).
+  Customer plan change and cancel answer 409 `plan_in_store` with the Store link.
+- Hourly metering stays as usage counters only; how usage is billed is an owner decision (Finance usage API not built).
+
+### Deprecated
+- CloudPanel's own invoicing and the Stripe/PayPal gateways: only with `CLOUDPANEL_LEGACY_BILLING=true`; otherwise no
+  gateway is built and `POST /api/v1/webhooks/stripe` and `/webhooks/paypal` answer 404.
+
+### Removed
+- Stripe/PayPal settings from `config/billing.php` (now `config/legacy_billing.php`, empty unless the legacy switch is
+  on); no provider keys in `.env.example`.
 
 ## [1.75.0] — 2026-12-06
 

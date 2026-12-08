@@ -20,5 +20,5 @@ items:
     area: Platform
     priority: P1
     target: unscheduled
-    status: planned
+    status: in_progress
     links: []
