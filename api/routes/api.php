@@ -89,6 +89,7 @@ Route::middleware(['auth:sanctum,gateway', 'tenant', 'admin.network', 'throttle:
         Route::get('nodes', [$ctl, 'nodes'])->name('nodes');
         $r = ['ref' => '[A-Za-z0-9_-]{1,64}', 'domain' => '[A-Za-z0-9.-]{1,253}', 'step' => '[a-z_]{1,40}'];
         Route::post('deployments/{ref}/resize', [$ctl, 'resize'])->where($r)->name('deployments.resize');
+        Route::post('deployments/{ref}/plan', [$ctl, 'plan'])->where($r)->name('deployments.plan');
         Route::get('deployments/{ref}/metrics', [$ctl, 'metrics'])->where($r)->name('deployments.metrics');
         Route::post('deployments/{ref}/domains', [$ctl, 'addDomain'])->where($r)->name('deployments.domains.store');
         Route::post('deployments/{ref}/domains/{domain}/verify', [$ctl, 'verifyDomain'])->where($r)->name('deployments.domains.verify');

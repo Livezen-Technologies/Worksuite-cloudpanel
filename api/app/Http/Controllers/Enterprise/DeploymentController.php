@@ -45,6 +45,9 @@ class DeploymentController extends Controller
                 'cpus' => $s['app_cpus'] + $s['worker_cpus'], 'ram_mb' => $s['app_ram_mb'] + $s['worker_ram_mb'] + $s['db_ram_mb'] + $s['redis_ram_mb'], 'disk_gb' => $s['disk_gb']])->values(),
             // 1.40.0: Cloud may send a package's explicit limits instead of a size key.
             'packages' => true, 'package_limits' => config('enterprise.package_limits'),
+            // 1.75.0: WorkSuite CMS hosting sites (kind cms) and their plans.
+            'kinds' => \App\Services\EnterpriseProvisioningService::KINDS,
+            'cms' => ['image' => config('enterprise.kinds.cms.image'), 'plans' => collect((array) config('enterprise.kinds.cms.plans'))->map(fn ($p, $code) => ['code' => $code] + $p)->values()],
         ]);
     }
 
@@ -63,8 +66,11 @@ class DeploymentController extends Controller
             'customer_name' => 'required|string|min:2|max:160',
             'slug' => ['required', 'string', self::SLUG],
             'version' => ['required', 'string', self::VERSION],
-            'size' => ['required_without:package', 'nullable', Rule::in(array_keys(config('enterprise.sizes')))],
+            'size' => ['required_without_all:package,plan', 'nullable', Rule::in(array_keys(config('enterprise.sizes')))],
             ...self::packageRules(),
+            // 1.75.0: kind cms = a WorkSuite CMS hosting site; its plan decides the store and the limits.
+            'kind' => ['nullable', Rule::in(\App\Services\EnterpriseProvisioningService::KINDS)],
+            ...self::planRules('required_if:kind,cms'),
             'callback_url' => 'nullable|url:https,http|max:500',
             'callback_secret' => 'nullable|string|min:32|max:200',
             'node_id' => 'nullable|uuid',
@@ -132,6 +138,29 @@ class DeploymentController extends Controller
      * 1.40.0: Cloud Admin's server packages. A package carries its own explicit limits (web, worker, database,
      * Redis, PHP-FPM children, disk); the old `size` keys keep working for existing deployments and older Cloud.
      */
+    /** A WorkSuite CMS hosting plan as Cloud sends it (the panel fills unsent limits from config enterprise.kinds.cms.plans). */
+    public static function planRules(string $presence = 'required'): array
+    {
+        return [
+            'plan' => [$presence, 'nullable', 'array'],
+            'plan.code' => ['required_with:plan', Rule::in(array_keys((array) config('enterprise.kinds.cms.plans')))],
+            'plan.label' => 'nullable|string|max:60',
+            'plan.ecommerce' => 'required_with:plan|boolean',
+            'plan.limits' => 'nullable|array',
+            'plan.limits.pages' => 'nullable|integer|min:0|max:1000000',
+            'plan.limits.products' => 'nullable|integer|min:0|max:1000000',
+            'plan.limits.storage_gb' => 'nullable|integer|min:0|max:4000',
+        ];
+    }
+
+    /** POST deployments/{ref}/plan: move a CMS site to another hosting plan (store on/off, limits, resize). */
+    public function plan(Request $request, string $id)
+    {
+        $data = $request->validate([...self::planRules(), ...self::packageRules()]);
+
+        return $this->data($this->svc->present($this->svc->plan($this->find($id), $data['plan'], $data['package'] ?? null)), 202);
+    }
+
     public static function packageRules(): array
     {
         $b = (array) config('enterprise.package_limits');

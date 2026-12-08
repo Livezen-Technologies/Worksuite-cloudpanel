@@ -254,15 +254,18 @@ class DeploymentProjectController extends Controller
     // ---------------------------------------------------------------- Settings (env + app settings)
 
     /** Keys the panel owns: shown, never editable here (APP_URL follows the primary domain). */
-    public static function reservedKeys(): array
+    public static function reservedKeys(?EnterpriseDeployment $dep = null): array
     {
-        return array_values(array_unique(array_merge(array_values((array) config('enterprise.env')), (array) config('enterprise.reserved_env'))));
+        // 1.75.0: a CMS site's own variables (app_baseURL, database_default_*) and its plan (WSCMS_*, set by POST …/plan) too.
+        $cms = $dep && ($dep->kind ?: 'server') === 'cms' ? array_merge(array_values((array) config('enterprise.kinds.cms.env')), (array) config('enterprise.kinds.cms.reserved_env'), array_keys((array) config('enterprise.kinds.cms.static_env'))) : [];
+
+        return array_values(array_unique(array_merge(array_values((array) config('enterprise.env')), (array) config('enterprise.reserved_env'), $cms)));
     }
 
     private function presentSettings(EnterpriseDeployment $dep): array
     {
         $apps = $this->apps($dep);
-        $reserved = self::reservedKeys();
+        $reserved = self::reservedKeys($dep);
         $tzKey = (string) config('enterprise.timezone_env');
         $vars = EnvVar::allTenants()->whereIn('application_id', collect($apps)->pluck('id'))->orderBy('key')->get();
         $roleOf = collect($apps)->mapWithKeys(fn ($a, $role) => [$a->id => $role]);
@@ -276,14 +279,14 @@ class DeploymentProjectController extends Controller
                 'read_only' => $v->secret || in_array($v->key, $reserved, true),
             ])->values(),
             'reserved_keys' => $reserved,
-            'app_url' => $webVar((string) config('enterprise.env.base_url'))?->value,
+            'app_url' => $webVar(EnterpriseProvisioningService::baseUrlKey($dep))?->value,
             'timezone' => $webVar($tzKey)?->value,
             'timezone_key' => $tzKey,
             'maintenance' => ['enabled' => $web ? $web->public_access === false : false, 'reason' => $web?->lock_reason, 'since' => $web?->locked_at, 'until' => $web?->maintenance_until,
                 'schedule' => $web ? app(\App\Services\MaintenanceScheduleService::class)->present($web) : null],
             'restart_policy' => ['value' => 'unless-stopped', 'editable' => false],
             'version' => $dep->version,
-            'image' => EnterpriseProvisioningService::image($dep->version),
+            'image' => EnterpriseProvisioningService::imageOf($dep),
             'status' => $dep->status,
             'danger_zone' => ['delete' => 'DELETE /api/v1/enterprise/deployments/'.$dep->id, 'purge' => 'POST /api/v1/enterprise/deployments/'.$dep->id.'/purge'],
         ];
@@ -316,7 +319,7 @@ class DeploymentProjectController extends Controller
 
         return $this->on($dep, function ($p) use ($request, $dep, $data) {
             $apps = $this->apps($dep);
-            $reserved = self::reservedKeys();
+            $reserved = self::reservedKeys($dep);
             $changes = collect($data['env'] ?? []);
             if (isset($data['timezone'])) {
                 $changes->push(['key' => (string) config('enterprise.timezone_env'), 'value' => $data['timezone'], 'application' => 'both', 'tz' => true]);

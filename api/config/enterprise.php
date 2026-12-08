@@ -139,6 +139,50 @@ return [
     'webhook_max_attempts' => 12,
     'webhook_backoff' => 30,
 
+    // 1.75.0: WorkSuite CMS hosting (owner 2026-12-07: "Add WorkSuite CMS as a product with three web hosting packages
+    // integrated into the WorkSuite Cloud panel"). A deployment of kind `cms` reuses this whole machine (project, node
+    // placement, managed MariaDB, the public app on <slug>.<domain> with DNS + TLS, the set-up wizard's configure,
+    // Domain & DNS, backups) with a lighter template: the worksuite-cms image (LHCP-deploys worksuite-cms Dockerfile),
+    // one web container, no worker, no Redis. Every key here overrides the server's for that kind only.
+    'kinds' => [
+        'cms' => [
+            'label' => 'WorkSuite CMS',
+            'image' => env('ENTERPRISE_CMS_IMAGE', 'worksuite-cms'),
+            'port' => 80,
+            'health_path' => '/api/health',
+            // The image's own ENTRYPOINT (docker/entrypoint.sh: key, writable, migrate) and CMD (Apache).
+            'app_cmd' => null,
+            'worker' => false,
+            'redis' => false,
+            // `wscms-exec` runs `php spark …` as www-data with the container's encryption key; stdin passes through.
+            'bootstrap_command' => 'wscms-exec cms:bootstrap --json',
+            'status_command' => 'wscms-exec cms:status --json',
+            'volumes' => ['writable' => '/var/www/html/writable', 'keys' => '/var/lib/wscms'],
+            'database' => ['engine' => 'mariadb', 'version' => '10.11', 'name' => 'wscms', 'user' => 'root', 'port' => 3306],
+            'env' => [
+                'base_url' => 'app_baseURL',
+                'db_host' => 'database_default_hostname',
+                'db_port' => 'database_default_port',
+                'db_name' => 'database_default_database',
+                'db_user' => 'database_default_username',
+                'db_password' => 'database_default_password',
+                'deployment_id' => 'WORKSUITE_ENTERPRISE_ID',
+            ],
+            'static_env' => ['database_default_DBDriver' => 'MySQLi', 'WSCMS_KEY_FILE' => '/var/lib/wscms/encryption-key', 'TZ' => 'UTC'],
+            'reserved_env' => ['encryption_key', 'WSCMS_PLAN', 'WSCMS_FEATURE_STORE', 'WSCMS_LIMIT_PAGES', 'WSCMS_LIMIT_PRODUCTS', 'WSCMS_LIMIT_STORAGE_MB'],
+            // The plans Cloud sells (Cloud's wscloud_cms_plans is the source; these are the fallback when a create
+            // carries only a plan code). PROPOSED limits, not confirmed by the owner yet.
+            'plans' => [
+                'basic' => ['label' => 'Basic', 'ecommerce' => false, 'pages' => 10, 'products' => 0, 'storage_gb' => 2,
+                    'app_cpus' => 0.5, 'app_ram_mb' => 512, 'db_ram_mb' => 512, 'fpm_max_children' => 4, 'disk_gb' => 10],
+                'pro' => ['label' => 'Pro', 'ecommerce' => true, 'pages' => 50, 'products' => 200, 'storage_gb' => 10,
+                    'app_cpus' => 1.0, 'app_ram_mb' => 768, 'db_ram_mb' => 512, 'fpm_max_children' => 8, 'disk_gb' => 20],
+                'ultimate' => ['label' => 'Ultimate', 'ecommerce' => true, 'pages' => 0, 'products' => 0, 'storage_gb' => 30,
+                    'app_cpus' => 1.0, 'app_ram_mb' => 1024, 'db_ram_mb' => 1024, 'fpm_max_children' => 12, 'disk_gb' => 40],
+            ],
+        ],
+    ],
+
     // Updates (EnterpriseUpdateService, `enterprise:updates` every minute): backup first, redeploy, roll back on failure.
     'updates' => [
         'backup_timeout_minutes' => (int) env('ENTERPRISE_UPDATE_BACKUP_TIMEOUT', 60),
