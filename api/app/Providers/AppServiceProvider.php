@@ -72,7 +72,7 @@ class AppServiceProvider extends ServiceProvider
             Limit::perMinute(600)->by('ip:'.$request->ip()),
         ]);
         RateLimiter::for('auth', fn (Request $request) => [
-            Limit::perMinute(10)->by('auth:'.$request->ip().'|'.strtolower((string) $request->input('email'))),
+            Limit::perMinute(10)->by('auth:'.$request->ip().'|'.strtolower(is_string($request->input('email')) ? $request->input('email') : '')),  // an array email was a 500
             Limit::perMinute(30)->by('auth-ip:'.$request->ip()),
         ]);
         RateLimiter::for('agent', fn (Request $request) => Limit::perMinute(240)->by('agent:'.substr(hash('sha256', (string) $request->bearerToken()), 0, 16).$request->ip()));

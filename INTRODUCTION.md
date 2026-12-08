@@ -20,7 +20,17 @@ Read it first. This file only adds what is specific to this app.
   `FINANCE_BILLING`, default off), events: TBD (inventory); app-owned Stripe/PayPal providers still present (roadmap `COMMERCE-STORE-FINANCE`)
 - **Version / changelog / roadmap:** `release.config.json`, `CHANGELOG.md`, `roadmap.yaml` → `docs/roadmap.md`
 - **Test gate:** `node tools/wsrel/wsrel.mjs gate` (checks: unit, integration, e2e, build, lint, typecheck, standards,
-  deps_audit, secret_scan)
+  deps_audit, secret_scan, security)
+- **Security tests** (`security` check, required; `node tools/wsrel/wsrel.mjs gate --only security`):
+  `api/tests/Security/` (PHPUnit, in-process, OneAuth faked): every route is authenticated (Sanctum, agent, partner,
+  relay secret, signed URL) or on the test's named PUBLIC allow-list, every user API route answers 401 without a
+  token, agent/partner/relay credentials, signed URLs, cross-tenant GET/PATCH/DELETE on servers, viewer role and
+  limited token abilities, logout revokes the token, forged tokens, password login rate limit and MFA, no account
+  enumeration, OneAuth state + nonce + PKCE S256, forged state, alg none / HS256 id_tokens, launcher start open
+  redirect, SQLi on search/filter/sort/paging/ids, XSS as JSON, CRLF, CORS, security headers, no stack traces, no
+  secrets in /me. `web/src/security/` (Vitest): `safeNext` open-redirect cases, token storage (expected-fail
+  SECURITY until the SSO branch lands). Public routes: see `PUBLIC` in `api/tests/Security/SecurityGateTest.php`
+  (auth endpoints under throttle:auth, signed webhooks/URLs, share and invite tokens, hooks, agent bootstrap, MCP OAuth).
 - **Run locally:** `cd web && npm ci && npm run dev` (API on :8000, see `e2e/README.md` for the full stack)
 - **Dev copy:** `https://cloudpanel.worksuitecloud.cc` (TBD (inventory): not confirmed)
 - **Deploy:** from `main`, with `scripts/release.sh` and the existing deploy pipeline, after a passed gate

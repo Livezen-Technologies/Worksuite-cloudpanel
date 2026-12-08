@@ -67,7 +67,8 @@
     "secret_scan": {
       "builtin": true,
       "required": true
-    }
+    },
+    "security": {"cmd": "cd api && composer install --no-interaction --no-progress -q && vendor/bin/phpunit --no-coverage tests/Security && cd ../web && npx vitest run src/security", "required": true, "description": "Security tests: API (PHPUnit api/tests/Security: route-table walk against a public allow-list, 401 walk, tenant isolation, roles, token abilities, logout, login rate limit + MFA, OneAuth PKCE/state/alg, SQLi, XSS, CRLF, CORS, headers, error leaks) and web (Vitest src/security: open redirect, token storage)."}
   },
   "environments": [
     "production"
