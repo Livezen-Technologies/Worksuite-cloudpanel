@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
 import { markSignedIn, markSignedOut } from './wscAuto'
 import { useQueryClient } from '@tanstack/react-query'
-import { api, onUnauthenticated, tokenStore } from '../api/client'
+import { api, cookieSessionHint, onUnauthenticated, tokenStore } from '../api/client'
 import type { Me, User } from '../api/types'
 import { unwrap } from './format'
 import { passkeyAssertion } from './passkeys'
@@ -27,11 +27,11 @@ export const homeFor = (me: Me | null) => (me && CUSTOMER_ROLES.includes(String(
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [me, setMe] = useState<Me | null>(null)
-  const [loading, setLoading] = useState(!!tokenStore.get())
+  const [loading, setLoading] = useState(!!tokenStore.get() || cookieSessionHint())
   const qc = useQueryClient()
 
   const refresh = useCallback(async () => {
-    if (!tokenStore.get()) { setMe(null); setLoading(false); return null }
+    if (!tokenStore.get() && !cookieSessionHint()) { setMe(null); setLoading(false); return null }
     try {
       const m = unwrap<Me>(await api.get('/me'))
       setMe(m); return m
@@ -42,8 +42,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => onUnauthenticated(() => { setMe(null); qc.clear() }), [qc])
 
   const accept = useCallback(async (res: unknown) => {
-    const r = unwrap<{ token: string; user: User }>(res)
-    tokenStore.set(r.token)
+    const r = unwrap<{ token?: string; session?: 'cookie'; user: User }>(res)
+    // Cookie mode (PANEL_SESSION_COOKIE=on): no token in the answer, the httpOnly cookie carries the session.
+    if (r.token) tokenStore.set(r.token); else tokenStore.clear()
     markSignedIn()
     return refresh()
   }, [refresh])

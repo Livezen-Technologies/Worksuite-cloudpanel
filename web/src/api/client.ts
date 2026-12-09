@@ -48,6 +48,11 @@ export function errorMessage(e: unknown): string {
   return 'Something went wrong.'
 }
 
+/**
+ * SSO-ONEAUTH (BFF). With the API's PANEL_SESSION_COOKIE=on, sign-in answers carry no token: the session lives in the
+ * httpOnly `panel_session` cookie and nothing here is stored. With it off (the default, today) the API still hands
+ * out a bearer token and it is kept as before. `panel_signed_in=1` is a non-secret hint cookie (cookie mode only).
+ */
 const TOKEN_KEY = 'dmp.token'
 let memToken: string | null = null
 export const tokenStore = {
@@ -58,6 +63,17 @@ export const tokenStore = {
   },
   set(t: string) { memToken = t; try { localStorage.setItem(TOKEN_KEY, t) } catch { /* ignore */ } },
   clear() { memToken = null; try { localStorage.removeItem(TOKEN_KEY) } catch { /* ignore */ } },
+}
+
+/** Cookie mode: the API set the `panel_signed_in` hint (the session itself is httpOnly and unreadable here). */
+export function cookieSessionHint(): boolean {
+  try { return typeof document !== 'undefined' && /(?:^|;\s*)panel_signed_in=1(?:;|$)/.test(document.cookie) } catch { return false }
+}
+
+/** Headers every panel API call sends: the bearer token when one is kept, and the CSRF marker the cookie mode needs. */
+export function authHeaders(): Record<string, string> {
+  const token = tokenStore.get()
+  return { 'X-Requested-With': 'XMLHttpRequest', ...(token ? { Authorization: `Bearer ${token}` } : {}) }
 }
 
 type UnauthListener = () => void
@@ -71,8 +87,7 @@ export function apiBase(): string {
 
 /** Downloads an authenticated file (e.g. a CSV export) and saves it under the server's filename. */
 export async function downloadFile(path: string, query?: Record<string, string | undefined>, fallbackName = 'download'): Promise<void> {
-  const token = tokenStore.get()
-  const res = await fetch(buildUrl(path, query as Record<string, string>), { headers: { Accept: 'text/csv, application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) } })
+  const res = await fetch(buildUrl(path, query as Record<string, string>), { credentials: 'same-origin', headers: { Accept: 'text/csv, application/json', ...authHeaders() } })
   if (!res.ok) {
     const body = await res.json().catch(() => ({})) as { error?: { message?: string } }
     throw new Error(body.error?.message ?? `Download failed (${res.status})`)
@@ -119,9 +134,7 @@ export async function parseError(res: Response): Promise<ApiError> {
 
 export async function request<T = unknown>(path: string, opts: RequestOptions = {}): Promise<T> {
   const method = opts.method ?? 'GET'
-  const headers: Record<string, string> = { Accept: 'application/json' }
-  const token = tokenStore.get()
-  if (token) headers.Authorization = `Bearer ${token}`
+  const headers: Record<string, string> = { Accept: 'application/json', ...authHeaders() }
   if (opts.body !== undefined) headers['Content-Type'] = 'application/json'
   if (method === 'POST') headers['Idempotency-Key'] = opts.idempotencyKey ?? newIdempotencyKey()
   let attempts = (opts.retries ?? (method === 'POST' ? 1 : 0)) + 1
@@ -129,7 +142,7 @@ export async function request<T = unknown>(path: string, opts: RequestOptions = 
   while (attempts-- > 0) {
     try {
       res = await fetch(buildUrl(path, opts.query), {
-        method, headers, signal: opts.signal,
+        method, headers, signal: opts.signal, credentials: 'same-origin',
         body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
       })
       break

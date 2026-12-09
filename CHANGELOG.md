@@ -9,6 +9,11 @@ Dates are the dates the work landed on `main`.
 
 ## [Unreleased]
 
+## [1.76.0] — 2026-12-09
+
+### Security
+- `react-router` 7.18.4 → 7.18.7 (GHSA-2rq8-3rm6-2w8f, GHSA-qhgm-jj2j-75wj; `deps_audit`).
+
 ### Added
 - Required `security` gate check: API security tests (`api/tests/Security/`) and web sign-in tests
   (`web/src/security/`): auth, authorization, injection and API hardening.
@@ -38,6 +43,18 @@ Dates are the dates the work landed on `main`.
   on the sync only asked the app for its status and never looked at the address again, so the step (and the 75%
   progress bar in Cloud) stayed at "DNS verified, TLS issuing" after the certificate was out. Seen on livezen-trial and
   skyschool, 2026-12-07. The sync now re-checks the platform address (and a custom domain) while awaiting set-up too.
+### Security
+
+- **SSO-ONEAUTH: session cookie instead of browser storage** (new switch `PANEL_SESSION_COOKIE`, default `off` =
+  unchanged). With `on`, sign-in answers no longer carry the panel token: it lives only in the httpOnly, Secure,
+  SameSite=Lax `panel_session` cookie, unsafe requests need `X-Requested-With` and a same-origin `Origin` (CSRF), and
+  the staff token during a support session waits in an httpOnly cookie instead of `sessionStorage`. Bearer headers keep
+  working for API tokens and MCP clients. See `docs/sso-oneauth.md`.
+- **One emergency path under `WSC_SSO_POLICY=oneauth_required`**: only the `WSC_SSO_BREAKGLASS` emails (empty = off)
+  keep password sign-in; platform staff never linked to OneAuth no longer do. Each break-glass sign-in is audited as
+  `auth.breakglass_used`. Customer accounts are unchanged (owner decision pending).
+
+## [1.75.0] — 2026-12-06
 
 ### Security
 

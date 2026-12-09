@@ -25,5 +25,7 @@ export default defineConfig({
     setupFiles: ['./src/test/setup.ts'],
     exclude: ['node_modules/**', 'e2e-ui/**'],
     css: false,
+    // Multi-step wizard tests take 2-5 s; on a shared, loaded gate box (load 15) 5 s timed out. Real hangs still fail.
+    testTimeout: 20_000,
   },
 })
