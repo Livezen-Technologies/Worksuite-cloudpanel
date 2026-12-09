@@ -9,6 +9,8 @@ Dates are the dates the work landed on `main`.
 
 ## [Unreleased]
 
+## [1.76.0] — 2026-12-09
+
 ### Added
 - Required `security` gate check: API security tests (`api/tests/Security/`) and web sign-in tests
   (`web/src/security/`): auth, authorization, injection and API hardening.
