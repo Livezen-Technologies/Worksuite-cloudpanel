@@ -11,6 +11,9 @@ Dates are the dates the work landed on `main`.
 
 ## [1.76.0] — 2026-12-09
 
+### Security
+- `react-router` 7.18.4 → 7.18.7 (GHSA-2rq8-3rm6-2w8f, GHSA-qhgm-jj2j-75wj; `deps_audit`).
+
 ### Added
 - Required `security` gate check: API security tests (`api/tests/Security/`) and web sign-in tests
   (`web/src/security/`): auth, authorization, injection and API hardening.
