@@ -83,8 +83,9 @@ test.describe('customer portal (Console)', () => {
       await mockApi(page, ME, apps, status)
       await page.goto('/app/domains')
       await expect(page.getByText('Console', { exact: true }).first()).toBeVisible()
-      await page.getByRole('button', { name: 'WorkSuite apps' }).click()
-      // WorkSuite UI 0.6 launcher (@worksuite/shell): a failing customer feed shows no tiles (`fallback: []`).
+      // WorkSuite UI 0.7.7 launcher (@worksuite/shell): a failing customer feed gives no tiles (`fallback: []`), and with
+      // no tiles the kit renders no launcher button at all.
+      await expect(page.getByRole('button', { name: 'WorkSuite apps' })).toHaveCount(0)
       for (const n of ['SMTP', 'Staff Console']) await expect(page.getByText(n, { exact: true })).toHaveCount(0)
     })
   }
