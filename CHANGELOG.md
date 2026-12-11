@@ -9,6 +9,18 @@ Dates are the dates the work landed on `main`.
 
 ## [Unreleased]
 
+## [1.77.1] — 2026-12-11
+
+### Changed
+
+- **WorkSuite UI 0.7.9: launcher polish and the runtime cloud-domain fix** (Worksuite-UI `main` 6f678a4). Every vendored `@worksuite/*`
+  tarball moves from 0.7.7 to 0.7.9 (`web/vendor/worksuite-ui`, `SHA256SUMS`, `overrides`, lock). 0.7.9: launcher tiles show the
+  short app name (the full name stays in `aria-label` and `title`), hover / pressed / current app look distinct,
+  the focus ring shows on keyboard focus only, and every tile uses one fill and border strength (48 px tiles).
+  0.7.8: the prebuilt browser bundles no longer fall back to worksuitecloud.com on dev; the cloud domain comes from
+  the page (`data-cloud-domain` or `window.__WS_CLOUD_DOMAIN__`). No app code changes; launcher tests and specs
+  name 0.7.9.
+
 ## [1.77.0] — 2026-12-11
 
 ### Changed

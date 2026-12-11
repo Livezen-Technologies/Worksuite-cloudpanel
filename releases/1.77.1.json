@@ -1,0 +1,108 @@
+{
+  "schemaVersion": 1,
+  "app": "worksuite-cloudpanel",
+  "version": "1.77.1",
+  "build": null,
+  "date": "2026-12-11",
+  "commit": null,
+  "previous": "1.77.0",
+  "changes": [
+    {
+      "type": "changed",
+      "summary": "**WorkSuite UI 0.7.9: launcher polish and the runtime cloud-domain fix** (Worksuite-UI `main` 6f678a4). Every vendored `@worksuite/*` tarball moves from 0.7.7 to 0.7.9 (`web/vendor/worksuite-ui`, `SHA256SUMS`, `overrides`, lock). 0.7.9: launcher tiles show the short app name (the full name stays in `aria-label` and `title`), hover / pressed / current app look distinct, the focus ring shows on keyboard focus only, and every tile uses one fill and border strength (48 px tiles). 0.7.8: the prebuilt browser bundles no longer fall back to worksuitecloud.com on dev; the cloud domain comes from the page (`data-cloud-domain` or `window.__WS_CLOUD_DOMAIN__`). No app code changes; launcher tests and specs name 0.7.9.",
+      "prs": [],
+      "commits": []
+    }
+  ],
+  "roadmap": [],
+  "commits": [
+    {
+      "sha": "2e12b9efbaa6cb7531a0dbc0b15054460e1b0942",
+      "subject": "WorkSuite UI 0.7.7: full-width admin and console, unified WorkSuite header, org plan card (1.77.0) (#301)"
+    }
+  ],
+  "checks": {
+    "unit": {
+      "status": "unknown",
+      "required": true,
+      "passed": null,
+      "failed": null,
+      "skipped": null,
+      "note": "not gated yet"
+    },
+    "integration": {
+      "status": "unknown",
+      "required": true,
+      "passed": null,
+      "failed": null,
+      "skipped": null,
+      "note": "not gated yet"
+    },
+    "e2e": {
+      "status": "unknown",
+      "required": true,
+      "passed": null,
+      "failed": null,
+      "skipped": null,
+      "note": "not gated yet"
+    },
+    "build": {
+      "status": "unknown",
+      "required": true,
+      "passed": null,
+      "failed": null,
+      "skipped": null,
+      "note": "not gated yet"
+    },
+    "lint": {
+      "status": "unknown",
+      "required": true,
+      "passed": null,
+      "failed": null,
+      "skipped": null,
+      "note": "not gated yet"
+    },
+    "typecheck": {
+      "status": "unknown",
+      "required": true,
+      "passed": null,
+      "failed": null,
+      "skipped": null,
+      "note": "not gated yet"
+    },
+    "standards": {
+      "status": "unknown",
+      "required": true,
+      "passed": null,
+      "failed": null,
+      "skipped": null,
+      "note": "not gated yet"
+    },
+    "deps_audit": {
+      "status": "unknown",
+      "required": true,
+      "passed": null,
+      "failed": null,
+      "skipped": null,
+      "note": "not gated yet"
+    },
+    "secret_scan": {
+      "status": "unknown",
+      "required": true,
+      "passed": null,
+      "failed": null,
+      "skipped": null,
+      "note": "not gated yet"
+    },
+    "security": {
+      "status": "unknown",
+      "required": true,
+      "passed": null,
+      "failed": null,
+      "skipped": null,
+      "note": "not gated yet"
+    }
+  },
+  "gate": null,
+  "deployments": []
+}
