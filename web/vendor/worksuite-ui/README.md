@@ -1,4 +1,9 @@
-# Vendored WorkSuite UI 0.7.7
+# Vendored WorkSuite UI 0.7.9
+
+**0.7.9 (2026-12-11):** every tarball here is now 0.7.9, packed with `pnpm pack:all` from Worksuite-UI `main`
+(`6f678a4`): 0.7.8 fixes the prebuilt bundles' cloud domain at runtime (`data-cloud-domain` / `window.__WS_CLOUD_DOMAIN__`)
+and 0.7.9 polishes the app launcher (short labels, distinct hover / pressed / current states, keyboard-only focus ring,
+one tile system). Same package set as 0.7.7; the sha256 of each is in `SHA256SUMS`. The 0.7.7 note below is kept.
 
 - **0.7.7 (CloudPanel 1.77.0):** every tarball replaced with 0.7.7, packed with `pnpm pack:all` from Worksuite-UI
   branch `claude/full-width-shell` (PR #47, full-width, responsive dashboards), plus `worksuite-shell` and
