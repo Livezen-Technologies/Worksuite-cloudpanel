@@ -4,7 +4,10 @@ import { ICONS } from '../../components/Icon'
 import { PageBody } from '../../components/PageBody'
 import { useList, useOne } from '../../api/hooks'
 import type { R } from '../../lib/util'
-import { RouterLink } from '../../lib/panelClient'
+import { RouterLink, panelClient } from '../../lib/panelClient'
+import { WorkSuiteTopBar } from '../../components/WorkSuiteTopBar'
+import { sessionFromMe } from '../../lib/worksuite'
+import { useAuth } from '../../lib/auth'
 
 /**
  * CloudPanel's administration area inside the shared WorkSuite shell (@worksuite/react AppShell): the header with
@@ -259,15 +262,20 @@ export function AdminLayout() {
   const { pathname } = useLocation()
   const navigate = useNavigate()
   const cur = currentItem(pathname)
+  const { me } = useAuth()
   const counters = useOne<HeaderCounters>('/attention/counters', undefined, { refetchInterval: 30000 }).item
+  const quickActions = [
+    { id: 'install', label: 'Install an application', icon: Icons.Store, onSelect: () => navigate('/admin/catalog') },
+    { id: 'server', label: 'Add a server', icon: Icons.Server, onSelect: () => navigate('/admin/servers?add=1') },
+    { id: 'project', label: 'New project', icon: Icons.Layers, onSelect: () => navigate('/admin/projects') },
+  ]
   return (
     <>
     <style>{RAIL_DIVIDER_CSS}</style>
     <AppShell
       appName="CloudPanel"
       badge="admin"
-      // Owner 2026-12-02: every page uses the full width (no centred max-width column).
-      fluid
+      // Owner 2026-12-02 and WorkSuite UI 0.7.7: pages are full width by default; `fluid` is deprecated.
       homeHref="/admin"
       navigation={shellSections(navBadges(counters))}
       headerActions={<HeaderCounts counters={counters} />}
@@ -275,11 +283,7 @@ export function AdminLayout() {
       isNavActive={(item) => (cur.to ? item.id === cur.to : item.id === ADMIN_SECTIONS[cur.section]?.id)}
       linkComponent={RouterLink}
       search={{ onNavigate: (r) => navigate(r.url) }}
-      quickActions={[
-        { id: 'install', label: 'Install an application', icon: Icons.Store, onSelect: () => navigate('/admin/catalog') },
-        { id: 'server', label: 'Add a server', icon: Icons.Server, onSelect: () => navigate('/admin/servers?add=1') },
-        { id: 'project', label: 'New project', icon: Icons.Layers, onSelect: () => navigate('/admin/projects') },
-      ]}
+      quickActions={quickActions}
       helpLinks={[{ id: 'docs', label: 'Developer documentation', href: 'https://developer.worksuitecloud.com/' }]}
       userMenuItems={[
         { id: 'account', label: 'Panel account & API tokens', href: '/admin/account', icon: Icons.KeyRound },
@@ -288,6 +292,14 @@ export function AdminLayout() {
       ]}
       notificationSettingsUrl="/admin/settings"
       sidebarFooter={<ControlPlane />}
+      /* WorkSuite UI 0.6: the unified WorkSuite bar: the attention and approval counters, quick actions, the bell, the
+         launcher (staff feed), theme and the user menu, always last (panel account, users and teams, settings). */
+      topBar={(drawer) => (
+        <WorkSuiteTopBar drawer={drawer} client={panelClient} session={me ? sessionFromMe(me) : null} app={{ id: 'panel', name: 'CloudPanel', label: 'WorkSuite CloudPanel' }} badge="admin" homeHref="/admin"
+          currentPath={pathname} linkComponent={RouterLink} search={{ onNavigate: (r) => navigate(r.url) }}
+          actions={<HeaderCounts counters={counters} />} quickActions={quickActions} notifications={{ settingsUrl: '/admin/settings' }}
+          menu={{ links: { profile: '/admin/account', team: '/admin/users', workspaces: '/admin/settings' }, can: { team: true } }} />
+      )}
     >
       <div className="flex min-w-0 flex-col gap-6">
         <PageBody />

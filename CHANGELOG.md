@@ -9,6 +9,29 @@ Dates are the dates the work landed on `main`.
 
 ## [Unreleased]
 
+## [1.77.0] — 2026-12-11
+
+### Changed
+
+- **WorkSuite UI 0.7.7: full-width, responsive admin portal and console** (owner 2026-12-10, every WorkSuite dashboard
+  full width; Worksuite-UI#47). Every vendored `@worksuite/*` tarball moves from 0.3.0 to 0.7.7, with the packages
+  0.7.7 adds, `@worksuite/shell` and `@worksuite/brand` (`web/vendor/worksuite-ui`, `SHA256SUMS`, all in
+  `overrides`). Pages fill the window at every size: 16 px padding on phones, 24 px from 640 px, 32 px from 1920 px,
+  no max width; below 1024 px a section's pages are tabs above the page; tables scroll inside their card. The
+  deprecated `fluid` prop is gone from both layouts.
+- **Unified WorkSuite header** (WorkSuite UI 0.6): both layouts use AppShell `topBar` with `WorkSuiteHeader`
+  (`src/components/WorkSuiteTopBar.tsx`) instead of the kit's classic bar: the CloudPanel lockup and badge, "Go to a
+  screen…", the attention and approval counters (admin), quick actions, the bell, the launcher (staff feed; customers
+  their own apps from `/app/worksuite/apps`, no tiles when it fails), the theme switch and the WorkSuite user menu,
+  always last (organization switch, account, billing or users and settings, sign-out).
+- **Organization plan card** (WorkSuite UI 0.7.1): the console passes `GET /app/billing` as AppShell `orgPlan`
+  (OrgPlanCard: organization, plan, status, RAM and renewal, apps in use, "Manage plan" for owners, admins and
+  billing); the removed `billing` card rendered nothing on 0.7.
+- Tests: `worksuiteShell.test.tsx` follows the new bar and plan card and matches menus inside `aside`
+  (`aside nav[aria-label=…]`, since short sections and phones also get tabs); `e2e-ui/shell.spec.ts` uses the bar's
+  "Open navigation" and the drawer's links; new `e2e-ui/full-width.spec.ts` (375–2560 px, light and dark: no sideways
+  scroll, fills the window beside the rail, 16/24/32 px padding, axe, screenshots).
+
 ## [1.76.0] — 2026-12-09
 
 ### Security

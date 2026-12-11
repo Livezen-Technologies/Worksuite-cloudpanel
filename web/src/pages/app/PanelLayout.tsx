@@ -2,12 +2,15 @@ import { useState } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import { AppShell, Icons, type NavItem, type NavSection } from '@worksuite/react'
 import { useOne } from '../../api/hooks'
-import { errorMessage } from '../../api/client'
+import { apiBase, authHeaders, errorMessage } from '../../api/client'
+import { parseLauncherAnswer } from '@worksuite/shell'
 import { ICONS } from '../../components/Icon'
 import { Modal } from '../../components/Overlay'
 import { PageBody } from '../../components/PageBody'
 import { useAuth } from '../../lib/auth'
-import { RouterLink } from '../../lib/panelClient'
+import { RouterLink, panelClient } from '../../lib/panelClient'
+import { WorkSuiteTopBar } from '../../components/WorkSuiteTopBar'
+import { sessionFromMe } from '../../lib/worksuite'
 import { num, type R } from '../../lib/util'
 
 /**
@@ -95,6 +98,38 @@ export function billingCard(b: R | undefined) {
   }
 }
 
+/**
+ * WorkSuite UI 0.7.1+: the plan belongs to the organization, so the console shows the organization plan card (AppShell
+ * `orgPlan`, OrgPlanCard) instead of the removed personal billing card: the plan, its status, RAM and renewal, and this
+ * month's apps in use, with "Manage plan" for owners, admins and billing.
+ */
+export function orgPlanCard(b: R | undefined, organization: string | undefined, role: string | undefined) {
+  const card = billingCard(b)
+  if (!card) return undefined
+  return {
+    organization: organization ?? 'Your organization',
+    plan: card.plan,
+    badge: card.badge,
+    detail: card.usage ? (<><span className="block">{card.detail}</span><span className="block">{card.usage.text}</span></>) : card.detail,
+    role: role ? role.toUpperCase() : null,
+    href: card.href,
+    ctaLabel: card.ctaLabel,
+  }
+}
+
+/**
+ * The customer's own apps for the launcher: WorkSuite Account me/apps through the panel API (the OneAuth token stays
+ * server-side). A refused or failing answer gives no tiles (`fallback: []`): never the staff feed, never a guess.
+ */
+export const CUSTOMER_LAUNCHER = {
+  feed: async () => {
+    const res = await fetch(`${apiBase()}/app/worksuite/apps`, { headers: { ...authHeaders(), Accept: 'application/json' } })
+    if (!res.ok) throw new Error(`launcher ${res.status}`)
+    return parseLauncherAnswer(await res.json())
+  },
+  fallback: [],
+}
+
 /** Names a new organisation and moves the session into it. */
 function CreateOrgModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { createOrg } = useAuth()
@@ -131,27 +166,38 @@ export function PanelLayout() {
   const navigate = useNavigate()
   const [newOrg, setNewOrg] = useState(false)
   const { item: bill } = useOne<R>('/app/billing')
+  const { me } = useAuth()
+  const quickActions = [
+    { id: 'host', label: 'Host an app', icon: Icons.Rocket, onSelect: () => navigate('/app/host') },
+    { id: 'domain', label: 'Add a domain', icon: Icons.Globe, onSelect: () => navigate('/app/domains') },
+  ]
   return (
     <AppShell
       appName="CloudPanel"
       homeHref="/app"
-      // Owner 2026-12-02: every page uses the full width (no centred max-width column).
-      fluid
+      // WorkSuite UI 0.7.7: pages are full width by default (16/24/32 px padding, no max width); `fluid` is deprecated.
       navigation={PANEL_NAV}
       activeNavId={activePanelPage(pathname)}
       linkComponent={RouterLink}
       search={{ onNavigate: (r) => navigate(r.url) }}
-      quickActions={[
-        { id: 'host', label: 'Host an app', icon: Icons.Rocket, onSelect: () => navigate('/app/host') },
-        { id: 'domain', label: 'Add a domain', icon: Icons.Globe, onSelect: () => navigate('/app/domains') },
-      ]}
+      quickActions={quickActions}
       helpLinks={[{ id: 'docs', label: 'Developer documentation', href: 'https://developer.worksuitecloud.com/' }]}
       userMenuItems={[
         { id: 'account', label: 'My Account', href: '/app/account', icon: Icons.KeyRound },
         { id: 'billing', label: 'Billing', href: '/app/billing', icon: Icons.CreditCard },
         { id: 'new-org', label: 'Create an organization', icon: Icons.Building2, onSelect: () => setNewOrg(true) },
       ]}
-      billing={billingCard(bill)}
+      orgPlan={orgPlanCard(bill, me?.organization?.name, me?.role)}
+      /* WorkSuite UI 0.6: the unified WorkSuite bar, the user menu always last (My Account, Billing; the organization
+         switch from the session). "Create an organization" stays on the Account page's organisation list. */
+      topBar={(drawer) => (
+        <WorkSuiteTopBar drawer={drawer} client={panelClient} session={me ? sessionFromMe(me) : null} app={{ id: 'panel', name: 'CloudPanel', label: 'WorkSuite CloudPanel' }} badge="console" homeHref="/app"
+          currentPath={pathname} linkComponent={RouterLink} search={{ onNavigate: (r) => navigate(r.url) }} launcher={CUSTOMER_LAUNCHER} quickActions={[
+            ...quickActions,
+            { id: 'new-org', label: 'Create an organization', icon: Icons.Building2, onSelect: () => setNewOrg(true) },
+          ]}
+          menu={{ links: { profile: '/app/account', billing: '/app/billing' } }} />
+      )}
     >
       {/* Touch-sized controls in the customer portal, as before. */}
       <div className="panel-touch flex min-w-0 flex-col gap-6">
