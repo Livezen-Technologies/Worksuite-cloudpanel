@@ -1,6 +1,8 @@
 @import "tailwindcss";
 /* WorkSuite UI: design tokens, theme and the shared shell (AppShell, launcher, auth-ui) for the signed-in area. */
 @import "@worksuite/react/styles.css";
+/* The unified WorkSuite header (@worksuite/shell WorkSuiteHeader): its --site-* tokens and bg-site-bar / text-site-* utilities. */
+@import "@worksuite/shell/shell.css";
 @source "./";
 /* The WorkSuite auth kit (copied from worksuite-cloud components/auth into src/auth-kit; src/vendor would be gitignored): scoped to .ws-auth, so it changes nothing outside the sign-in pages. */
 @import "./auth-kit/tokens.css";
