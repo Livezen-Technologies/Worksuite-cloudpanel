@@ -46,10 +46,11 @@ const isPhone = (page: Page) => (page.viewportSize()?.width ?? 0) < 1024
 test.describe('customer portal (Console)', () => {
   test.beforeEach(async ({ page }) => { await mockApi(page, ME) })
 
-  test('the shell renders with the billing card from GET /app/billing', async ({ page }) => {
+  // WorkSuite UI 0.7.1: the organization plan card (OrgPlanCard, AppShell `orgPlan`) replaces the personal billing card.
+  test('the shell renders with the organization plan card from GET /app/billing', async ({ page }) => {
     await page.goto('/app/domains')
     await expect(page.getByText('Console', { exact: true }).first()).toBeVisible()
-    if (isPhone(page)) await page.getByRole('button', { name: 'Toggle sidebar' }).first().click()
+    if (isPhone(page)) await page.getByRole('button', { name: /^(Open|Close) navigation$/ }).first().click()
     // The drawer and the desktop menu are both in the DOM; check the copy on screen.
     const card = page.getByRole('link', { name: 'Manage plan' }).filter({ visible: true })
     await expect(card).toBeVisible()
@@ -61,8 +62,9 @@ test.describe('customer portal (Console)', () => {
 
   test('navigation journey: a section page, then Settings at the foot of the rail', async ({ page }) => {
     await page.goto('/app/domains')
-    if (isPhone(page)) await page.getByRole('button', { name: 'Toggle sidebar' }).first().click()
-    await page.getByRole('link', { name: 'Settings' }).filter({ visible: true }).first().click()
+    if (isPhone(page)) await page.getByRole('button', { name: /^(Open|Close) navigation$/ }).first().click()
+    // 0.7.7: below lg the section's pages are also tabs above the page, so use the drawer's link on phones.
+    await (isPhone(page) ? page.getByRole('dialog') : page).getByRole('link', { name: 'Settings' }).filter({ visible: true }).first().click()
     await expect(page).toHaveURL(/\/app\/account$/)
   })
 
@@ -82,7 +84,7 @@ test.describe('customer portal (Console)', () => {
       await page.goto('/app/domains')
       await expect(page.getByText('Console', { exact: true }).first()).toBeVisible()
       await page.getByRole('button', { name: 'WorkSuite apps' }).click()
-      await expect(page.getByText('Applications could not be loaded.').filter({ visible: true })).toBeVisible()
+      // WorkSuite UI 0.6 launcher (@worksuite/shell): a failing customer feed shows no tiles (`fallback: []`).
       for (const n of ['SMTP', 'Staff Console']) await expect(page.getByText(n, { exact: true })).toHaveCount(0)
     })
   }

@@ -1,0 +1,127 @@
+{
+  "schemaVersion": 1,
+  "app": "worksuite-cloudpanel",
+  "version": "1.77.0",
+  "build": null,
+  "date": "2026-12-11",
+  "commit": "9eb28114b503cad42be1cdb6b37e1733483213e9",
+  "previous": "1.76.0",
+  "changes": [
+    {
+      "type": "changed",
+      "summary": "**WorkSuite UI 0.7.7: full-width, responsive admin portal and console** (owner 2026-12-10, every WorkSuite dashboard full width; Worksuite-UI#47). Every vendored `@worksuite/*` tarball moves from 0.3.0 to 0.7.7, with the packages 0.7.7 adds, `@worksuite/shell` and `@worksuite/brand` (`web/vendor/worksuite-ui`, `SHA256SUMS`, all in `overrides`). Pages fill the window at every size: 16 px padding on phones, 24 px from 640 px, 32 px from 1920 px, no max width; below 1024 px a section's pages are tabs above the page; tables scroll inside their card. The deprecated `fluid` prop is gone from both layouts.",
+      "prs": [],
+      "commits": []
+    },
+    {
+      "type": "changed",
+      "summary": "**Unified WorkSuite header** (WorkSuite UI 0.6): both layouts use AppShell `topBar` with `WorkSuiteHeader` (`src/components/WorkSuiteTopBar.tsx`) instead of the kit's classic bar: the CloudPanel lockup and badge, \"Go to a screen…\", the attention and approval counters (admin), quick actions, the bell, the launcher (staff feed; customers their own apps from `/app/worksuite/apps`, no tiles when it fails), the theme switch and the WorkSuite user menu, always last (organization switch, account, billing or users and settings, sign-out).",
+      "prs": [],
+      "commits": []
+    },
+    {
+      "type": "changed",
+      "summary": "**Organization plan card** (WorkSuite UI 0.7.1): the console passes `GET /app/billing` as AppShell `orgPlan` (OrgPlanCard: organization, plan, status, RAM and renewal, apps in use, \"Manage plan\" for owners, admins and billing); the removed `billing` card rendered nothing on 0.7.",
+      "prs": [],
+      "commits": []
+    },
+    {
+      "type": "changed",
+      "summary": "Tests: `worksuiteShell.test.tsx` follows the new bar and plan card and matches menus inside `aside` (`aside nav[aria-label=…]`, since short sections and phones also get tabs); `e2e-ui/shell.spec.ts` uses the bar's \"Open navigation\" and the drawer's links; new `e2e-ui/full-width.spec.ts` (375–2560 px, light and dark: no sideways scroll, fills the window beside the rail, 16/24/32 px padding, axe, screenshots).",
+      "prs": [],
+      "commits": []
+    }
+  ],
+  "roadmap": [],
+  "commits": [
+    {
+      "sha": "9eb28114b503cad42be1cdb6b37e1733483213e9",
+      "subject": "OneAuth single sign-in on main (BFF cookie, one break-glass), release 1.76.0 (#300)"
+    }
+  ],
+  "checks": {
+    "unit": {
+      "status": "unknown",
+      "required": true,
+      "passed": null,
+      "failed": null,
+      "skipped": null,
+      "note": "recorded before the release gate existed"
+    },
+    "integration": {
+      "status": "unknown",
+      "required": true,
+      "passed": null,
+      "failed": null,
+      "skipped": null,
+      "note": "recorded before the release gate existed"
+    },
+    "e2e": {
+      "status": "unknown",
+      "required": true,
+      "passed": null,
+      "failed": null,
+      "skipped": null,
+      "note": "recorded before the release gate existed"
+    },
+    "build": {
+      "status": "unknown",
+      "required": true,
+      "passed": null,
+      "failed": null,
+      "skipped": null,
+      "note": "recorded before the release gate existed"
+    },
+    "lint": {
+      "status": "unknown",
+      "required": true,
+      "passed": null,
+      "failed": null,
+      "skipped": null,
+      "note": "recorded before the release gate existed"
+    },
+    "typecheck": {
+      "status": "unknown",
+      "required": true,
+      "passed": null,
+      "failed": null,
+      "skipped": null,
+      "note": "recorded before the release gate existed"
+    },
+    "standards": {
+      "status": "unknown",
+      "required": true,
+      "passed": null,
+      "failed": null,
+      "skipped": null,
+      "note": "recorded before the release gate existed"
+    },
+    "deps_audit": {
+      "status": "unknown",
+      "required": true,
+      "passed": null,
+      "failed": null,
+      "skipped": null,
+      "note": "recorded before the release gate existed"
+    },
+    "secret_scan": {
+      "status": "unknown",
+      "required": true,
+      "passed": null,
+      "failed": null,
+      "skipped": null,
+      "note": "recorded before the release gate existed"
+    },
+    "security": {
+      "status": "unknown",
+      "required": true,
+      "passed": null,
+      "failed": null,
+      "skipped": null,
+      "note": "recorded before the release gate existed"
+    }
+  },
+  "gate": null,
+  "deployments": [],
+  "seeded": true
+}

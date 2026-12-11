@@ -1,4 +1,8 @@
-# Vendored WorkSuite UI 0.3.0
+# Vendored WorkSuite UI 0.7.7
+
+- **0.7.7 (CloudPanel 1.77.0):** every tarball replaced with 0.7.7, packed with `pnpm pack:all` from Worksuite-UI
+  branch `claude/full-width-shell` (PR #47, full-width, responsive dashboards), plus `worksuite-shell` and
+  `worksuite-brand` (0.7.7's header); hashes in `SHA256SUMS`. The notes below describe 0.3.0.
 
 These are the release tarballs of [Livezen-Technologies/Worksuite-UI](https://github.com/Livezen-Technologies/Worksuite-UI)
 **v0.3.0** (tag commit `3a11de3`), copied unchanged from
