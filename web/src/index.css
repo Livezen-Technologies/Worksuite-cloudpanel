@@ -23,11 +23,15 @@
   --danger: var(--ws-color-danger); --danger-line: color-mix(in srgb, var(--ws-color-danger) 35%, transparent);
   /* Control surfaces: secondary buttons and inputs, cards. */
   --ctl-bg: var(--ws-color-surface); --ctl-hover: var(--ws-color-surface-hover); --ctl-ring: var(--ws-color-border-input); --card-ring: var(--ws-color-border);
+  /* Form-field edges (inputs, selects, checkboxes, radios) only: WCAG 1.4.11 wants ≥3:1 against the card and page
+     (#76829a ≥3.5:1 on white/#f8fafc/#f1f5f9). Dividers and button borders keep the lighter --line / --ctl-ring. */
+  --input-ring: #76829a;
   /* Code, terminal output and editor syntax keep their own palette (dark code blocks in both themes). */
   --code-bg: #111827; --code-fg: #E5E7EB;
   --tok-kw: #7C3AED; --tok-st: #047857; --tok-cm: #64748B; --tok-nu: #B45309; --tok-va: #1D4ED8; --tok-tg: #BE185D;
 }
 .dark {
+  --input-ring: #6b7a90; /* ≥3:1 on #0f172a, #0b1120 and #070b16 */
   --code-bg: #030712;
   --tok-kw: #C4B5FD; --tok-st: #6EE7B7; --tok-cm: #94A3B8; --tok-nu: #FCD34D; --tok-va: #93C5FD; --tok-tg: #F9A8D4;
 }
@@ -135,13 +139,16 @@ html, body { background: var(--bg); color: var(--text); margin: 0; }
   .btn-group > .btn:only-child { border-radius:var(--radius-md); }
   /* The focused or hovered segment must sit above its neighbours' borders. */
   .btn-group > .btn:hover, .btn-group > .btn:focus-visible { position:relative; z-index:1; }
-  .input { width:100%; box-sizing:border-box; min-height:40px; padding:0 var(--space-3); border-radius:var(--radius-md); transition:border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out); border:1px solid var(--ctl-ring); background:var(--ctl-bg); color:var(--text); font:inherit; font-size:14px; line-height:20px; }
+  .input { width:100%; box-sizing:border-box; min-height:40px; padding:0 var(--space-3); border-radius:var(--radius-md); transition:border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out); border:1px solid var(--input-ring); background:var(--ctl-bg); color:var(--text); font:inherit; font-size:14px; line-height:20px; }
   textarea.input { padding:10px 12px; }
   .label { display:flex; flex-direction:column; gap:var(--space-2); font-size:14px; line-height:20px; font-weight:500; color:var(--text); }
   .card { background:var(--card); border:1px solid var(--card-ring); border-radius:var(--radius-lg); box-shadow:var(--shadow-card); }
   .chip { min-height:36px; padding:0 14px; border-radius:999px; font-size:13px; font-weight:600; border:1px solid var(--ctl-ring); background:var(--ctl-bg); color:var(--text); cursor:pointer; transition:background var(--dur-fast) var(--ease-out); }
   .chip:hover { background:var(--ctl-hover); }
   .chip[aria-pressed="true"] { background:var(--accent); border-color:var(--accent); color:#fff; }
+  /* Filter-chip counts: muted when idle, full white when selected (75% white on the accent was 4.26:1). */
+  .chip-count { opacity:.75; display:inline-block; min-width:2ch; }
+  .chip[aria-pressed="true"] .chip-count { opacity:1; }
 
   /* States the controls never had: a visible focus ring, an invalid state the
      browser and the API can both drive, and a readable disabled look. */
@@ -154,7 +161,7 @@ html, body { background: var(--bg); color: var(--text); margin: 0; }
   .input[aria-invalid="true"], .input:user-invalid { border-color: var(--danger); }
   .input:disabled, .input[readonly] { background: var(--track); color: var(--muted); cursor: not-allowed; }
   .input::placeholder { color: var(--muted); opacity: .8; }
-  .input:hover:not(:focus):not(:disabled):not([readonly]) { border-color: color-mix(in srgb, var(--ctl-ring) 60%, var(--text)); }
+  .input:hover:not(:focus):not(:disabled):not([readonly]) { border-color: color-mix(in srgb, var(--input-ring) 60%, var(--text)); }
   .input[aria-invalid="true"]:focus { box-shadow: inset 0 0 0 1px var(--danger), 0 0 0 3px color-mix(in srgb, var(--danger) 18%, transparent); }
   .input:focus { box-shadow: inset 0 0 0 1px var(--accent), 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent); }
   .check, .radio { vertical-align: middle; }
@@ -165,7 +172,7 @@ html, body { background: var(--bg); color: var(--text); margin: 0; }
   /* Checkbox and radio: native control, themed, 44px target via its label. */
   .check, .radio, input[type=radio]:not([class]), input[type=checkbox]:not([class]) {
     appearance: none; width: 18px; height: 18px; flex: none; margin: 0;
-    border: 1px solid var(--ctl-ring); background: var(--ctl-bg); cursor: pointer;
+    border: 1px solid var(--input-ring); background: var(--ctl-bg); cursor: pointer;
     display: inline-grid; place-content: center;
     transition: background var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
   }

@@ -41,8 +41,14 @@ const LEVEL: Record<string, WorkSuiteNotification['level']> = { critical: 'criti
 /** Active, unacknowledged alerts become the header's notifications (staff only; customers have no fleet alerts). */
 async function alerts(): Promise<WorkSuiteNotification[]> {
   if (!isStaff()) return []
+  // status=active = open + acknowledged (AlertController); alerts are stored as "open", never "active".
   const res = await api.get<{ data: R[] }>('/alerts', { status: 'active' })
-  return (res?.data ?? []).filter((a) => a.status !== 'resolved').map((a) => ({
+  return alertNotifications(res?.data ?? [])
+}
+
+/** Map GET /alerts rows to header notifications: every unresolved alert, unread until acknowledged. */
+export function alertNotifications(rows: R[]): WorkSuiteNotification[] {
+  return rows.filter((a) => a.status !== 'resolved').map((a) => ({
     id: String(a.id), appId: 'cloudpanel', title: String(a.title ?? a.message ?? 'Alert'),
     body: [a.resource_type, a.severity].filter(Boolean).join(' · ') || undefined,
     level: LEVEL[String(a.severity).toLowerCase()] ?? 'warning', createdAt: String(a.created_at ?? new Date().toISOString()),

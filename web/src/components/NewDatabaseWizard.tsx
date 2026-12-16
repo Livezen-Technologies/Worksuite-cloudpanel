@@ -114,7 +114,7 @@ export function NewDatabaseWizard({ open, onClose }: { open: boolean; onClose: (
             <div className="flex flex-wrap gap-2" role="group" aria-label="Version">
               {engine.versions.map((v) => (
                 <button key={v} type="button" aria-pressed={f.version === v} onClick={() => setF({ ...f, version: v })}
-                  className={`btn btn-sm ${f.version === v ? '!border-[var(--accent)] !bg-sel text-accent' : ''}`}>{v}</button>
+                  className={`btn btn-sm ${f.version === v ? '!border-[var(--accent)] !bg-sel text-accent-fg' : ''}`}>{v}</button>
               ))}
               <input className="input !w-40 h-8 text-sm font-mono" aria-label="Other version" placeholder="other tag" value={(engine.versions as readonly string[]).includes(f.version) ? '' : f.version} onChange={set('version')} />
             </div>

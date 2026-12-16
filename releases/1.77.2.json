@@ -1,0 +1,108 @@
+{
+  "schemaVersion": 1,
+  "app": "worksuite-cloudpanel",
+  "version": "1.77.2",
+  "build": null,
+  "date": "2026-12-16",
+  "commit": null,
+  "previous": "1.77.1",
+  "changes": [
+    {
+      "type": "fixed",
+      "summary": "**Theme & animation QA fixes (TH-001–TH-008).** Container logs on the application page render the `lines` array the API returns, in the dark code block (`bg-code`; `bg-code-bg` did not exist, so logs were unreadable in light mode). Selected tabs and toggles on `bg-sel` use `text-accent-fg` for dark-mode contrast. Form fields, checkboxes and radios get a dedicated `--input-ring` border (#76829a light, #6b7a90 dark, ≥3:1 on card, page and sunken backgrounds) while dividers and button borders stay light. Selected filter-chip counts are full white (75% white was 4.26:1). Overview loading skeleton draws all 10 KPI tiles and Images reserves the registry row, so pages settle with CLS < 0.1 (measured 0.00–0.04 at 390/412/834/1440 px). Header alerts mapping extracted and tested (status=active already returns open + acknowledged). New tests: `src/test/themeQa.test.tsx` (logs, alerts, token contrast), `e2e-ui/theme-qa.spec.ts` (launcher clamp at phone widths, CLS, field-edge contrast), PHP `test_status_active_lists_open_and_acknowledged_alerts`.",
+      "prs": [],
+      "commits": []
+    }
+  ],
+  "roadmap": [],
+  "commits": [
+    {
+      "sha": "cdb4cb7",
+      "subject": "WorkSuite UI 0.7.9: launcher polish and runtime cloud-domain fix (1.77.1) (#302)"
+    }
+  ],
+  "checks": {
+    "unit": {
+      "status": "unknown",
+      "required": true,
+      "passed": null,
+      "failed": null,
+      "skipped": null,
+      "note": "not gated yet"
+    },
+    "integration": {
+      "status": "unknown",
+      "required": true,
+      "passed": null,
+      "failed": null,
+      "skipped": null,
+      "note": "not gated yet"
+    },
+    "e2e": {
+      "status": "unknown",
+      "required": true,
+      "passed": null,
+      "failed": null,
+      "skipped": null,
+      "note": "not gated yet"
+    },
+    "build": {
+      "status": "unknown",
+      "required": true,
+      "passed": null,
+      "failed": null,
+      "skipped": null,
+      "note": "not gated yet"
+    },
+    "lint": {
+      "status": "unknown",
+      "required": true,
+      "passed": null,
+      "failed": null,
+      "skipped": null,
+      "note": "not gated yet"
+    },
+    "typecheck": {
+      "status": "unknown",
+      "required": true,
+      "passed": null,
+      "failed": null,
+      "skipped": null,
+      "note": "not gated yet"
+    },
+    "standards": {
+      "status": "unknown",
+      "required": true,
+      "passed": null,
+      "failed": null,
+      "skipped": null,
+      "note": "not gated yet"
+    },
+    "deps_audit": {
+      "status": "unknown",
+      "required": true,
+      "passed": null,
+      "failed": null,
+      "skipped": null,
+      "note": "not gated yet"
+    },
+    "secret_scan": {
+      "status": "unknown",
+      "required": true,
+      "passed": null,
+      "failed": null,
+      "skipped": null,
+      "note": "not gated yet"
+    },
+    "security": {
+      "status": "unknown",
+      "required": true,
+      "passed": null,
+      "failed": null,
+      "skipped": null,
+      "note": "not gated yet"
+    }
+  },
+  "gate": null,
+  "deployments": []
+}

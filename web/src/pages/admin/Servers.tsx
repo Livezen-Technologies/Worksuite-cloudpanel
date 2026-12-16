@@ -265,7 +265,7 @@ export default function Servers() {
           <div className="flex rounded-lg border border-line overflow-hidden" role="group" aria-label="Server view">
             {([['cards', 'grid', 'Cards'], ['list', 'list', 'List']] as const).map(([v, icon, label]) => (
               <button key={v} type="button" aria-pressed={view === v} title={`${label} view`} aria-label={`${label} view`} onClick={() => setView(v)}
-                className={`h-10 w-10 grid place-items-center border-0 cursor-pointer ${view === v ? 'bg-sel text-accent' : 'bg-transparent text-muted'}`}><Icon name={icon} size={18} /></button>
+                className={`h-10 w-10 grid place-items-center border-0 cursor-pointer ${view === v ? 'bg-sel text-accent-fg' : 'bg-transparent text-muted'}`}><Icon name={icon} size={18} /></button>
             ))}
           </div>
           <button type="button" className="btn btn-primary" onClick={() => setParams({ add: '1' })}>Add server</button>

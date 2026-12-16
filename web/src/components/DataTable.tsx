@@ -154,6 +154,10 @@ export function DataTable<T>(p: DataTableProps<T>) {
   const defaultLayout: Layout = p.layouts !== false && typeof window !== 'undefined' && window.matchMedia?.('(max-width: 640px)').matches ? 'list' : 'table'
   const [layout, setLayout] = useState<Layout>(base.layout ?? defaultLayout)
   const [pageSize, setPageSize] = useState<number>(base.pageSize ?? p.pageSize ?? 10)
+  // TH-006: the loading skeleton draws as many rows as this table showed last time (this tab), capped at the page
+  // size, so content below a list does not jump when the rows land. First visit: 5.
+  const skKey = `dt.rows.${p.label}`
+  const [skRows] = useState(() => { try { const n = Number(sessionStorage.getItem(skKey)); return n > 0 ? n : 5 } catch { return 5 } })
   const [order, setOrder] = useState<string[]>(base.columns ?? allKeys)
   const [hidden, setHidden] = useState<Set<string>>(new Set(base.hidden ?? p.columns.filter((c) => c.hidden).map((c) => c.key)))
   const [widths, setWidths] = useState<Record<string, number>>(base.widths ?? {})
@@ -208,6 +212,7 @@ export function DataTable<T>(p: DataTableProps<T>) {
   const pages = Math.max(1, Math.ceil(filtered.length / pageSize))
   useEffect(() => { if (page > pages) setPage(pages) }, [page, pages])
   const shown = filtered.slice((page - 1) * pageSize, page * pageSize)
+  useEffect(() => { if (!p.loading) { try { sessionStorage.setItem(skKey, String(Math.max(1, shown.length))) } catch { /* private mode */ } } }, [p.loading, shown.length, skKey])
   const ids = useMemo(() => new Set(rows.map(rowKey)), [rows, rowKey])
   const selected = [...sel].filter((id) => ids.has(id))
   const allOnPage = shown.length > 0 && shown.every((r) => sel.has(rowKey(r)))
@@ -291,7 +296,7 @@ export function DataTable<T>(p: DataTableProps<T>) {
         <div className="flex flex-wrap gap-2 px-4 pt-4" role="group" aria-label={`${p.label} filters`}>
           {[{ id: 'all', label: 'All' }, ...p.filters].map((f) => {
             const n = f.id === 'all' ? rows.length : rows.filter(p.filters!.find((x) => x.id === f.id)!.test).length
-            return <button key={f.id} type="button" className="chip" aria-pressed={filter === f.id} onClick={() => { setFilter(f.id); setPage(1) }}>{f.label} <span className="opacity-75 ml-1 tabular-nums">{n}</span></button>
+            return <button key={f.id} type="button" className="chip" aria-pressed={filter === f.id} onClick={() => { setFilter(f.id); setPage(1) }}>{f.label} <span className="chip-count ml-1 tabular-nums">{n}</span></button>
           })}
         </div>
       )}
@@ -417,7 +422,7 @@ export function DataTable<T>(p: DataTableProps<T>) {
               </tr>
             </thead>
             <tbody>
-              {p.loading && Array.from({ length: 5 }, (_, i) => (
+              {p.loading && Array.from({ length: Math.min(skRows, pageSize) }, (_, i) => (
                 <tr key={`sk${i}`} className="border-t border-line first:border-t-0" aria-hidden="true">
                   {Array.from({ length: span }, (_, j) => <td key={j} className={cell}><span className="block h-3.5 rounded bg-head animate-pulse" style={{ width: `${50 + ((i * 7 + j * 13) % 45)}%` }} /></td>)}
                 </tr>
@@ -450,7 +455,7 @@ export function DataTable<T>(p: DataTableProps<T>) {
         </div>
       ) : (
         <div className={layout === 'grid' ? 'grid gap-3 p-4 [grid-template-columns:repeat(auto-fill,minmax(260px,1fr))]' : 'flex flex-col'}>
-          {p.loading && Array.from({ length: 4 }, (_, i) => <div key={i} className="m-3 h-20 rounded-xl bg-head animate-pulse" aria-hidden="true" />)}
+          {p.loading && Array.from({ length: Math.min(skRows, pageSize) }, (_, i) => <div key={i} className="m-3 h-20 rounded-xl bg-head animate-pulse" aria-hidden="true" />)}
           {!p.loading && shown.length === 0 && <Empty>{p.empty ?? 'Nothing to show.'}</Empty>}
           {!p.loading && shown.map((r) => {
             const id = rowKey(r)
