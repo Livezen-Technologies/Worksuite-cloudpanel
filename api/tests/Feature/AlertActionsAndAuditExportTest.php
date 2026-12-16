@@ -30,6 +30,23 @@ class AlertActionsAndAuditExportTest extends TestCase
         $this->assertCount(1, $this->api($token)->getJson('/api/v1/alerts?status=resolved')->json('data'));
     }
 
+    /** Theme QA TH-003: the header bell asks for status=active; alerts are stored as open/acknowledged, never "active". */
+    public function test_status_active_lists_open_and_acknowledged_alerts(): void
+    {
+        [, $org, $token] = $this->org();
+        $mk = fn (string $title) => app(Tenant::class)->as($org->id, fn () => Alert::create(['severity' => 'warning', 'title' => $title, 'message' => 'x', 'resource_type' => 'server', 'resource_id' => (string) \Illuminate\Support\Str::uuid()]));
+        $open = $mk('Disk 91%');
+        $acked = $mk('Load high');
+        $done = $mk('Old');
+        $this->assertSame('open', $open->fresh()->status);
+        $this->api($token)->postJson("/api/v1/alerts/{$acked->id}/ack")->assertOk();
+        $this->api($token)->postJson("/api/v1/alerts/{$done->id}/resolve")->assertOk();
+
+        $titles = collect($this->api($token)->getJson('/api/v1/alerts?status=active')->assertOk()->json('data'))->pluck('title')->sort()->values()->all();
+        $this->assertSame(['Disk 91%', 'Load high'], $titles);
+        $this->assertCount(1, $this->api($token)->getJson('/api/v1/alerts?status=open')->json('data'));
+    }
+
     public function test_audit_log_exports_as_csv_with_filters_and_is_itself_audited(): void
     {
         [$user, $org, $token] = $this->org();

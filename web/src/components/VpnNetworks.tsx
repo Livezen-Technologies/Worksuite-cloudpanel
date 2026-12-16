@@ -151,7 +151,7 @@ export function CreateVpnNetworkWizard({ open, onClose }: { open: boolean; onClo
             <Field label="Port"><input className="input font-mono" aria-label="Port" inputMode="numeric" value={f.port} onChange={(e) => setF({ ...f, port: e.target.value })} /></Field>
             {f.protocol === 'openvpn' && (
               <Field label="Transport"><div className="flex gap-2" role="group" aria-label="Transport">
-                {['udp', 'tcp'].map((t) => <button key={t} type="button" aria-pressed={f.transport === t} className={`btn btn-sm ${f.transport === t ? '!border-[var(--accent)] !bg-sel text-accent' : ''}`} onClick={() => setF({ ...f, transport: t })}>{t.toUpperCase()}</button>)}
+                {['udp', 'tcp'].map((t) => <button key={t} type="button" aria-pressed={f.transport === t} className={`btn btn-sm ${f.transport === t ? '!border-[var(--accent)] !bg-sel text-accent-fg' : ''}`} onClick={() => setF({ ...f, transport: t })}>{t.toUpperCase()}</button>)}
               </div></Field>
             )}
           </div>

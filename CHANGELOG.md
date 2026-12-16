@@ -9,6 +9,12 @@ Dates are the dates the work landed on `main`.
 
 ## [Unreleased]
 
+## [1.77.2] — 2026-12-16
+
+### Fixed
+
+- **Theme & animation QA fixes (TH-001–TH-008).** Container logs on the application page render the `lines` array the API returns, in the dark code block (`bg-code`; `bg-code-bg` did not exist, so logs were unreadable in light mode). Selected tabs and toggles on `bg-sel` use `text-accent-fg` for dark-mode contrast. Form fields, checkboxes and radios get a dedicated `--input-ring` border (#76829a light, #6b7a90 dark, ≥3:1 on card, page and sunken backgrounds) while dividers and button borders stay light. Selected filter-chip counts are full white (75% white was 4.26:1). Overview loading skeleton draws all 10 KPI tiles and Images reserves the registry row, so pages settle with CLS < 0.1 (measured 0.00–0.04 at 390/412/834/1440 px). Header alerts mapping extracted and tested (status=active already returns open + acknowledged). New tests: `src/test/themeQa.test.tsx` (logs, alerts, token contrast), `e2e-ui/theme-qa.spec.ts` (launcher clamp at phone widths, CLS, field-edge contrast), PHP `test_status_active_lists_open_and_acknowledged_alerts`.
+
 ## [1.77.1] — 2026-12-11
 
 ### Changed

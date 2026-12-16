@@ -8,6 +8,7 @@ import { Badge, StatusBadge } from '../../components/Badge'
 import { DataTable } from '../../components/DataTable'
 import { ScalingPanel } from '../../components/ScalingPanel'
 import Select from '../../components/Select'
+import { logLines } from '../../lib/logs'
 import { AppGitTab } from './AppGitTab'
 
 type R = Record<string, any>
@@ -35,7 +36,7 @@ export default function AppManage() {
           {TABS.map((t) => (
             <button key={t} type="button" role="tab" aria-selected={tab === t}
               onClick={() => setTab(t)}
-              className={`min-h-11 border-b-2 px-4 text-sm font-medium ${tab === t ? 'border-accent text-accent' : 'border-transparent text-muted hover:text-text'}`}>
+              className={`min-h-11 border-b-2 px-4 text-sm font-medium ${tab === t ? 'border-accent text-accent-fg' : 'border-transparent text-muted hover:text-text'}`}>
               {t}
             </button>
           ))}
@@ -276,8 +277,8 @@ function LogsTab({ app }: { app: R }) {
     setLoading(true)
     try {
       const res = await api.get<R>(`/containers/${target}/logs`, { tail: 200 })
-      const body = res?.data ?? res
-      setText(typeof body === 'string' ? body : (body?.logs ?? JSON.stringify(body, null, 2)))
+      // GET /containers/{id}/logs returns { lines: string[] }; logLines also accepts a plain string or {logs}.
+      setText(logLines(res).join('\n'))
     } catch (e) {
       setText(String(e))
     } finally { setLoading(false) }
@@ -299,7 +300,7 @@ function LogsTab({ app }: { app: R }) {
           </button>
         </div>
       )}
-      <pre className="m-0 max-h-[28rem] overflow-auto rounded-lg bg-code-bg p-4 font-mono text-xs leading-relaxed text-code-fg">
+      <pre className="m-0 max-h-[28rem] overflow-auto rounded-lg bg-code p-4 font-mono text-xs leading-relaxed text-code-fg">
         {text || 'No output.'}
       </pre>
     </Card>

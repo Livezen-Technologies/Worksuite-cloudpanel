@@ -104,7 +104,9 @@ export function Images() {
             </span>
           </div>
         ))}
-        {regs.rows.length === 0 && !regs.isLoading && <Card><Empty>No registries connected.</Empty></Card>}
+        {/* Hold the row's height while registries load, so the Images table below does not jump (TH-006). */}
+        {regs.isLoading && regs.rows.length === 0 && <div className="card p-4 min-h-[104px] animate-pulse" aria-hidden="true" />}
+        {regs.rows.length === 0 && !regs.isLoading && <Card className="min-h-[104px]"><Empty compact>No registries connected.</Empty></Card>}
       </div>
       <Card title="Images" pad={false} actions={<><span className="text-xs text-muted">{dangling.length} dangling</span><button type="button" className="btn btn-sm" onClick={() => setPrune(true)}>Prune unused</button></>}>
         <DataTable label="Images" rows={images.rows} loading={images.isLoading} rowKey={(r) => r.id} minWidth={900}
