@@ -147,8 +147,7 @@ class VpsService
     private function place(array $plan, ?string $region): Server
     {
         $orgId = app(Tenant::class)->id();
-        $candidates = Server::allTenants()
-            ->where(fn ($q) => $q->where('organization_id', $orgId)->orWhere('shared_pool', true))
+        $candidates = Server::allTenants()->placeableFor($orgId)   // WSCP-A1: own servers and the platform pool only
             ->where('maintenance', false)
             ->whereNotNull('last_heartbeat_at')
             ->where('last_heartbeat_at', '>=', now()->subSeconds(config('platform.offline_after_seconds')))
@@ -184,6 +183,6 @@ class VpsService
 
     public function regions(): array
     {
-        return Server::allTenants()->where('shared_pool', true)->get()->filter(fn (Server $s) => $s->hasRole('vps'))->pluck('region')->filter()->unique()->values()->all();
+        return Server::allTenants()->sharedPool()->get()->filter(fn (Server $s) => $s->hasRole('vps'))->pluck('region')->filter()->unique()->values()->all();
     }
 }

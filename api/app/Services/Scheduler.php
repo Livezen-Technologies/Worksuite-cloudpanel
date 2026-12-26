@@ -22,8 +22,7 @@ class Scheduler
     public function place(Application $app, int $ramMb, ?float $vcpu = null): Server
     {
         $vcpu ??= $this->vcpuFor($app);
-        $candidates = Server::allTenants()
-            ->where(fn ($q) => $q->where('organization_id', $app->organization_id)->orWhere('shared_pool', true))
+        $candidates = Server::allTenants()->placeableFor($app->organization_id)   // WSCP-A1: own servers and the platform pool only
             ->get()
             ->filter(fn (Server $s) => $s->hasRole('app')); // builder-only nodes never run workloads
 

@@ -4,6 +4,8 @@ namespace App\Models;
 
 use App\Models\Concerns\BelongsToOrganization;
 use App\Models\Concerns\Uuid;
+use App\Support\PlatformOrganizations;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 
 class Server extends Model
@@ -148,6 +150,33 @@ class Server extends Model
     public function hasRole(string $role): bool
     {
         return in_array($role, $this->roles, true);
+    }
+
+    /**
+     * WSCP-A1: the servers that may run $organizationId's apps, builds, VPSs and Enterprise deployments -- its own,
+     * and the shared pool. Every placement path uses this (call it on allTenants()), so another customer's server
+     * is never chosen, even when its row says shared_pool.
+     */
+    public function scopePlaceableFor(Builder $query, ?string $organizationId): Builder
+    {
+        return $query->where(fn (Builder $q) => $q->where($this->qualifyColumn('organization_id'), $organizationId)
+            ->orWhere(fn (Builder $q) => $q->sharedPool()));
+    }
+
+    /** WSCP-A1: the shared pool is the shared_pool servers that a platform organisation owns. */
+    public function scopeSharedPool(Builder $query): Builder
+    {
+        return $query->where($this->qualifyColumn('shared_pool'), true)
+            ->whereIn($this->qualifyColumn('organization_id'), PlatformOrganizations::ids());
+    }
+
+    /**
+     * WSCP-A1: tags the whole platform acts on. An "ingress" server is sent every tenant's routes and DNS-01
+     * tokens, and an edge server's address is published in Enterprise customers' DNS. Only staff add them.
+     */
+    public static function platformTags(): array
+    {
+        return array_values(array_filter(['ingress', (string) config('platform.traefik.edge_tag')]));
     }
 
     public function isOnline(): bool

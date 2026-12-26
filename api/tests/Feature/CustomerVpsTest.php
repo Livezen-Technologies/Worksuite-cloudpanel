@@ -13,7 +13,7 @@ class CustomerVpsTest extends TestCase
 
     private function host(): array
     {
-        [, $platform, $staff] = $this->org();
+        [, $platform, $staff] = $this->org('super_admin');   // WSCP-A1: only a platform organisation's servers form the shared pool
         $server = $this->server($platform, ['shared_pool' => true, 'roles' => ['vps'], 'ip' => '203.0.113.7', 'region' => 'sg']);
         [$secret] = $this->enrollAgent($server, $staff);
         $this->heartbeat($secret);
@@ -78,7 +78,7 @@ class CustomerVpsTest extends TestCase
 
     public function test_no_vps_host_means_no_capacity(): void
     {
-        [, $platform, $staff] = $this->org();
+        [, $platform, $staff] = $this->org('super_admin');   // WSCP-A1: only a platform organisation's servers form the shared pool
         $this->server($platform, ['shared_pool' => true, 'roles' => ['app']]);
         [, , $token] = $this->org();
         $this->api($token)->postJson('/api/v1/app/vps', ['name' => 'x1', 'plan' => 'ct-1', 'os' => 'debian-12', 'ssh_keys' => [self::KEY]])

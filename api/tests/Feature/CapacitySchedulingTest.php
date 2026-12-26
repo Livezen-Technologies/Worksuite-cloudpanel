@@ -83,7 +83,7 @@ class CapacitySchedulingTest extends TestCase
 
     public function test_capacity_settings_are_saved_and_shown(): void
     {
-        [, $org, $token] = $this->org();
+        [, $org, $token] = $this->org('infra_admin');   // WSCP-A1: reserves and overcommit are platform-staff settings
         $s = $this->server($org);
         $this->api($token)->patchJson("/api/v1/servers/{$s->id}", ['reserved_cpu' => 1, 'cpu_overcommit' => 2, 'max_ram_pct' => 80, 'auto_deploy' => false, 'deploy_lock' => true])->assertOk();
         $data = $this->api($token)->getJson("/api/v1/servers/{$s->id}")->assertOk()->json('data');

@@ -101,8 +101,7 @@ class BuildService
             return $target;
         }
 
-        $builder = Server::allTenants()
-            ->where(fn ($q) => $q->where('organization_id', $app->organization_id)->orWhere('shared_pool', true))
+        $builder = Server::allTenants()->placeableFor($app->organization_id)   // WSCP-A1: never another customer's machine
             ->where('maintenance', false)
             ->get()
             ->filter(fn (Server $s) => $s->hasRole('builder') && $s->isOnline() && ($allowTarget || $s->id !== $target?->id))

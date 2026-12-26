@@ -2,18 +2,65 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Exceptions\ApiException;
 use App\Http\Controllers\Controller;
 use App\Models\Container;
 use App\Models\Server;
 use App\Services\ApprovalService;
 use App\Services\ServerService;
 use App\Support\Lists;
+use App\Support\PlatformOrganizations;
+use App\Support\Tenant;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 
 class ServerController extends Controller
 {
     public function __construct(private ServerService $servers) {}
+
+    /**
+     * WSCP-A1: settings that decide whose workloads a server takes, with the value a new server starts with. Only
+     * platform staff change them. Sending the current value is not a change, so a form that posts every field still
+     * saves what a customer may change on their own server (name, tags, limits, maintenance, ...).
+     */
+    private const PLACEMENT_SETTINGS = [
+        'shared_pool' => false, 'roles' => ['app'], 'scheduling_weight' => 100, 'cpu_overcommit' => 1,
+        'reserved_cpu' => 0, 'reserved_ram_mb' => 0, 'reserved_disk_gb' => 0,
+    ];
+
+    private function guardPlacementSettings(Request $request, array $data, ?Server $server = null): void
+    {
+        $changed = [];
+        foreach (self::PLACEMENT_SETTINGS as $key => $default) {
+            if (array_key_exists($key, $data) && ! self::sameSetting($data[$key], $server ? $server->{$key} : $default)) {
+                $changed[] = $key;
+            }
+        }
+        $added = array_diff(array_intersect((array) ($data['tags'] ?? []), Server::platformTags()), (array) ($server?->tags ?? []));
+        if ($added) {
+            $changed[] = 'the '.implode(', ', $added).' tag';
+        }
+        if ($changed && ! $this->seesAllTenants($request)) {
+            throw ApiException::forbidden('Only platform staff can change '.implode(', ', $changed).': these decide which customers\' workloads and traffic a server receives.');
+        }
+        if (! empty($data['shared_pool']) && ! PlatformOrganizations::contains($server?->organization_id ?? app(Tenant::class)->id())) {
+            throw ApiException::validation(['shared_pool' => ['Only a server the platform organisation owns can be in the shared pool.']]);
+        }
+    }
+
+    private static function sameSetting(mixed $new, mixed $current): bool
+    {
+        if (is_array($new) || is_array($current)) {
+            $norm = fn ($v) => collect((array) $v)->map(fn ($x) => (string) $x)->unique()->sort()->values()->all();
+
+            return $norm($new) === $norm($current);
+        }
+        if (is_bool($current)) {
+            return (bool) $new === $current;
+        }
+
+        return abs((float) $new - (float) $current) < 1e-9;
+    }
 
     private function rules(bool $creating): array
     {
@@ -69,7 +116,9 @@ class ServerController extends Controller
 
     public function store(Request $request)
     {
-        $server = Server::create($request->validate($this->rules(true)));
+        $data = $request->validate($this->rules(true));
+        $this->guardPlacementSettings($request, $data);
+        $server = Server::create($data);
 
         return $this->data($server->fresh(), 201);
     }
@@ -103,7 +152,9 @@ class ServerController extends Controller
     public function update(Request $request, string $id)
     {
         $server = Server::findOrFail($id);
-        $server->update($request->validate($this->rules(false)));
+        $data = $request->validate($this->rules(false));
+        $this->guardPlacementSettings($request, $data, $server);
+        $server->update($data);
 
         return $this->data($server->fresh());
     }
