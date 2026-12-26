@@ -9,6 +9,24 @@ Dates are the dates the work landed on `main`.
 
 ## [Unreleased]
 
+## [1.77.4] — 2026-12-26
+
+### Security
+
+- **Finance, the Customers admin and package changes are for platform staff only (WSCP-A2, Critical).** Until
+  now anyone holding `billing.manage` in their own organisation (every customer owner, and a customer's Billing
+  Manager) could use the Finance admin API: list and open every customer's invoices, payments, refunds,
+  subscriptions and billing profiles, record payments and approve refunds on them, adjust balances and change the
+  platform-wide finance settings. The same people could read every customer in the Customers admin (accounts,
+  companies, contacts, people, groups) and create, change or delete hosting packages. A new `platform` route
+  middleware now lets only someone acting in a platform (staff) organisation into `/finance/*`,
+  `/customer-accounts/*`, `/companies/*`, `/customer-groups/*`, `/customer-group-fields`, `/contacts/*` and
+  `POST`/`PATCH`/`DELETE /plans`; everyone else gets 403. The routes' own permission checks still apply, so a
+  Billing Manager on the platform team keeps Finance. Customers keep their own billing at `/app/billing` and the
+  package list (`GET /plans`); the customer console never called these routes.
+  - Tests: `FinanceModuleTest::test_finance_is_closed_to_customer_owners_and_billing_managers`,
+    `CustomerAdminTenancyTest`, `SecurityGateTest::test_customers_cannot_open_finance_customer_or_package_admin`.
+
 ## [1.77.3] — 2026-12-26
 
 ### Security

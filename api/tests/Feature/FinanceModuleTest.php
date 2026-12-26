@@ -274,6 +274,54 @@ class FinanceModuleTest extends TestCase
         $this->api($token)->postJson('/api/v1/finance/payments', ['organization_id' => 'x', 'amount_cents' => 1])->assertForbidden();
     }
 
+    /**
+     * WSCP-A2 (audit 2026-12-25, Critical): billing.manage in a customer organisation is that organisation's own
+     * billing (/app/billing), never the Finance admin, which reads and writes every tenant's money.
+     */
+    public function test_finance_is_closed_to_customer_owners_and_billing_managers(): void
+    {
+        [, $platform, $staff] = $this->staff();
+        [, $victim] = $this->org();
+        $invoiceId = $this->api($staff)->postJson('/api/v1/finance/invoices', [
+            'organization_id' => $victim->id, 'status' => 'open',
+            'items' => [['description' => 'Hosting', 'quantity' => 1, 'unit_cents' => 10000]],
+        ])->assertCreated()->json('data.id');
+        $settings = app(FinanceService::class)->settings();
+
+        [, $attacker, $owner] = $this->org();   // what public sign-up creates
+        [, $billing] = $this->member($attacker, 'billing');
+        $none = '00000000-0000-0000-0000-000000000000';
+        foreach (['owner' => $owner, 'billing' => $billing] as $role => $token) {
+            foreach ([
+                ['GET', '/api/v1/finance/overview'], ['GET', '/api/v1/finance/reports'], ['GET', '/api/v1/finance/transactions'],
+                ['GET', '/api/v1/finance/invoices'], ['GET', "/api/v1/finance/invoices/{$invoiceId}"], ['GET', "/api/v1/finance/invoices/{$invoiceId}/pdf"],
+                ['POST', "/api/v1/finance/invoices/{$invoiceId}/payments", ['amount_cents' => 10000]],
+                ['GET', '/api/v1/finance/payments'], ['POST', '/api/v1/finance/payments', ['organization_id' => $victim->id, 'amount_cents' => 1]],
+                ['GET', '/api/v1/finance/refunds'], ['POST', "/api/v1/finance/refunds/{$none}/approve"],
+                ['GET', '/api/v1/finance/subscriptions'], ['POST', "/api/v1/finance/subscriptions/{$none}/change-plan"],
+                ['GET', '/api/v1/finance/billing-profiles'], ['GET', "/api/v1/finance/billing-profiles/{$victim->id}"],
+                ['POST', "/api/v1/finance/billing-profiles/{$victim->id}/balance", ['amount_cents' => 100000, 'reason' => 'x']],
+                ['GET', '/api/v1/finance/settings'], ['PATCH', '/api/v1/finance/settings', ['tax_enabled' => true, 'tax_percent' => 99]],
+                ['GET', '/api/v1/finance/cutover'],
+            ] as $req) {
+                [$method, $path, $body] = $req + [2 => []];
+                $this->assertSame(403, $this->api($token)->json($method, $path, $body)->status(), "{$role} {$method} {$path}");
+            }
+            // Their own organisation's billing still works.
+            $this->api($token)->getJson('/api/v1/app/billing')->assertOk();
+        }
+        $this->assertSame(0, Payment::allTenants()->count());
+        $this->assertSame('open', Invoice::allTenants()->find($invoiceId)->status);
+        $this->assertSame($settings, app(FinanceService::class)->settings());
+
+        // Platform staff, and a Billing Manager on the platform team, still get in.
+        $this->api($staff)->getJson("/api/v1/finance/invoices/{$invoiceId}")->assertOk();
+        [, $financeStaff] = $this->member($platform, 'billing');
+        $this->api($financeStaff)->getJson('/api/v1/finance/invoices')->assertOk()->assertJsonFragment(['id' => $invoiceId]);
+        $this->api($financeStaff)->postJson("/api/v1/finance/invoices/{$invoiceId}/payments", ['amount_cents' => 10000])
+            ->assertCreated()->assertJsonPath('data.invoice.status', 'paid');
+    }
+
     public function test_settings_round_trip_and_feed_the_invoice_number(): void
     {
         [, $org, $token] = $this->staff();

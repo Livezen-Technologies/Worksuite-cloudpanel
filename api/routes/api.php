@@ -769,9 +769,10 @@ Route::middleware(['auth:sanctum,gateway', 'tenant', 'admin.network', 'throttle:
     // Hosting packages (plans) and hosting customers (organisations).
     Route::get('plans', [Admin\PlanController::class, 'index'])->middleware('perm:billing.manage|billing')->name('plans.index');
     Route::get('plans/{id}', [Admin\PlanController::class, 'show'])->middleware('perm:billing.manage|billing')->name('plans.show');
-    Route::post('plans', [Admin\PlanController::class, 'store'])->middleware('perm:billing.manage')->name('plans.store');
-    Route::patch('plans/{id}', [Admin\PlanController::class, 'update'])->middleware('perm:billing.manage')->name('plans.update');
-    Route::delete('plans/{id}', [Admin\PlanController::class, 'destroy'])->middleware('perm:billing.manage')->name('plans.destroy');
+    // WSCP-A2: packages are platform-wide, so only platform staff change them (customers hold billing.manage for their own organisation).
+    Route::post('plans', [Admin\PlanController::class, 'store'])->middleware(['platform', 'perm:billing.manage'])->name('plans.store');
+    Route::patch('plans/{id}', [Admin\PlanController::class, 'update'])->middleware(['platform', 'perm:billing.manage'])->name('plans.update');
+    Route::delete('plans/{id}', [Admin\PlanController::class, 'destroy'])->middleware(['platform', 'perm:billing.manage'])->name('plans.destroy');
 
     Route::get('customers', [Admin\CustomerController::class, 'index'])->middleware('perm:users.manage|billing.manage')->name('customers.index');
     Route::post('customers', [Admin\CustomerController::class, 'store'])->middleware('perm:users.manage')->name('customers.store');
@@ -791,9 +792,10 @@ Route::middleware(['auth:sanctum,gateway', 'tenant', 'admin.network', 'throttle:
     /*
      * Customers (CUST-1..5). Reading is open to staff who already manage
      * users or billing, so Finance and support keep the visibility they have;
-     * writing needs customers.manage.
+     * writing needs customers.manage. WSCP-A2: every customer is in here, so
+     * only platform staff (`platform`) get in at all.
      */
-    Route::prefix('customer-accounts')->name('customer-accounts.')->group(function () {
+    Route::prefix('customer-accounts')->name('customer-accounts.')->middleware('platform')->group(function () {
         $read = 'perm:customers.manage|users.manage|billing.manage';
         $write = 'perm:customers.manage';
 
@@ -822,17 +824,17 @@ Route::middleware(['auth:sanctum,gateway', 'tenant', 'admin.network', 'throttle:
         Route::delete('{id}/users/{userId}', [Admin\CustomerController::class, 'removeMember'])->middleware('perm:customers.manage|users.manage')->name('users.destroy');
     });
 
-    Route::patch('contacts/{id}', [Admin\Customers\ContactController::class, 'update'])->middleware('perm:customers.manage')->name('contacts.update');
-    Route::delete('contacts/{id}', [Admin\Customers\ContactController::class, 'destroy'])->middleware('perm:customers.manage')->name('contacts.destroy');
+    Route::patch('contacts/{id}', [Admin\Customers\ContactController::class, 'update'])->middleware(['platform', 'perm:customers.manage'])->name('contacts.update');
+    Route::delete('contacts/{id}', [Admin\Customers\ContactController::class, 'destroy'])->middleware(['platform', 'perm:customers.manage'])->name('contacts.destroy');
 
-    Route::prefix('companies')->name('companies.')->group(function () {
+    Route::prefix('companies')->name('companies.')->middleware('platform')->group(function () {
         $read = 'perm:customers.manage|users.manage|billing.manage';
         Route::get('/', [Admin\Customers\CompanyController::class, 'index'])->middleware($read)->name('index');
         Route::get('{organizationId}', [Admin\Customers\CompanyController::class, 'show'])->middleware($read)->name('show');
         Route::patch('{organizationId}', [Admin\Customers\CompanyController::class, 'update'])->middleware('perm:customers.manage')->name('update');
     });
 
-    Route::prefix('customer-groups')->name('customer-groups.')->group(function () {
+    Route::prefix('customer-groups')->name('customer-groups.')->middleware('platform')->group(function () {
         Route::get('/', [Admin\Customers\GroupController::class, 'index'])->middleware('perm:customers.manage|users.manage|billing.manage')->name('index');
         Route::post('/', [Admin\Customers\GroupController::class, 'store'])->middleware('perm:customers.manage')->name('store');
         Route::patch('{id}', [Admin\Customers\GroupController::class, 'update'])->middleware('perm:customers.manage')->name('update');
@@ -845,14 +847,16 @@ Route::middleware(['auth:sanctum,gateway', 'tenant', 'admin.network', 'throttle:
     });
 
     Route::get('customer-group-fields', [Admin\Customers\GroupController::class, 'fields'])
-        ->middleware('perm:customers.manage|users.manage|billing.manage')->name('customer-groups.fields');
+        ->middleware(['platform', 'perm:customers.manage|users.manage|billing.manage'])->name('customer-groups.fields');
 
     /*
      * Finance (FIN-1..10). Reading is open to anyone who may see billing;
      * anything that moves money, decides a refund or changes what a customer
-     * is on needs billing.manage.
+     * is on needs billing.manage. WSCP-A2: these controllers read and write
+     * every tenant's money, so only platform staff (`platform`) get in at all;
+     * a customer's own billing is /app/billing.
      */
-    Route::prefix('finance')->name('finance.')->group(function () {
+    Route::prefix('finance')->name('finance.')->middleware('platform')->group(function () {
         $read = 'perm:billing.manage|billing';
         // C9: CloudPanel's own money writes stop with FINANCE_BILLING=on and pause during the freeze.
         $write = ['perm:billing.manage', 'finance.billing:local'];
