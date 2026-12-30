@@ -21,10 +21,11 @@ class BuildPipelineTest extends TestCase
         $target = $this->server($org, ['name' => 'prod-1']);
         [$targetSecret] = $this->enrollAgent($target, $token);
         $this->heartbeat($targetSecret);
-        $builder = $this->server($org, ['name' => 'builder-1', 'environment' => 'staging']);
+        // WSCP-A1: server roles are platform-staff settings, so the organisation's builder already has its role.
+        $builder = $this->server($org, ['name' => 'builder-1', 'environment' => 'staging', 'roles' => ['builder']]);
         [$builderSecret] = $this->enrollAgent($builder, $token);
         $this->heartbeat($builderSecret);
-        $this->api($token)->patchJson("/api/v1/servers/{$builder->id}", ['roles' => ['builder']])->assertOk()->assertJsonPath('data.roles', ['builder']);
+        $this->api($token)->getJson("/api/v1/servers/{$builder->id}")->assertOk()->assertJsonPath('data.roles', ['builder']);
 
         return [$token, $org, $target, $targetSecret, $builder, $builderSecret];
     }
@@ -104,7 +105,8 @@ class BuildPipelineTest extends TestCase
         $this->assertSame([], $this->heartbeat($builderSecret)['commands']);
 
         // Target is a builder and the organisation allows building on deploy targets.
-        $this->api($token)->patchJson("/api/v1/servers/{$target->id}", ['roles' => ['app', 'builder']])->assertOk();
+        $this->api($token)->patchJson("/api/v1/servers/{$target->id}", ['roles' => ['app', 'builder']])->assertForbidden();   // WSCP-A1: staff only
+        $target->update(['roles' => ['app', 'builder']]);
         $this->api($token)->patchJson('/api/v1/settings', ['security' => ['allow_builds_on_deploy_targets' => true]])->assertOk();
         $jobId = $this->api($token)->postJson('/api/v1/deployments', ['application_id' => $appId])->assertStatus(202)->json('data.job_id');
         [$build] = $this->heartbeat($targetSecret)['commands'];

@@ -18,10 +18,10 @@ class GitSourcesTest extends TestCase
         $target = $this->server($org, ['name' => 'prod-1']);
         [$targetSecret] = $this->enrollAgent($target, $token);
         $this->heartbeat($targetSecret);
-        $builder = $this->server($org, ['name' => 'builder-1', 'environment' => 'staging']);
+        // WSCP-A1: server roles are platform-staff settings, so the organisation's builder already has its role.
+        $builder = $this->server($org, ['name' => 'builder-1', 'environment' => 'staging', 'roles' => ['builder']]);
         [$builderSecret] = $this->enrollAgent($builder, $token);
         $this->heartbeat($builderSecret);
-        $this->api($token)->patchJson("/api/v1/servers/{$builder->id}", ['roles' => ['builder']])->assertOk();
 
         return [$token, $org, $target, $builderSecret];
     }

@@ -9,6 +9,26 @@ Dates are the dates the work landed on `main`.
 
 ## [Unreleased]
 
+## [1.77.3] — 2026-12-26
+
+### Security
+
+- **A customer's server can no longer take other customers' work (WSCP-A1, Critical).** Until now any customer
+  organisation owner (the role public sign-up creates) could mark their own server "shared pool", and the panel
+  would then place other customers' apps, image builds (with their Git tokens and registry passwords), VPSs and
+  Enterprise deployments on it. Now:
+  - Placement uses one rule everywhere (`Server::placeableFor`, used by the app scheduler, the builder picker, VPS
+    placement and VPS regions, and Enterprise placement): an organisation's work runs on its own servers or on the
+    shared pool, and the shared pool is only the shared-pool servers a platform (staff) organisation owns. A
+    customer's server whose row already says `shared_pool` is ignored for everyone else.
+  - Only platform staff can change a server's shared pool flag, roles, scheduling weight, CPU overcommit or reserved
+    CPU/RAM/disk, or add the `ingress` or edge tag (an ingress is sent every tenant's routes and DNS tokens; edge
+    addresses go into Enterprise DNS). A customer who tries gets 403; sending the value a field already has is not
+    a change, so the server forms still save. Only a server a platform organisation owns can join the shared pool.
+  - Customers' own servers keep running their own apps as before.
+  - Tests: `SharedPoolTenancyTest`, `SecurityGateTest::test_a_customer_server_never_joins_the_shared_pool`; the
+    VPS and partner fixtures now model the platform as a staff organisation.
+
 ## [1.77.2] — 2026-12-16
 
 ### Fixed

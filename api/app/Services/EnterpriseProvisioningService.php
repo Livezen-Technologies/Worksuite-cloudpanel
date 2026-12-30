@@ -298,8 +298,7 @@ class EnterpriseProvisioningService implements HandlesCommandResults
     /** App nodes the organisation may place on (its own and the shared pool). */
     public function candidateNodes(string $orgId)
     {
-        return Server::allTenants()
-            ->where(fn ($q) => $q->where('organization_id', $orgId)->orWhere('shared_pool', true))
+        return Server::allTenants()->placeableFor($orgId)   // WSCP-A1: never another customer's machine
             ->get()->filter(fn (Server $s) => $s->hasRole('app'))->values();
     }
 

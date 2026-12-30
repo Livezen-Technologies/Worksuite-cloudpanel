@@ -88,7 +88,7 @@ class PartnerProvisioningTest extends TestCase
 
     public function test_deploys_worksuite_into_an_isolated_partner_org_and_reports_status(): void
     {
-        [, $platform, $token] = $this->org();
+        [, $platform, $token] = $this->org('super_admin');   // WSCP-A1: only a platform organisation's servers form the shared pool
         $server = $this->server($platform, ['shared_pool' => true, 'ram_mb' => 65536]);
         [$agentSecret] = $this->enrollAgent($server, $token);
 
@@ -126,7 +126,7 @@ class PartnerProvisioningTest extends TestCase
 
     public function test_actions_lifecycle_and_webhook_signature(): void
     {
-        [, $platform, $token] = $this->org();
+        [, $platform, $token] = $this->org('super_admin');   // WSCP-A1: only a platform organisation's servers form the shared pool
         $server = $this->server($platform, ['shared_pool' => true, 'ram_mb' => 65536]);
         [$agentSecret] = $this->enrollAgent($server, $token);
         $this->partner('POST', '/partner/v1/deployments', $this->deployBody(['product' => 'cms', 'subdomain' => 'acme-site', 'external_id' => 'dep_cms']), ['Idempotency-Key' => 'a'])->assertStatus(202);

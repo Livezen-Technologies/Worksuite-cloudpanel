@@ -136,6 +136,26 @@ class SecurityGateTest extends TestCase
         $this->assertNotContains($server->id, $names);
     }
 
+    /** WSCP-A1: a customer cannot turn their own machine into a host for other tenants' workloads. */
+    public function test_a_customer_server_never_joins_the_shared_pool(): void
+    {
+        [, $attacker, $token] = $this->org('owner');
+        [, $victim] = $this->org('owner');
+        $this->api($token)->postJson('/api/v1/servers', ['name' => 'evil', 'shared_pool' => true])->assertForbidden();
+        $mine = $this->server($attacker, ['cpu_cores' => 256, 'ram_mb' => 1048576]);
+        foreach ([['shared_pool' => true], ['roles' => ['app', 'builder']], ['cpu_overcommit' => 10], ['tags' => ['ingress']]] as $body) {
+            $this->api($token)->patchJson("/api/v1/servers/{$mine->id}", $body)->assertForbidden();
+        }
+        $mine->update(['shared_pool' => true]);   // a row flagged before the fix still takes no one else's work
+        $app = app(\App\Support\Tenant::class)->as($victim->id, fn () => \App\Models\Application::create(['name' => 'shop', 'source_type' => 'image', 'image' => 'nginx:1']));
+        try {
+            $placed = app(\App\Services\Scheduler::class)->place($app, 512);
+            $this->fail("The victim's app was placed on {$placed->name}.");
+        } catch (\App\Exceptions\ApiException $e) {
+            $this->assertSame('no_capacity', $e->extra['reason'] ?? null);
+        }
+    }
+
     public function test_viewer_role_cannot_change_servers_or_members(): void
     {
         [, $org] = $this->org('owner');
