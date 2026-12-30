@@ -50,6 +50,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'admin.network' => \App\Http\Middleware\AdminNetwork::class,
             'project.role' => \App\Http\Middleware\ProjectRole::class,
             'finance.billing' => \App\Http\Middleware\FinanceBillingGuard::class,
+            'platform' => \App\Http\Middleware\PlatformOnly::class,   // WSCP-A2: admin areas that span every tenant
             'legacy.billing' => \App\Http\Middleware\LegacyBillingOnly::class,
         ]);
         $middleware->redirectGuestsTo(fn () => null);

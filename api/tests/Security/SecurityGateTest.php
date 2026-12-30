@@ -156,6 +156,23 @@ class SecurityGateTest extends TestCase
         }
     }
 
+    /** WSCP-A2: billing.manage / users.manage in a customer organisation never opens the cross-tenant admin areas. */
+    public function test_customers_cannot_open_finance_customer_or_package_admin(): void
+    {
+        [, $victim] = $this->org('owner');
+        [, $attacker, $owner] = $this->org('owner');
+        [, $billing] = $this->member($attacker, 'billing');
+        $plan = \App\Models\Plan::firstOrFail();
+        foreach ([$owner, $billing] as $token) {
+            foreach ([['GET', '/api/v1/finance/invoices'], ['GET', '/api/v1/finance/billing-profiles'], ['PATCH', '/api/v1/finance/settings'],
+                ['POST', '/api/v1/finance/payments'], ['GET', '/api/v1/customer-accounts'], ['GET', "/api/v1/customer-accounts/{$victim->id}/users"],
+                ['GET', '/api/v1/companies'], ['PATCH', "/api/v1/plans/{$plan->id}"], ['DELETE', "/api/v1/plans/{$plan->id}"]] as [$m, $p]) {
+                $this->assertSame(403, $this->api($token)->json($m, $p, ['price_cents' => 0, 'tax_percent' => 99, 'organization_id' => $victim->id, 'amount_cents' => 1])->status(), "{$m} {$p}");
+            }
+        }
+        $this->assertSame($plan->price_cents, \App\Models\Plan::find($plan->id)->price_cents);
+    }
+
     public function test_viewer_role_cannot_change_servers_or_members(): void
     {
         [, $org] = $this->org('owner');
